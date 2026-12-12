@@ -49,6 +49,7 @@ public final class SpotifyService {
 
 		PlayerConfiguration playerConf = new PlayerConfiguration.Builder()
 				.setOutput(PlayerConfiguration.AudioOutput.MIXER)
+				.setMixerSearchKeywords(new String[0]) // librespot NPEs if this is null; empty = default mixer
 				.build();
 		player = new Player(playerConf, session);
 

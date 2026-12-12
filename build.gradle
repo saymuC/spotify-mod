@@ -12,6 +12,7 @@ base {
 
 repositories {
 	mavenCentral()
+	maven { url = 'https://jitpack.io' }
 }
 
 dependencies {
@@ -22,8 +23,8 @@ dependencies {
 
 	// librespot-java: unofficial Spotify Connect client. Plays audio using the user's real
 	// Spotify account. Bundled into the jar (Jar-in-Jar) so it ships with the mod.
-	implementation "xyz.gianlu.librespot:librespot-player:${project.librespot_version}"
-	include "xyz.gianlu.librespot:librespot-player:${project.librespot_version}"
+	implementation "com.github.librespot-org.librespot-java:librespot-player:${project.librespot_version}"
+	include "com.github.librespot-org.librespot-java:librespot-player:${project.librespot_version}"
 }
 
 processResources {
