@@ -6,6 +6,7 @@ import xyz.gianlu.librespot.player.Player;
 import xyz.gianlu.librespot.player.PlayerConfiguration;
 
 import java.io.File;
+import java.util.Set;
 
 /**
  * Wraps librespot-java: logs in with the user's real Spotify account (Spotify Connect)
@@ -71,9 +72,14 @@ public final class SpotifyService {
 		player().load(toUri(input), true, false);
 	}
 
+	private static final Set<String> SHARE_TYPES =
+			Set.of("track", "album", "playlist", "artist", "episode", "show");
+
 	/**
 	 * Accepts a {@code spotify:...} URI or an {@code open.spotify.com/...} share link and
 	 * returns the URI form. Throws if the input is neither.
+	 * Share links carry a locale prefix (e.g. {@code /intl-pt/track/<id>}), so we scan for the
+	 * type segment instead of assuming it is first.
 	 * shortcut: no support for spotify.link short links (they need an HTTP redirect).
 	 */
 	public static String toUri(String input) {
@@ -86,8 +92,10 @@ public final class SpotifyService {
 			int query = path.indexOf('?');
 			if (query != -1) path = path.substring(0, query);
 			String[] parts = path.split("/");
-			if (parts.length >= 2 && !parts[0].isBlank() && !parts[1].isBlank())
-				return "spotify:" + parts[0] + ":" + parts[1];
+			for (int i = 0; i + 1 < parts.length; i++) {
+				if (SHARE_TYPES.contains(parts[i]) && !parts[i + 1].isBlank())
+					return "spotify:" + parts[i] + ":" + parts[i + 1];
+			}
 		}
 
 		throw new IllegalArgumentException("Not a Spotify URI or link: " + input);
