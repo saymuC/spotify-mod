@@ -18,6 +18,9 @@ public final class SpotifyService {
 
 	public SpotifyService(File stateDir) {
 		this.stateDir = stateDir;
+		// librespot writes credentials.json/cache here; the game won't create the folder for us.
+		if (!stateDir.exists() && !stateDir.mkdirs())
+			SpotifyMod.LOGGER.warn("Could not create Spotify state directory: {}", stateDir);
 	}
 
 	public synchronized boolean isConnected() {
