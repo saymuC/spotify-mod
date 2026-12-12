@@ -53,11 +53,44 @@ public final class SpotifyService {
 				.build();
 		player = new Player(playerConf, session);
 
+		// The device is announced a moment after the session connects; loading a context before
+		// that throws IllegalStateException. Wait so the user's first /spotify play works.
+		for (int i = 0; i < 40 && !player.isReady(); i++) {
+			try {
+				Thread.sleep(250);
+			} catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				break;
+			}
+		}
+
 		SpotifyMod.LOGGER.info("Spotify session ready as {}", session.username());
 	}
 
-	public synchronized void play(String uri) throws Exception {
-		player().load(uri, true, false);
+	public synchronized void play(String input) throws Exception {
+		player().load(toUri(input), true, false);
+	}
+
+	/**
+	 * Accepts a {@code spotify:...} URI or an {@code open.spotify.com/...} share link and
+	 * returns the URI form. Throws if the input is neither.
+	 * shortcut: no support for spotify.link short links (they need an HTTP redirect).
+	 */
+	public static String toUri(String input) {
+		String s = input.trim();
+		if (s.startsWith("spotify:")) return s;
+
+		int idx = s.indexOf("open.spotify.com/");
+		if (idx != -1) {
+			String path = s.substring(idx + "open.spotify.com/".length());
+			int query = path.indexOf('?');
+			if (query != -1) path = path.substring(0, query);
+			String[] parts = path.split("/");
+			if (parts.length >= 2 && !parts[0].isBlank() && !parts[1].isBlank())
+				return "spotify:" + parts[0] + ":" + parts[1];
+		}
+
+		throw new IllegalArgumentException("Not a Spotify URI or link: " + input);
 	}
 
 	public synchronized void pause() {

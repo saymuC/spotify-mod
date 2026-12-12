@@ -29,7 +29,7 @@ Run these client-side (single player or on a server):
 
 ```
 /spotify login                     # opens the browser once, then stores credentials
-/spotify play spotify:track:<id>   # or a playlist/album URI
+/spotify play spotify:track:<id>   # or a playlist/album URI, or an open.spotify.com link
 /spotify pause
 /spotify resume
 /spotify next
