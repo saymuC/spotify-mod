@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"id": "spotify-mod",
+	"version": "${version}",
+	"name": "Spotify Mod",
+	"description": "Play your Spotify library inside the Minecraft client, using your real Spotify account.",
+	"authors": [
+		"saymuC"
+	],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"main": [
+			"com.saymuc.spotifymod.SpotifyMod"
+		],
+		"client": [
+			"com.saymuc.spotifymod.client.SpotifyModClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}
