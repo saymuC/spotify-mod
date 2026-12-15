@@ -28,7 +28,7 @@ The local Gradle used during development lives at `D:\Downloads\gradle-9.9.4-bin
 Run these client-side (single player or on a server):
 
 ```
-/spotify login                     # opens the browser once, then stores credentials
+/spotify login                     # opens a screen to open/copy the auth link; approve once, then it stores credentials
 /spotify play spotify:track:<id>   # or a playlist/album URI, or an open.spotify.com link
 /spotify pause
 /spotify resume
@@ -38,6 +38,10 @@ Run these client-side (single player or on a server):
 ```
 
 Credentials and the track cache are stored in `<game dir>/config/spotify-mod/`.
+
+After the first `/spotify login`, the mod reconnects automatically every time you enter a world
+using the saved credentials. If that saved login stops working, it asks you to run `/spotify login`
+again.
 
 ## Status / roadmap
 

@@ -1,21 +1,29 @@
 package com.saymuc.spotifymod.client;
 
+import com.google.gson.JsonObject;
 import com.saymuc.spotifymod.SpotifyMod;
+import xyz.gianlu.librespot.core.OAuth;
 import xyz.gianlu.librespot.core.Session;
+import xyz.gianlu.librespot.mercury.MercuryRequests;
 import xyz.gianlu.librespot.player.Player;
 import xyz.gianlu.librespot.player.PlayerConfiguration;
 
 import java.io.File;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Wraps librespot-java: logs in with the user's real Spotify account (Spotify Connect)
  * and plays audio through the local sound mixer.
  */
 public final class SpotifyService {
+	/** Must match the redirect URI librespot's own {@code oauth()} uses for this client ID. */
+	private static final String OAUTH_REDIRECT = "http://127.0.0.1:5588/login";
+
 	private final File stateDir;
 	private Session session;
 	private Player player;
+	private String displayName;
 
 	public SpotifyService(File stateDir) {
 		this.stateDir = stateDir;
@@ -28,25 +36,81 @@ public final class SpotifyService {
 		return player != null;
 	}
 
+	/** The account's display name, or {@code null} before a successful login. */
+	public synchronized String displayName() {
+		return displayName;
+	}
+
+	/** Connects using credentials from a previous login. Returns false when there is nothing to do. */
+	public synchronized boolean loginStored() throws Exception {
+		if (session != null) return false;
+
+		File credentials = credentialsFile();
+		if (!credentials.exists()) return false; // nothing saved yet — the player must run /spotify login
+
+		session = newBuilder(credentials).stored(credentials).create();
+		finishLogin();
+		return true;
+	}
+
 	/**
-	 * Logs in. On the first run this opens the browser and blocks until the flow finishes,
-	 * so call it from a background thread. Later runs reuse the stored credentials.
+	 * Logs in, reusing stored credentials if present. On a fresh login the caller's
+	 * {@code onAuthUrl} is invoked with the authorization URL that the user must open, so the UI
+	 * can show it (librespot only logs it to the console, which a shipped mod doesn't have).
 	 */
-	public synchronized void login() throws Exception {
+	public synchronized void login(Consumer<String> onAuthUrl) throws Exception {
 		if (session != null) return;
 
-		File credentials = new File(stateDir, "credentials.json");
-		Session.Configuration sessionConf = new Session.Configuration.Builder()
+		File credentials = credentialsFile();
+		Session.Builder builder = newBuilder(credentials);
+
+		if (credentials.exists()) {
+			try {
+				session = builder.stored(credentials).create();
+			} catch (Exception ex) {
+				// Stored credentials are stale or revoked: drop them and do a fresh OAuth login.
+				SpotifyMod.LOGGER.warn("Stored Spotify credentials are no longer valid, re-authenticating", ex);
+				if (!credentials.delete())
+					SpotifyMod.LOGGER.warn("Could not delete stale credentials file: {}", credentials);
+			}
+		}
+
+		if (session == null) {
+			// flow() calls getAuthUrl(), so overriding it captures the exact URL (and its PKCE
+			// pair) that the flow will use, letting the UI show the full link.
+			try (OAuth oauth = new OAuth(MercuryRequests.KEYMASTER_CLIENT_ID, OAUTH_REDIRECT) {
+				@Override
+				public String getAuthUrl() {
+					String url = super.getAuthUrl();
+					onAuthUrl.accept(url);
+					return url;
+				}
+			}) {
+				builder.credentials(oauth.flow());
+			}
+			session = builder.create();
+		}
+
+		finishLogin();
+	}
+
+	private File credentialsFile() {
+		return new File(stateDir, "credentials.json");
+	}
+
+	private Session.Builder newBuilder(File credentials) {
+		Session.Configuration conf = new Session.Configuration.Builder()
 				.setStoreCredentials(true)
 				.setStoredCredentialsFile(credentials)
 				.setCacheEnabled(true)
 				.setCacheDir(new File(stateDir, "cache"))
 				.build();
+		return new Session.Builder(conf).setDeviceName("Minecraft (Spotify Mod)");
+	}
 
-		session = new Session.Builder(sessionConf)
-				.setDeviceName("Minecraft (Spotify Mod)")
-				.oauth()
-				.create();
+	/** Creates the player and resolves the friendly account name once the session exists. */
+	private void finishLogin() throws Exception {
+		displayName = resolveDisplayName();
 
 		PlayerConfiguration playerConf = new PlayerConfiguration.Builder()
 				.setOutput(PlayerConfiguration.AudioOutput.MIXER)
@@ -65,7 +129,25 @@ public final class SpotifyService {
 			}
 		}
 
-		SpotifyMod.LOGGER.info("Spotify session ready as {}", session.username());
+		SpotifyMod.LOGGER.info("Spotify session ready as {}", displayName);
+	}
+
+	/**
+	 * For OAuth logins Spotify reports the account id (not a readable name) as the session
+	 * username. The Web API {@code /v1/me} rate-limits librespot's token (429), so use the
+	 * internal user-profile endpoint (authenticated spclient) instead. Falls back to the id.
+	 */
+	private String resolveDisplayName() {
+		try {
+			JsonObject profile = session.api().getUserProfile(session.username(), null, null);
+			if (profile.has("name") && !profile.get("name").isJsonNull()) {
+				String name = profile.get("name").getAsString();
+				if (!name.isBlank()) return name;
+			}
+		} catch (Exception ex) {
+			SpotifyMod.LOGGER.warn("Could not fetch Spotify display name, using account id", ex);
+		}
+		return session.username();
 	}
 
 	public synchronized void play(String input) throws Exception {
