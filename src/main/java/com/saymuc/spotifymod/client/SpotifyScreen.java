@@ -16,32 +16,52 @@ import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * The Spotify main screen: now-playing (cover, title, synced lyrics, seekable progress) on top,
- * transport controls in the middle, and a search box feeding a scrollable result list. Opened by
- * the keybind or {@code /spotify ui}. When no account is connected it offers a "Conectar" button.
+ * transport controls, the search/playlist toggle and, in the library, a filter box, above a
+ * scrollable list. The "Playlist" side lists the account's playlists and opens one into its
+ * tracks. Opened by the
+ * keybind or {@code /spotify ui}. When no account is connected it offers a "Conectar" button.
  */
 public class SpotifyScreen extends Screen {
 	private static final int MARGIN = 10;
 	private static final int PANEL_TOP = 26;
-	private static final int PANEL_H = 92;
-	private static final int COVER = 46;
+	private static final int PANEL_H = 96;
+	private static final int COVER = 58;
 	private static final int ROW_H = 32;
-	/** Vertical distance between lyric lines; also how far they travel per line. */
-	private static final int LINE_H = 13;
+	/** Between the wrapped rows of one phrase, kept tight so a 3-row phrase stays a compact block. */
+	private static final int LYRIC_ROW_H = 11;
+	/** Breathing room between one phrase and the next, on top of their own wrapped height. */
+	private static final int LYRIC_GAP = 6;
+
+	/** Which content the lower half shows: the search results, the playlists, or one opened playlist. */
+	private enum Mode { SEARCH, LIBRARY, PLAYLIST }
 
 	private final SpotifyService spotify = SpotifyModClient.spotify();
 
 	private EditBox searchBox;
+	private EditBox filterBox;
 	private ResultList list;
 	private SeekSlider seekSlider;
 	private Button playPauseButton;
 	private Button shuffleButton;
 
 	private String searchText = "";
+	private String filterText = "";
 	private List<SearchItem> results = List.of();
+	/** The whole library Spotify returned; {@link #filterText} narrows it down into {@link #results}. */
+	private List<SearchItem> libraryItems = List.of();
 	private String status = "";
+
+	private Mode mode = Mode.SEARCH;
+	/** Name and cover of the playlist currently open, shown above its tracks. */
+	private String openName = "";
+	private String openImage = "";
+	/** Bumped on every list request so a slow answer cannot overwrite a newer one. */
+	private int request;
 
 	private int left;
 	private int right;
@@ -53,6 +73,10 @@ public class SpotifyScreen extends Screen {
 	private int lyricsBottom;
 	/** How wide the lyrics column is; long phrases need room, so it takes most of the right half. */
 	private int lyricsW;
+	/** The lyrics the cached line layout belongs to, and the column width it was measured at. */
+	private Lyrics laidOut;
+	private int laidOutWidth;
+	private double[] centresCache = new double[0];
 
 	public SpotifyScreen() {
 		super(Component.literal("Spotify"));
@@ -66,7 +90,7 @@ public class SpotifyScreen extends Screen {
 		searchY = controlsY + 24;
 		listTop = searchY + 24;
 		// The lyrics take most of the right half; the cap only keeps the title column usable.
-		lyricsW = Math.min(Mth.clamp((right - left) * 62 / 100, 160, 700), Math.max(160, right - left - 150));
+		lyricsW = Math.min(Mth.clamp((right - left) * 60 / 100, 160, 700), Math.max(160, right - left - 150));
 		lyricsX = right - 8 - lyricsW;
 		lyricsTop = PANEL_TOP + 8;
 		lyricsBottom = PANEL_TOP + PANEL_H - 26;
@@ -94,17 +118,46 @@ public class SpotifyScreen extends Screen {
 				.bounds(left + 204, cy, 90, 20).build();
 		this.addRenderableWidget(shuffleButton);
 
-		searchBox = new EditBox(this.font, left, searchY, right - left - 64, 20, Component.literal("Buscar"));
-		searchBox.setMaxLength(200);
-		searchBox.setHint(Component.literal("Busque uma música, álbum ou playlist...").withStyle(ChatFormatting.DARK_GRAY));
-		searchBox.setValue(searchText);
-		searchBox.setResponder(s -> searchText = s);
-		this.addRenderableWidget(searchBox);
-		this.addRenderableWidget(Button.builder(Component.literal("Buscar"), b -> doSearch())
-				.bounds(right - 60, searchY, 60, 20).build());
+		// A single button to the right of the controls toggles search <-> playlists: one control, so
+		// it cannot end up sitting on top of the shuffle button, and it costs no vertical space.
+		this.addRenderableWidget(tab());
+
+		// Widgets are rebuilt on every init, so drop the stale reference a previous mode left behind:
+		// a removed EditBox keeps reporting isFocused(), which would let Enter search from the library.
+		searchBox = null;
+		filterBox = null;
+		if (mode == Mode.SEARCH) {
+			searchBox = new EditBox(this.font, left, searchY, right - left - 64, 20, Component.literal("Buscar"));
+			searchBox.setMaxLength(200);
+			searchBox.setHint(Component.literal("Busque uma música, álbum ou playlist...").withStyle(ChatFormatting.DARK_GRAY));
+			searchBox.setValue(searchText);
+			searchBox.setResponder(s -> searchText = s);
+			this.addRenderableWidget(searchBox);
+			this.addRenderableWidget(Button.builder(Component.literal("Buscar"), b -> doSearch())
+					.bounds(right - 60, searchY, 60, 20).build());
+		} else if (mode == Mode.PLAYLIST) {
+			this.addRenderableWidget(Button.builder(Component.literal("‹ Playlists"), b -> setMode(Mode.LIBRARY))
+					.bounds(left, searchY, 84, 20).build());
+		} else if (mode == Mode.LIBRARY) {
+			// A filter over the user's own playlists, which is what the search box does for the
+			// whole of Spotify. It narrows the already-loaded list locally, so it is instant.
+			filterBox = new EditBox(this.font, left, searchY, right - left, 20, Component.literal("Filtrar"));
+			filterBox.setMaxLength(100);
+			filterBox.setHint(Component.literal("Filtrar suas playlists...").withStyle(ChatFormatting.DARK_GRAY));
+			filterBox.setValue(filterText);
+			filterBox.setResponder(text -> {
+				filterText = text;
+				applyFilter();
+			});
+			this.addRenderableWidget(filterBox);
+		}
 
 		list = new ResultList(this.minecraft, right - left, this.height - listTop - 8, listTop);
 		list.updateSizeAndPosition(right - left, this.height - listTop - 8, left, listTop);
+		list.onPick = this::pick;
+		list.glyph = mode == Mode.LIBRARY ? "›" : "▶";
+		// Rows ask for their cover as they scroll into view; see Entry.renderContent.
+		list.loadImage = spotify::loadImage;
 		list.setResults(results);
 		this.addRenderableWidget(list);
 	}
@@ -140,13 +193,100 @@ public class SpotifyScreen extends Screen {
 		status = "Buscando \"" + query + "\"...";
 		results = List.of();
 		if (list != null) list.setResults(results);
+		int id = ++request;
 		spotify.search(query, items -> {
+			if (id != request) return; // a newer request already answered
 			results = items;
 			status = items.isEmpty() ? "Nenhum resultado." : "";
 			if (list != null) list.setResults(items);
-			for (SearchItem item : items)
-				if (!item.imageUrl().isEmpty()) spotify.loadImage(item.imageUrl());
 		});
+	}
+
+	/** Switches the lower half between the search, the playlist list and an opened playlist. */
+	private void setMode(Mode target) {
+		mode = target;
+		openName = "";
+		openImage = "";
+		results = List.of();
+		status = "";
+		rebuildWidgets();
+		if (target == Mode.LIBRARY) loadLibrary();
+	}
+
+	/** The one button that switches between search and the playlists; it names where it goes. */
+	private Button tab() {
+		boolean inLibrary = mode != Mode.SEARCH;
+		return Button.builder(Component.literal(inLibrary ? "Buscar" : "Playlist"),
+						b -> setMode(inLibrary ? Mode.SEARCH : Mode.LIBRARY))
+				.bounds(right - 92, controlsY, 92, 20).build();
+	}
+
+	private void loadLibrary() {
+		status = "Carregando suas playlists...";
+		int id = ++request;
+		spotify.library(items -> {
+			if (id != request) return;
+			libraryItems = items;
+			applyFilter();
+		});
+	}
+
+	/** Narrows the already-loaded library to the names containing the filter text; no network. */
+	private void applyFilter() {
+		String query = filterText.trim().toLowerCase(Locale.ROOT);
+		List<SearchItem> shown = query.isEmpty() ? libraryItems : libraryItems.stream()
+				.filter(item -> item.title().toLowerCase(Locale.ROOT).contains(query)).toList();
+		results = shown;
+		if (list != null) list.setResults(shown);
+		if (!shown.isEmpty()) status = "";
+		else status = libraryItems.isEmpty() ? "Nenhuma playlist encontrada." : "Nenhuma playlist com esse nome.";
+	}
+
+	private void openPlaylist(SearchItem playlist) {
+		mode = Mode.PLAYLIST;
+		openName = playlist.title();
+		openImage = playlist.imageUrl();
+		results = List.of();
+		status = "Carregando playlist...";
+		rebuildWidgets();
+		if (!openImage.isEmpty()) spotify.loadImage(openImage);
+
+		int id = ++request;
+		spotify.playlistTracks(playlist.uri(), items -> {
+			if (id != request) return;
+			status = items.isEmpty() ? "Playlist vazia." : "";
+			results = items;
+			if (list != null) list.setResults(items);
+		});
+	}
+
+	/** A row was clicked: in the library a playlist opens, anywhere else the URI plays. */
+	private void pick(SearchItem item) {
+		if (mode == Mode.LIBRARY) openPlaylist(item);
+		else play(item);
+	}
+
+	private void play(SearchItem item) {
+		// Starting something has no other visible effect on screen, so confirm it with a toast
+		// (successive toasts replace each other, they don't stack up).
+		// shortcut: a track picked inside a playlist plays on its own instead of resuming the
+		// playlist at that point — librespot's Player.load has no start-at-track overload.
+		spotify.play(item.uri(), ex -> {
+			if (ex == null) SpotifyModClient.showToast(Component.literal("Tocando: " + item.title()));
+		});
+	}
+
+	/** The strip above the list: what it shows, and the opened playlist's cover and name. */
+	private void renderContentHeader(GuiGraphics graphics) {
+		if (mode == Mode.PLAYLIST) {
+			int x = left + 90;
+			Identifier cover = openImage.isEmpty() ? null : CoverTextures.get(openImage);
+			if (cover != null) {
+				graphics.blit(cover, x, searchY + 1, x + 18, searchY + 19, 0f, 1f, 0f, 1f);
+				x += 24;
+			}
+			graphics.drawString(this.font, Component.literal(trim(openName, right - x)), x, searchY + 6, 0xFFFFFFFF);
+		}
 	}
 
 	@Override
@@ -170,6 +310,7 @@ public class SpotifyScreen extends Screen {
 
 		super.render(graphics, mouseX, mouseY, partialTick);
 
+		renderContentHeader(graphics);
 		if ((list == null || !list.hasResults()) && !status.isEmpty())
 			graphics.drawCenteredString(this.font, Component.literal(status),
 					this.width / 2, listTop + 24, 0xFFA0A0A0);
@@ -218,9 +359,15 @@ public class SpotifyScreen extends Screen {
 		}
 
 		graphics.enableScissor(lyricsX, lyricsTop, lyricsX + lyricsW, lyricsBottom);
-		double cursor = lyrics.cursorAt(state.positionMs());
-		int first = (int) Math.floor(cursor) - 1;
-		for (int i = first; i <= first + 3; i++) {
+		double[] centres = lineCentres(lyrics);
+		// Per-frame position, not the tick-sampled one: the rise eases on every frame instead of
+		// stepping 20 times a second, which is what read as stutter.
+		double cursor = lyrics.cursorAt(spotify.framePositionMs());
+		int anchor = Mth.clamp((int) Math.floor(cursor), 0, centres.length - 1);
+		// The cursor is a fractional line index; its height is the matching point in the layout.
+		double cursorY = centres[anchor] + (cursor - anchor)
+				* (anchor + 1 < centres.length ? centres[anchor + 1] - centres[anchor] : 0);
+		for (int i = anchor - 2; i <= anchor + 2; i++) {
 			if (i < 0 || i >= lyrics.lines().size()) continue;
 			double distance = i - cursor;
 			double away = Math.abs(distance);
@@ -234,17 +381,40 @@ public class SpotifyScreen extends Screen {
 					(int) ((lyricsW - 12) / scale), this.font::width);
 
 			// The wrapped rows travel together, centred on the slot this line occupies.
-			float top = middle + (float) (distance * LINE_H) - (rows.size() - 1) * LINE_H / 2f
-					- this.font.lineHeight / 2f * scale;
+			float top = middle + (float) (centres[i] - cursorY)
+					- (rows.size() - 1) * LYRIC_ROW_H / 2f - this.font.lineHeight / 2f * scale;
 			graphics.pose().pushMatrix();
 			graphics.pose().translate(lyricsX + lyricsW / 2f, top);
 			graphics.pose().scale(scale);
 			for (int r = 0; r < rows.size(); r++)
 				graphics.drawString(this.font, rows.get(r), -this.font.width(rows.get(r)) / 2,
-						(int) (r * LINE_H / scale), color, false);
+						(int) (r * LYRIC_ROW_H / scale), color, false);
 			graphics.pose().popMatrix();
 		}
 		graphics.disableScissor();
+	}
+
+	/**
+	 * Where each lyric line sits vertically, measured from the first line. Every line gets as much
+	 * room as it needs once wrapped, so a long phrase is never glued to the lines above and below
+	 * it. It only changes when the lyrics or the column width do, so it is cached with the wrap
+	 * already done rather than re-measured for every line on every frame.
+	 */
+	private double[] lineCentres(Lyrics lyrics) {
+		if (lyrics == laidOut && lyricsW == laidOutWidth) return centresCache;
+		int count = lyrics.lines().size();
+		double[] centres = new double[count];
+		double previous = 0;
+		for (int i = 0; i < count; i++) {
+			double height = TextWrap.wrap(lyrics.lines().get(i).text(), lyricsW - 12, this.font::width).size()
+					* LYRIC_ROW_H;
+			if (i > 0) centres[i] = centres[i - 1] + previous / 2 + LYRIC_GAP + height / 2;
+			previous = height;
+		}
+		laidOut = lyrics;
+		laidOutWidth = lyricsW;
+		centresCache = centres;
+		return centres;
 	}
 
 	@Override
@@ -301,7 +471,7 @@ public class SpotifyScreen extends Screen {
 		private void sync() {
 			if (userSeeking) return;
 			long duration = spotify.state().durationMs();
-			setValue(duration > 0 ? (double) spotify.state().positionMs() / duration : 0);
+			setValue(duration > 0 ? (double) spotify.framePositionMs() / duration : 0);
 		}
 	}
 
@@ -324,13 +494,29 @@ public class SpotifyScreen extends Screen {
 
 	/** Scrollable list of search results: thumbnail, title, subtitle. A click loads the URI. */
 	private static final class ResultList extends ObjectSelectionList<ResultList.Entry> {
+		/** What a row click does; the screen sets it, since a playlist opens while a track plays. */
+		private Consumer<SearchItem> onPick;
+		/** The affordance drawn on every row: "›" enters a library entry, "▶" plays it. */
+		private String glyph = "▶";
+		/** Queues one cover download; called from a row the moment it becomes visible. */
+		private Consumer<String> loadImage;
+
 		private ResultList(Minecraft minecraft, int width, int height, int y) {
 			super(minecraft, width, height, y, ROW_H);
 		}
 
 		@Override
 		public int getRowWidth() {
-			return getWidth() - 16;
+			// Keep the rows clear of the scrollbar, drawn over the right edge of the list.
+			return getWidth() - 28;
+		}
+
+		@Override
+		protected boolean isOverScrollbar(double x, double y) {
+			// Vanilla's 6px strip is a hard target to grab with a cursor; widen it to the 10px of
+			// list to the left of the bar, so clicking and dragging the thumb actually works.
+			int bar = scrollBarX();
+			return x >= bar - 4 && x <= bar + 6 && y >= getY() && y < getBottom();
 		}
 
 		private boolean hasResults() {
@@ -339,14 +525,20 @@ public class SpotifyScreen extends Screen {
 
 		private void setResults(List<SearchItem> items) {
 			clearEntries();
-			for (SearchItem item : items) addEntry(new Entry(item));
+			for (SearchItem item : items) addEntry(new Entry(item, onPick, glyph, loadImage));
 		}
 
 		private static final class Entry extends ObjectSelectionList.Entry<Entry> {
 			private final SearchItem item;
+			private final Consumer<SearchItem> onPick;
+			private final String glyph;
+			private final Consumer<String> loadImage;
 
-			private Entry(SearchItem item) {
+			private Entry(SearchItem item, Consumer<SearchItem> onPick, String glyph, Consumer<String> loadImage) {
 				this.item = item;
+				this.onPick = onPick;
+				this.glyph = glyph;
+				this.loadImage = loadImage;
 			}
 
 			@Override
@@ -362,11 +554,20 @@ public class SpotifyScreen extends Screen {
 				int size = h - 4;
 				if (hovered) graphics.fill(x, y, x + getContentWidth(), y + h, 0x40FFFFFF);
 
+				// Only rows that are actually on screen reach this, so a big playlist fetches the
+				// covers the user scrolls past instead of all of them the moment it opens. The
+				// service drops repeats, so asking every frame is free after the first.
+				if (!item.imageUrl().isEmpty()) loadImage.accept(item.imageUrl());
+
 				Identifier thumb = item.imageUrl().isEmpty() ? null : CoverTextures.get(item.imageUrl());
 				if (thumb != null) {
 					graphics.blit(thumb, x + 2, y + 2, x + 2 + size, y + 2 + size, 0f, 1f, 0f, 1f);
 				} else {
+					// Spotify serves a couple of algorithmic playlists (an empty "DJ") with no cover
+					// and no tracks to borrow one from; draw a default tile so no row looks broken.
 					graphics.fill(x + 2, y + 2, x + 2 + size, y + 2 + size, 0xFF202020);
+					graphics.drawCenteredString(Minecraft.getInstance().font, Component.literal("♪"),
+							x + 2 + size / 2, y + 2 + size / 2 - 4, 0xFF6A6A6A);
 				}
 
 				int tx = x + 2 + size + 6;
@@ -378,19 +579,15 @@ public class SpotifyScreen extends Screen {
 				graphics.drawString(Minecraft.getInstance().font,
 						Component.literal(trim(item.subtitle(), maxW)), tx, y + 17, 0xFFA0A0A0);
 
-				// Play button in the far-right corner (the whole row is clickable too).
+				// Action button in the far-right corner (the whole row is clickable too).
 				graphics.fill(btnX, btnY, btnX + btn, btnY + btn, hovered ? 0x60FFFFFF : 0x40000000);
-				graphics.drawString(Minecraft.getInstance().font, Component.literal("▶"), btnX + 5, btnY + 4, 0xFFFFFFFF);
+				graphics.drawString(Minecraft.getInstance().font, Component.literal(glyph), btnX + 5, btnY + 4, 0xFFFFFFFF);
 			}
 
 			@Override
 			public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 				if (event.button() == 0) {
-					// Starting a track has no other visible effect on screen, so confirm it with a
-					// toast (successive toasts replace each other, they don't stack up).
-					SpotifyModClient.spotify().play(item.uri(), ex -> {
-						if (ex == null) SpotifyModClient.showToast(Component.literal("Tocando: " + item.title()));
-					});
+					onPick.accept(item);
 					return true;
 				}
 				return false;

@@ -19,6 +19,7 @@ public final class Playhead {
 
 	private long value = -1;
 	private long updatedAt;
+	private boolean advancing;
 
 	/**
 	 * @param reportedMs the position librespot reports
@@ -27,6 +28,7 @@ public final class Playhead {
 	 * @return the position to show
 	 */
 	public long update(long reportedMs, boolean advancing, long nowNanos) {
+		this.advancing = advancing;
 		long elapsed = value < 0 ? 0 : (nowNanos - updatedAt) / 1_000_000L;
 		if (value < 0 || Math.abs(reportedMs - value) > SNAP_MS) {
 			value = reportedMs;
@@ -38,6 +40,18 @@ public final class Playhead {
 		}
 		updatedAt = nowNanos;
 		return Math.max(0, value);
+	}
+
+	/**
+	 * The position to show at {@code nowNanos}, without moving the clock on. The screen animates on
+	 * every frame, but the position is only refreshed once per client tick, so between ticks this
+	 * fills in the time that has passed: sampling it each frame is what keeps the lyrics and the
+	 * progress bar gliding instead of stepping 20 times a second.
+	 */
+	public long sample(long nowNanos) {
+		if (value < 0 || !advancing) return Math.max(0, value);
+		long elapsed = Math.min((nowNanos - updatedAt) / 1_000_000L, MAX_LEAD_MS);
+		return Math.max(0, value + elapsed);
 	}
 
 	/** Jumps straight to a position without easing (pause, seek, new track). */

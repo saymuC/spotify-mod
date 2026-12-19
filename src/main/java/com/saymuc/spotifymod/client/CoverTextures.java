@@ -17,7 +17,8 @@ import java.util.Map;
 
 /**
  * Album covers registered as GPU textures, keyed by track URI so each track is decoded once and
- * stays cached when the player returns to it. Every method here must run on the render thread.
+ * stays cached when the player returns to it. {@link #put}/{@link #get} touch the texture manager
+ * and must run on the render thread; {@link #toPng} is plain CPU and must not.
  */
 public final class CoverTextures {
 	/** uri -> texture id, or a null value once the uri is known to have no cover. */
@@ -46,7 +47,7 @@ public final class CoverTextures {
 		}
 		Identifier id = textureId(uri);
 		try {
-			DynamicTexture texture = new DynamicTexture(() -> "spotify cover", decode(bytes));
+			DynamicTexture texture = new DynamicTexture(() -> "spotify cover", NativeImage.read(bytes));
 			Minecraft.getInstance().getTextureManager().register(id, texture);
 			CACHE.put(uri, id);
 			SpotifyMod.LOGGER.info("Registered Spotify cover texture {}", id);
@@ -57,18 +58,22 @@ public final class CoverTextures {
 	}
 
 	/**
-	 * Spotify serves covers as JPEG; {@link NativeImage#read} only understands PNG, so fall back
-	 * to ImageIO and re-encode to PNG for any non-PNG image (covers and search thumbnails alike).
+	 * Spotify serves covers as JPEG, which {@link NativeImage#read} does not understand, so anything
+	 * that is not already PNG is re-encoded. This is the slow part (tens of ms per cover), and it is
+	 * pure CPU with no GL, so it runs on the download thread: decoding a whole playlist of covers on
+	 * the render thread stalls the game for seconds. Returns {@code null} if the bytes are unusable.
 	 */
-	private static NativeImage decode(byte[] bytes) throws IOException {
+	public static byte[] toPng(byte[] bytes) {
+		if (bytes == null || bytes.length == 0) return bytes;
+		if (bytes.length > 8 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N'
+				&& bytes[3] == 'G') return bytes;
 		try {
-			return NativeImage.read(bytes);
-		} catch (IOException notPng) {
 			BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
-			if (image == null) throw notPng;
+			if (image == null) return null;
 			ByteArrayOutputStream png = new ByteArrayOutputStream();
-			if (!ImageIO.write(image, "png", png)) throw notPng;
-			return NativeImage.read(png.toByteArray());
+			return ImageIO.write(image, "png", png) ? png.toByteArray() : null;
+		} catch (IOException notAnImage) {
+			return null;
 		}
 	}
 

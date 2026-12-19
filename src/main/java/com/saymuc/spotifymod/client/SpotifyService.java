@@ -4,11 +4,17 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.protobuf.ByteString;
 import com.spotify.clienttoken.data.v0.Connectivity;
 import com.spotify.clienttoken.http.v0.ClientToken;
+import com.spotify.extendedmetadata.EntityExtensionDataOuterClass;
+import com.spotify.extendedmetadata.ExtendedMetadata;
+import com.spotify.extendedmetadata.ExtensionKindOuterClass;
 import com.spotify.metadata.Metadata;
+import com.spotify.playlist4.Playlist4ApiProto;
 import com.saymuc.spotifymod.SpotifyMod;
 import net.minecraft.client.Minecraft;
+import okhttp3.Headers;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -22,14 +28,17 @@ import xyz.gianlu.librespot.core.Session;
 import xyz.gianlu.librespot.dealer.ApiClient;
 import xyz.gianlu.librespot.mercury.MercuryRequests;
 import xyz.gianlu.librespot.metadata.PlayableId;
+import xyz.gianlu.librespot.metadata.PlaylistId;
 import xyz.gianlu.librespot.player.Player;
 import xyz.gianlu.librespot.player.PlayerConfiguration;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -51,6 +60,16 @@ public final class SpotifyService {
 
 	private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "spotify-worker");
+		t.setDaemon(true);
+		return t;
+	});
+
+	/**
+	 * Covers download on their own thread. A playlist queues dozens of them, and putting that queue
+	 * on the playback worker would stall play/pause for seconds right after opening a playlist.
+	 */
+	private final ExecutorService imageWorker = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "spotify-images");
 		t.setDaemon(true);
 		return t;
 	});
@@ -124,6 +143,17 @@ public final class SpotifyService {
 	/** The position the UI shows, which is smoother than what librespot reports. */
 	private final Playhead playhead = new Playhead();
 
+	/**
+	 * The position to draw at this very frame. {@link #tick()} only refreshes it once per client
+	 * tick, so this fills in the time since then; the lyrics and the progress bar animate off it so
+	 * they glide every frame instead of stepping at the tick rate.
+	 */
+	public long framePositionMs() {
+		synchronized (playhead) {
+			return playhead.sample(System.nanoTime());
+		}
+	}
+
 	private void anchorPlayhead(long positionMs) {
 		synchronized (playhead) {
 			playhead.anchor(positionMs, System.nanoTime());
@@ -147,7 +177,8 @@ public final class SpotifyService {
 			byte[] bytes = null;
 			if (p != null && uri.equals(state.get().uri())) {
 				try {
-					bytes = p.currentCoverImage();
+					// Re-encode off the render thread, like the list thumbnails.
+					bytes = CoverTextures.toPng(p.currentCoverImage());
 				} catch (Exception ex) { // RuntimeException too: pendingCover must never get stuck
 					SpotifyMod.LOGGER.warn("Could not fetch Spotify cover for {}", uri, ex);
 				}
@@ -236,6 +267,203 @@ public final class SpotifyService {
 			List<SearchItem> result = items;
 			Minecraft.getInstance().execute(() -> onResult.accept(result));
 		});
+	}
+
+	/**
+	 * The user's playlists, delivered on the render thread. The list comes from the account's
+	 * rootlist — what Spotify's own "Sua biblioteca" shows — not from the user profile: the profile
+	 * only carries the public playlists, so anyone with private ones saw just a few of them.
+	 *
+	 * <p>The rootlist holds nothing but URIs, so every playlist is then read for its name and cover.
+	 * A playlist that fails is skipped instead of failing the whole library, and one with no cover
+	 * of its own falls back to its first track's album art, so no row is left blank.
+	 */
+	public void library(Consumer<List<SearchItem>> onResult) {
+		worker.execute(() -> {
+			List<SearchItem> items;
+			try {
+				items = doLibrary();
+			} catch (Exception ex) {
+				SpotifyMod.LOGGER.warn("Could not load the Spotify library", ex);
+				items = List.of();
+			}
+			List<SearchItem> result = items;
+			Minecraft.getInstance().execute(() -> onResult.accept(result));
+		});
+	}
+
+	private List<SearchItem> doLibrary() throws Exception {
+		List<SearchItem> items = new ArrayList<>();
+		// Both parallel to items (appended together with it): the raw owner id, and the track URI
+		// standing in for a playlist with no cover of its own ("" when it has one, or has no tracks).
+		List<String> owners = new ArrayList<>();
+		List<String> fallbacks = new ArrayList<>();
+		for (String uri : rootlistPlaylists()) {
+			try {
+				Playlist4ApiProto.SelectedListContent playlist =
+						session.api().getPlaylist(PlaylistId.fromUri(uri));
+				String name = playlist.getAttributes().getName();
+				String owner = playlist.getOwnerUsername();
+				String cover = coverUrl(playlist.getAttributes().getPicture());
+				owners.add(owner);
+				fallbacks.add(cover.isEmpty() ? firstTrackUri(playlist) : "");
+				items.add(new SearchItem(uri, name.isBlank() ? "Playlist" : name, owner, cover));
+			} catch (Exception ex) {
+				SpotifyMod.LOGGER.warn("Could not load playlist {}", uri, ex);
+			}
+		}
+		addOwnerNames(items, owners);
+		addFallbackCovers(items, fallbacks);
+		return items;
+	}
+
+	/**
+	 * A playlist's owner comes back as an account id, which for many accounts is a run of random
+	 * characters ("31gn6z3o3jwc..."). Resolves each distinct owner to its readable display name —
+	 * one call per distinct owner, not per playlist — so every row shows a name. Your own playlists
+	 * show "Você". An owner that cannot be resolved keeps its id.
+	 */
+	private void addOwnerNames(List<SearchItem> items, List<String> owners) {
+		Map<String, String> names = new HashMap<>();
+		for (String owner : owners) {
+			if (names.containsKey(owner)) continue;
+			names.put(owner, owner.isBlank() ? "Playlist" : ownerName(owner));
+		}
+		for (int i = 0; i < items.size(); i++) {
+			SearchItem item = items.get(i);
+			String name = names.get(owners.get(i));
+			if (name != null && !name.equals(item.subtitle()))
+				items.set(i, new SearchItem(item.uri(), item.title(), name, item.imageUrl()));
+		}
+	}
+
+	/** The account's display name for a playlist owner, or the id itself when it has none. */
+	private String ownerName(String owner) {
+		if (owner.equals(session.username())) return "Você";
+		try {
+			JsonObject profile = session.api().getUserProfile(owner, null, null);
+			if (profile.has("name") && !profile.get("name").isJsonNull()) {
+				String name = profile.get("name").getAsString();
+				if (!name.isBlank()) return name;
+			}
+		} catch (Exception ex) {
+			SpotifyMod.LOGGER.warn("Could not resolve Spotify user {}", owner, ex);
+		}
+		return owner;
+	}
+
+	/** The first playable track's URI in a playlist, or "" when it holds none. */
+	private static String firstTrackUri(Playlist4ApiProto.SelectedListContent playlist) {
+		for (Playlist4ApiProto.Item item : playlist.getContents().getItemsList())
+			if (item.getUri().startsWith("spotify:track:")) return item.getUri();
+		return "";
+	}
+
+	/**
+	 * A Spotify-generated playlist (a daylist, DJ, "top songs"...) carries no cover picture, and no
+	 * internal endpoint serves one. Spotify itself falls back to the first track's album art, so we
+	 * do too, giving every library row an image. All the cover lookups are one batched call.
+	 */
+	private void addFallbackCovers(List<SearchItem> items, List<String> fallbacks) throws Exception {
+		if (fallbacks.stream().allMatch(String::isEmpty)) return;
+		Map<String, Metadata.Track> tracks = tracksMetadata(fallbacks);
+		for (int i = 0; i < items.size(); i++) {
+			SearchItem item = items.get(i);
+			Metadata.Track track = tracks.get(fallbacks.get(i));
+			if (item.imageUrl().isEmpty() && track != null)
+				items.set(i, new SearchItem(item.uri(), item.title(), item.subtitle(),
+						coverUrl(track.getAlbum().getCoverGroup())));
+		}
+	}
+
+	/** The playlist URIs of the account's rootlist, in the user's own order. */
+	private List<String> rootlistPlaylists() throws Exception {
+		List<String> uris = new ArrayList<>();
+		try (Response resp = session.api().send("GET",
+				"/playlist/v2/user/" + session.username() + "/rootlist", Headers.of(), null, 15000)) {
+			ResponseBody body = resp.body();
+			if (!resp.isSuccessful() || body == null)
+				throw new IOException("Spotify rootlist answered HTTP " + resp.code());
+			Playlist4ApiProto.SelectedListContent rootlist =
+					Playlist4ApiProto.SelectedListContent.parseFrom(body.byteStream());
+			for (Playlist4ApiProto.Item item : rootlist.getContents().getItemsList())
+				// Folders and "start" entries live in the rootlist too; only playlists can be opened.
+				if (item.getUri().startsWith("spotify:playlist:")) uris.add(item.getUri());
+		}
+		return uris;
+	}
+
+	/**
+	 * A playlist's tracks, delivered on the render thread. The playlist itself comes back as proto
+	 * carrying nothing but item URIs, so names, artists and covers are fetched for all of them in a
+	 * single batched extended-metadata call. Anything that is not a track (an episode, a local
+	 * file) is skipped, and the playlist's own order is kept, duplicate tracks included.
+	 */
+	public void playlistTracks(String playlistUri, Consumer<List<SearchItem>> onResult) {
+		worker.execute(() -> {
+			List<SearchItem> items;
+			try {
+				items = doPlaylistTracks(playlistUri);
+			} catch (Exception ex) {
+				SpotifyMod.LOGGER.warn("Could not load playlist {}", playlistUri, ex);
+				items = List.of();
+			}
+			List<SearchItem> result = items;
+			Minecraft.getInstance().execute(() -> onResult.accept(result));
+		});
+	}
+
+	private List<SearchItem> doPlaylistTracks(String playlistUri) throws Exception {
+		Playlist4ApiProto.SelectedListContent list =
+				session.api().getPlaylist(PlaylistId.fromUri(playlistUri));
+
+		List<String> uris = new ArrayList<>();
+		for (Playlist4ApiProto.Item item : list.getContents().getItemsList())
+			if (item.getUri().startsWith("spotify:track:")) uris.add(item.getUri());
+		if (uris.isEmpty()) return List.of();
+
+		// Re-read in playlist order: the response order is not guaranteed, and a playlist may
+		// legitimately contain the same track twice.
+		Map<String, Metadata.Track> tracks = tracksMetadata(uris);
+		List<SearchItem> items = new ArrayList<>();
+		for (String uri : uris) {
+			Metadata.Track track = tracks.get(uri);
+			if (track != null)
+				items.add(new SearchItem(uri, track.getName(), artists(track),
+						coverUrl(track.getAlbum().getCoverGroup())));
+		}
+		return items;
+	}
+
+	/** Track metadata (TRACK_V4) for the given URIs in a single batched call, keyed by URI. */
+	private Map<String, Metadata.Track> tracksMetadata(List<String> trackUris) throws Exception {
+		Map<String, Metadata.Track> tracks = new HashMap<>();
+		ExtendedMetadata.BatchedEntityRequest.Builder request =
+				ExtendedMetadata.BatchedEntityRequest.newBuilder();
+		boolean any = false;
+		for (String uri : trackUris) {
+			if (uri.isEmpty()) continue;
+			any = true;
+			request.addEntityRequest(ExtendedMetadata.EntityRequest.newBuilder()
+					.setEntityUri(uri)
+					.addQuery(ExtendedMetadata.ExtensionQuery.newBuilder()
+							.setExtensionKind(ExtensionKindOuterClass.ExtensionKind.TRACK_V4).build())
+					.build());
+		}
+		if (!any) return tracks;
+
+		ExtendedMetadata.BatchedExtensionResponse response =
+				session.api().getExtendedMetadata(request.build());
+		for (ExtendedMetadata.EntityExtensionDataArray array : response.getExtendedMetadataList())
+			for (EntityExtensionDataOuterClass.EntityExtensionData data : array.getExtensionDataList()) {
+				if (!data.hasExtensionData()) continue;
+				try {
+					tracks.put(data.getEntityUri(), Metadata.Track.parseFrom(data.getExtensionData().getValue()));
+				} catch (Exception ex) {
+					// one unreadable entry must not drop the rest
+				}
+			}
+		return tracks;
 	}
 
 	/**
@@ -479,14 +707,16 @@ public final class SpotifyService {
 	 */
 	public void loadImage(String url) {
 		if (url == null || url.isBlank() || CoverTextures.has(url) || !pendingImages.add(url)) return;
-		worker.execute(() -> {
-			byte[] bytes = null;
+		imageWorker.execute(() -> {
+			byte[] png = null;
 			try (Response resp = httpClient.newCall(new Request.Builder().url(url).build()).execute()) {
-				if (resp.isSuccessful() && resp.body() != null) bytes = resp.body().bytes();
+				// The JPEG -> PNG re-encode happens here, off the render thread.
+				if (resp.isSuccessful() && resp.body() != null)
+					png = CoverTextures.toPng(resp.body().bytes());
 			} catch (Exception ex) {
 				SpotifyMod.LOGGER.warn("Could not fetch image {}", url, ex);
 			}
-			byte[] result = bytes;
+			byte[] result = png;
 			Minecraft.getInstance().execute(() -> CoverTextures.put(url, result));
 		});
 	}
@@ -810,12 +1040,40 @@ public final class SpotifyService {
 
 	/** Largest available cover image's file id as a stable cache key, or "" when there is none. */
 	private static String coverId(MetadataWrapper wrapper) {
-		Metadata.ImageGroup cover = wrapper.getCoverImage();
+		return coverId(wrapper.getCoverImage());
+	}
+
+	/** The largest image in a cover group, as the file id Spotify's image CDN is addressed by. */
+	private static String coverId(Metadata.ImageGroup cover) {
 		if (cover == null || cover.getImageCount() == 0) return "";
 		Metadata.Image best = cover.getImage(0);
 		for (Metadata.Image image : cover.getImageList())
 			if (image.getWidth() > best.getWidth()) best = image;
 		return best.hasFileId() ? hex(best.getFileId().toByteArray()) : "";
+	}
+
+	/** Spotify's public image CDN, the same template librespot uses to fetch covers. */
+	private static final String IMAGE_URL = "https://i.scdn.co/image/";
+
+	/** A cover group's public URL, or "" when the group carries no usable image. */
+	private static String coverUrl(Metadata.ImageGroup cover) {
+		String id = coverId(cover);
+		return id.isEmpty() ? "" : IMAGE_URL + id;
+	}
+
+	/** A playlist stores its cover as an image file id, the same key the image CDN is addressed by. */
+	private static String coverUrl(ByteString picture) {
+		return picture.isEmpty() ? "" : IMAGE_URL + hex(picture.toByteArray());
+	}
+
+	/** Every artist on a track, joined as "A, B". */
+	private static String artists(Metadata.Track track) {
+		StringBuilder names = new StringBuilder();
+		for (Metadata.Artist artist : track.getArtistList()) {
+			if (names.length() > 0) names.append(", ");
+			names.append(artist.getName());
+		}
+		return names.toString();
 	}
 
 	private static String hex(byte[] bytes) {
