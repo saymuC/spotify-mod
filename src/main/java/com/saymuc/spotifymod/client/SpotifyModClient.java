@@ -1,5 +1,6 @@
 package com.saymuc.spotifymod.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.saymuc.spotifymod.SpotifyMod;
@@ -7,21 +8,35 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import org.lwjgl.glfw.GLFW;
 
 public class SpotifyModClient implements ClientModInitializer {
 	private static SpotifyService spotify;
+	private static KeyMapping openKey;
 
 	@Override
 	public void onInitializeClient() {
 		spotify = new SpotifyService(FabricLoader.getInstance().getConfigDir().resolve("spotify-mod").toFile());
 		registerCommands();
 		registerAutoConnect();
+		openKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+				"key.spotify-mod.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_O,
+				KeyMapping.Category.register(Identifier.fromNamespaceAndPath(SpotifyMod.MOD_ID, "spotify"))));
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			spotify.tick();
+			while (openKey.consumeClick())
+				if (client.screen == null) client.setScreen(new SpotifyScreen());
+		});
 	}
 
 	private void registerCommands() {
@@ -30,24 +45,24 @@ public class SpotifyModClient implements ClientModInitializer {
 						.then(ClientCommandManager.literal("login").executes(ctx -> {
 							var source = ctx.getSource();
 							source.sendFeedback(Component.literal("Verificando o login do Spotify..."));
-							Thread thread = new Thread(() -> {
-								try {
-									spotify.login(url -> Minecraft.getInstance().execute(
-											() -> Minecraft.getInstance().setScreen(new SpotifyLoginScreen(url))));
-									Component msg = connectedMessage();
-									Minecraft.getInstance().execute(() -> {
-										closeLoginScreen();
-										source.sendFeedback(msg);
-										showToast(msg);
+							spotify.login(
+									url -> Minecraft.getInstance().setScreen(new SpotifyLoginScreen(url)),
+									ex -> {
+										if (ex != null) {
+											SpotifyMod.LOGGER.error("Spotify login failed", ex);
+											closeLoginScreen();
+											sendError(source, ex);
+										} else {
+											Component msg = connectedMessage();
+											closeLoginScreen();
+											source.sendFeedback(msg);
+											showToast(msg);
+										}
 									});
-								} catch (Exception ex) {
-									SpotifyMod.LOGGER.error("Spotify login failed", ex);
-									Minecraft.getInstance().execute(SpotifyModClient::closeLoginScreen);
-									sendError(source, ex);
-								}
-							}, "spotify-login");
-							thread.setDaemon(true);
-							thread.start();
+							return 1;
+						}))
+						.then(ClientCommandManager.literal("ui").executes(ctx -> {
+							Minecraft.getInstance().setScreen(new SpotifyScreen());
 							return 1;
 						}))
 						.then(ClientCommandManager.literal("play")
@@ -55,17 +70,9 @@ public class SpotifyModClient implements ClientModInitializer {
 									var source = ctx.getSource();
 									String input = StringArgumentType.getString(ctx, "uri");
 									source.sendFeedback(Component.literal("Carregando no Spotify..."));
-									// Loading fetches the context over the network; keep it off the render
-									// thread so the game doesn't freeze.
-									Thread thread = new Thread(() -> {
-										try {
-											spotify.play(input);
-										} catch (Exception ex) {
-											sendError(source, ex);
-										}
-									}, "spotify-play");
-									thread.setDaemon(true);
-									thread.start();
+									spotify.play(input, ex -> {
+										if (ex != null) sendError(source, ex);
+									});
 									return 1;
 								})))
 						.then(ClientCommandManager.literal("pause").executes(ctx -> {
@@ -97,33 +104,44 @@ public class SpotifyModClient implements ClientModInitializer {
 
 	/** Connects automatically when the player joins a world, if credentials were saved before. */
 	private void registerAutoConnect() {
-		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-			Thread thread = new Thread(() -> {
-				try {
-					if (!spotify.loginStored()) return; // no saved login yet: do nothing
-					Component msg = connectedMessage();
-					Minecraft.getInstance().execute(() -> showToast(msg));
-				} catch (Exception ex) {
-					SpotifyMod.LOGGER.warn("Spotify auto-connect failed", ex);
-					Component msg = Component.literal(
-							"Erro ao conectar o Spotify, tente novamente usando /spotify login").withStyle(ChatFormatting.RED);
-					Minecraft.getInstance().execute(() -> {
-						Minecraft.getInstance().gui.getChat().addMessage(msg);
-						showToast(msg);
-					});
-				}
-			}, "spotify-auto-connect");
-			thread.setDaemon(true);
-			thread.start();
-		});
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> spotify.loginStored(ex -> {
+			if (ex != null) {
+				SpotifyMod.LOGGER.warn("Spotify auto-connect failed", ex);
+				Component msg = Component.literal(
+						"Erro ao conectar o Spotify, tente novamente usando /spotify login").withStyle(ChatFormatting.RED);
+				Minecraft.getInstance().gui.getChat().addMessage(msg);
+				showToast(msg);
+			} else if (spotify.isConnected()) {
+				showToast(connectedMessage());
+			}
+		}));
 	}
 
 	private static Component connectedMessage() {
 		return Component.literal("Conectado com sucesso. " + spotify.displayName()).withStyle(ChatFormatting.GREEN);
 	}
 
-	/** Must run on the client thread. */
-	private static void showToast(Component msg) {
+	/** Opens the OAuth flow from the screen, and on success reopens it with the full UI. */
+	public static void connectFromUi() {
+		spotify.login(
+				url -> Minecraft.getInstance().setScreen(new SpotifyLoginScreen(url)),
+				ex -> {
+					if (ex != null) {
+						SpotifyMod.LOGGER.error("Spotify login failed", ex);
+						closeLoginScreen();
+						showToast(Component.literal(ex.getMessage() == null ? ex.toString() : ex.getMessage())
+								.withStyle(ChatFormatting.RED));
+					} else {
+						closeLoginScreen();
+						showToast(connectedMessage());
+						// The login screen replaced the Spotify screen, so reopen it now that we are in.
+						Minecraft.getInstance().setScreen(new SpotifyScreen());
+					}
+				});
+	}
+
+	/** Shows a short toast at the top-right. Must run on the client thread. */
+	public static void showToast(Component msg) {
 		SystemToast.add(Minecraft.getInstance().getToastManager(),
 				SystemToast.SystemToastId.PERIODIC_NOTIFICATION, Component.literal("Spotify"), msg);
 	}
@@ -134,9 +152,9 @@ public class SpotifyModClient implements ClientModInitializer {
 		if (mc.screen instanceof SpotifyLoginScreen) mc.setScreen(null);
 	}
 
-	/** Reports an error in chat, hopping to the client thread so background callers are safe. */
+	/** Reports an error in chat. Must run on the client thread. */
 	private static void sendError(FabricClientCommandSource source, Exception ex) {
 		String msg = ex.getMessage() == null ? ex.toString() : ex.getMessage();
-		Minecraft.getInstance().execute(() -> source.sendError(Component.literal(msg)));
+		source.sendError(Component.literal(msg));
 	}
 }

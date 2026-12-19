@@ -62,17 +62,17 @@ public class SpotifyLoginScreen extends Screen {
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
 		super.render(graphics, mouseX, mouseY, delta);
 		int cx = this.width / 2;
-		graphics.drawCenteredString(this.font, this.title, cx, 16, 0xFFFFFF);
+		graphics.drawCenteredString(this.font, this.title, cx, 16, 0xFFFFFFFF);
 
 		// Draw the wrapped link, stopping before the buttons.
 		int y = 32;
 		int maxY = this.height - 78;
 		for (FormattedCharSequence line : linkLines) {
 			if (y + 9 > maxY) break;
-			graphics.drawString(this.font, line, 20, y, 0x55AAFF);
+			graphics.drawString(this.font, line, 20, y, 0xFF55AAFF);
 			y += 10;
 		}
 
-		graphics.drawCenteredString(this.font, status, cx, this.height - 70, 0xFFFFFF);
+		graphics.drawCenteredString(this.font, status, cx, this.height - 70, 0xFFFFFFFF);
 	}
 }
