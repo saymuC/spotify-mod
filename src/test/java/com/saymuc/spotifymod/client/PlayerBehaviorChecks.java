@@ -13,6 +13,52 @@ public final class PlayerBehaviorChecks {
     }
     private static final PlayerPreferences D = PlayerPreferences.DEFAULT;
 
+    static void elementColors() {
+        var p=D.profile();
+        var colors=p.withColor(HudProfile.Element.TITLE,false,HudProfile.Colors.parse("#12AB34"))
+                .withColor(HudProfile.Element.PLAY,true,0x334455).withColor(null,true,0x141414);
+        eq(0xFF12AB34,colors.colors().resolve(HudProfile.Element.TITLE,false,0));
+        eq(0xFF334455,colors.colors().resolve(HudProfile.Element.PLAY,true,0));
+        eq(0xFF141414,colors.colors().resolve(null,true,0));
+        eq(null,colors.colors().override(HudProfile.Element.ARTIST,false));
+        eq(colors.colors(),colors.withScale(1.2).withPalette(HudProfile.Palette.OCEAN).copyAs("Copy","★").colors());
+        eq(null,colors.withColor(HudProfile.Element.TITLE,false,null).colors().override(HudProfile.Element.TITLE,false));
+        eq(null,HudProfile.Colors.parse("#GG1234"));eq(null,HudProfile.Colors.parse("#12"));
+        eq("#12AB34",HudProfile.Colors.hex(0xFF12AB34));
+    }
+
+    static void playlistQueue() {
+        var tracks=java.util.List.of("spotify:track:a","spotify:track:b","spotify:track:a","spotify:track:c","spotify:episode:x","bad");
+        var ordered=PlaylistPlayback.plan(tracks,false,new Random(7));
+        eq(tracks.subList(0,4),ordered);
+        var shuffled=PlaylistPlayback.plan(tracks,true,new Random(7));
+        check(!ordered.equals(shuffled),"Shuffle did not alter the order");
+        eq(ordered.stream().sorted().toList(),shuffled.stream().sorted().toList());
+        var actual=new java.util.ArrayList<String>();
+        PlaylistPlayback.start(shuffled,u->actual.add("load:"+u),u->actual.add("queue:"+u));
+        eq(java.util.List.of("load:"+shuffled.get(0),"queue:"+shuffled.get(1),"queue:"+shuffled.get(2),"queue:"+shuffled.get(3)),actual);
+        try {PlaylistPlayback.start(ordered,u->{throw new IllegalStateException("failed");},u->{throw new AssertionError("Queued after failed load");});throw new AssertionError("Failure hidden");}
+        catch(IllegalStateException expected){}
+        try {PlaylistPlayback.plan(java.util.List.of("bad"),false,new Random());throw new AssertionError("Empty playlist accepted");}
+        catch(IllegalArgumentException expected){}
+    }
+
+    static void playingIndicator() {
+        var state=PlaybackState.EMPTY.withUri("spotify:track:a").withPlaying(true);
+        check(PlayingIndicator.selected("spotify:track:a",state),"Current track not selected");
+        check(!PlayingIndicator.selected("spotify:track:b",state),"Unrelated track selected");
+        check(!PlayingIndicator.selected("",PlaybackState.EMPTY),"Empty track selected");
+        for(int i=0;i<3;i++) {
+            double last=PlayingIndicator.height(i,0,true);
+            for(long n=10_000_000;n<1_000_000_000L;n+=10_000_000) {
+                double h=PlayingIndicator.height(i,n,true);
+                check(h>=.18&&h<=1.01&&Math.abs(last-h)<.04,"Visualizer jump");
+                last=h;
+            }
+            eq(.18,PlayingIndicator.height(i,500_000_000,false));
+        }
+    }
+
     static void previousPress() {
         var previous = new PreviousPress();
         long ms = TimeUnit.MILLISECONDS.toNanos(1);
@@ -179,6 +225,7 @@ public final class PlayerBehaviorChecks {
     }
 
     public static void main(String[] args) {
+        elementColors();playlistQueue();playingIndicator();
         previousPress();
         keyPressPolicy();
         preferences();
@@ -188,6 +235,6 @@ public final class PlayerBehaviorChecks {
         resizeAndText();
         long start = System.nanoTime();
         boundedGeometryPerformance();
-        System.out.printf("PASS: 8 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
+        System.out.printf("PASS: 11 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
     }
 }

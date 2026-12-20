@@ -7,6 +7,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.input.KeyEvent;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import java.util.EnumSet;
 import java.util.function.BooleanSupplier;
@@ -14,7 +15,7 @@ import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 /** Minecraft owns binding persistence (options.txt); both settings screens edit the same objects. */
-final class SpotifyKeys {
+public final class SpotifyKeys {
     enum Action {
         OPEN("open", GLFW.GLFW_KEY_O),
         MINI("mini", GLFW.GLFW_KEY_M),
@@ -50,14 +51,53 @@ final class SpotifyKeys {
             // Ignore repeat events from a held key, but preserve two quick taps within one tick.
             int presses = action.pressPolicy.presses(clicks, down, active);
             for (int i = 0; i < presses && client.screen == null; i++) {
-                switch (action) {
-                    case OPEN -> client.setScreen(SpotifyScreen.forWorld());
-                    case MINI -> prefs.update(p -> p.withHud(!p.hudEnabled()));
-                    case EDIT -> client.setScreen(new HudEditorScreen(null));
-                    default -> transport(action,spotify,prefs);
-                }
+                execute(action,client,spotify,prefs);
             }
         }
+    }
+
+    private static void execute(Action action,Minecraft client,SpotifyService spotify,PreferencesStore prefs) {
+        switch(action) {
+            case OPEN -> client.setScreen(SpotifyScreen.forWorld());
+            case MINI -> prefs.update(p -> p.withHud(!p.hudEnabled()));
+            case EDIT -> client.setScreen(new HudEditorScreen(null));
+            default -> transport(action,spotify,prefs);
+        }
+    }
+
+    /** Raw GLFW input is independent of vanilla's one-mapping-per-key click table.
+     * PRESS (not REPEAT) handles fast taps and shifted punctuation by physical key. */
+    public static boolean gameplayKey(Minecraft client,int glfwAction,KeyEvent event) {
+        if(client.player==null||client.level==null)return false;
+        if(client.screen!=null) {
+            return glfwAction==GLFW.GLFW_REPEAT&&client.screen instanceof SpotifyScreen
+                    &&Action.OPEN.mapping.matches(event)&&!(client.screen.getFocused() instanceof EditBox);
+        }
+        Action matched=actionFor(event,Action.values());
+        if(matched==null)return false;
+        if(glfwAction==GLFW.GLFW_PRESS)execute(matched,client,SpotifyModClient.spotify(),SpotifyModClient.preferences());
+        return true;
+    }
+
+    static Action actionFor(KeyEvent event,Action[] actions) {
+        for(Action a:actions)if(a.mapping!=null&&!a.mapping.isUnbound()&&a.mapping.matches(event))return a;
+        // The original keypad defaults also accept the ordinary punctuation keys. An
+        // explicit rebind disables this alias; an exact binding always takes precedence.
+        for(Action a:actions)if(a.mapping!=null&&!a.mapping.isUnbound()
+                &&KeyBindingHelper.getBoundKeyOf(a.mapping).equals(a.mapping.getDefaultKey())
+                &&alias(a,event.key())) {
+            for(Action other:Action.values())if(other!=a&&other.mapping!=null&&other.mapping.matches(event))return null;
+            return a;
+        }
+        return null;
+    }
+    private static boolean alias(Action a,int key) {
+        return switch(a) {
+            case VOLUME_UP -> key==GLFW.GLFW_KEY_EQUAL;
+            case VOLUME_DOWN -> key==GLFW.GLFW_KEY_MINUS;
+            case LYRICS -> key==GLFW.GLFW_KEY_PERIOD;
+            default -> false;
+        };
     }
 
     private static void transport(Action action,SpotifyService spotify,PreferencesStore prefs) {
@@ -79,18 +119,23 @@ final class SpotifyKeys {
         var held=EnumSet.noneOf(Action.class);
         ScreenKeyboardEvents.allowKeyPress(screen).register((s,event)->{
             if(!enabled.getAsBoolean()||s.getFocused() instanceof EditBox)return true;
-            for(Action action:TRANSPORT) {
-                if(!action.mapping.isUnbound()&&action.mapping.matches(event)&&!conflict(client,action)) {
-                    if(held.add(action))transport(action,spotify,prefs);
-                    return false;
-                }
+            Action action=actionFor(event,TRANSPORT);
+            if(action!=null&&(s instanceof SpotifyScreen||s instanceof net.minecraft.client.gui.screens.PauseScreen||!screenConflict(client,action,event))) {
+                if(held.add(action))transport(action,spotify,prefs);
+                return false;
             }
             return true;
         });
         ScreenKeyboardEvents.allowKeyRelease(screen).register((s,event)->{
-            for(Action action:TRANSPORT)if(action.mapping.matches(event))held.remove(action);
+            Action action=actionFor(event,TRANSPORT);if(action!=null)held.remove(action);
             return true;
         });
+    }
+
+    private static boolean screenConflict(Minecraft client,Action action,KeyEvent event) {
+        for(KeyMapping other:client.options.keyMappings)
+            if(other!=action.mapping&&other.matches(event))return true;
+        return false;
     }
 
     static String shortLabel(Action action) {

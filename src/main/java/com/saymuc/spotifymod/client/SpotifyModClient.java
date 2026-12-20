@@ -31,7 +31,7 @@ public class SpotifyModClient implements ClientModInitializer {
 		registerAutoConnect();
 		SpotifyKeys.register();
 		MiniPlayers.register(spotify, preferences);
-		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> preferences.close());
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {spotify.close();preferences.close();});
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			spotify.tick();
 			SpotifyKeys.tick(client, spotify, preferences);
@@ -115,7 +115,7 @@ public class SpotifyModClient implements ClientModInitializer {
 
 	/** Connects automatically when the player joins a world, if credentials were saved before. */
 	private void registerAutoConnect() {
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SpotifyScreen.resetWorld());
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {SpotifyScreen.resetWorld();spotify.close();});
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
 			SpotifyScreen.resetWorld();
 			spotify.loginStored(ex -> {

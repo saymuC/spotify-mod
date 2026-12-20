@@ -36,16 +36,19 @@ final class HudStudioScreen extends Screen {
             checkboxes[e.ordinal()]=addRenderableWidget(Button.builder(Component.empty(), b->toggle(e))
                     .bounds(7,37+e.ordinal()*row,side-13,row-1).build());
         }
-        int w=Math.max(50,(width-24)/3);
+        int w=Math.max(42,(width-26)/4);
         paletteButton=addRenderableWidget(Button.builder(Component.empty(),b->{
             flush(); draft=draft.withPalette(draft.palette().next()); changed(true); refresh();
         }).bounds(7,17,w,18).build());
         addRenderableWidget(Button.builder(Component.literal("Perfis / JSON"),b->{
             flush();minecraft.setScreen(new HudProfilesScreen(this));
         }).bounds(11+w,17,w,18).build());
-        addRenderableWidget(Button.builder(Component.literal("Restaurar elementos"),b->{
-            draft=draft.resetLayout(); selected=null; changed(true);refresh();
+        addRenderableWidget(Button.builder(Component.literal("Cores RGB"),b->{
+            flush();minecraft.setScreen(new HudColorsScreen(this,selected));
         }).bounds(15+2*w,17,w,18).build());
+        addRenderableWidget(Button.builder(Component.literal("Restaurar"),b->{
+            draft=draft.resetLayout(); selected=null; changed(true);refresh();
+        }).bounds(19+3*w,17,w,18).build());
         addRenderableWidget(Button.builder(Component.literal("Concluir"),b->onClose()).bounds(width-86,height-23,79,18).build());
         refresh();
     }

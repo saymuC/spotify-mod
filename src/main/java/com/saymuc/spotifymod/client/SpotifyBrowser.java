@@ -158,9 +158,13 @@ final class SpotifyBrowser {
 		return SpotifyService.hex(data.getRevision().toByteArray());
 	}
 
-	LookupResult<SearchItem> playlistTracks(Session active, String playlistUri) throws Exception {
-		var pages = PlaylistPages.read(offset -> readPage(active,
+	LookupResult<String> playlistUris(Session active,String playlistUri) throws Exception {
+		return PlaylistPages.read(offset -> readPage(active,
 				"/playlist/v2/playlist/" + PlaylistId.fromUri(playlistUri).id(), offset), "spotify:track:");
+	}
+
+	LookupResult<SearchItem> playlistTracks(Session active, String playlistUri) throws Exception {
+		var pages = playlistUris(active,playlistUri);
 		List<String> uris = pages.items();
 		if (uris.isEmpty()) return new LookupResult<>(List.of(), pages.status());
 
