@@ -148,7 +148,8 @@ final class HudStudioScreen extends Screen {
         for(int x=canvasX+8;x<canvasX+canvasW;x+=16)
             for(int y=canvasY+8;y<canvasY+canvasH;y+=16)g.fill(x,y,x+1,y+1,0xFF324148);
         super.render(g,mx,my,partialTick);
-        var place=preview(); var prefs=store.get().withProfile(draft);
+        var place=preview(); var prefs=store.get();
+        if(!prefs.profile().equals(draft))prefs=prefs.withProfile(draft);
         panel.draw(g,place,SpotifyModClient.spotify(),prefs,false,true,-1,-1);
         if(selected!=null&&place.template().visible(selected)) {
             var b=place.template().rect(selected);

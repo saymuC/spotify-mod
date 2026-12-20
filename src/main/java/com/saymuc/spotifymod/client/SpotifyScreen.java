@@ -73,6 +73,7 @@ public class SpotifyScreen extends Screen {
 	private Mode playlistOrigin = Mode.LIBRARY;
 	private List<SearchItem> savedSearch = List.of();
 	private double savedSearchScroll;
+	private double savedLibraryScroll;
 	/** Bumped on every list request so a slow answer cannot overwrite a newer one. */
 	private int request;
 
@@ -105,7 +106,15 @@ public class SpotifyScreen extends Screen {
 	@Override public void removed() {
 		if (list != null) preservedScroll = list.scrollAmount();
 		refreshOnReopen=mode!=Mode.SEARCH;
-		super.removed();
+        if(refreshOnReopen) {
+            // Closed views release their private metadata; the bounded service cache owns retention.
+            request++;
+            results=libraryItems=List.of();
+            if(list!=null)list.setResults(List.of());
+            list=null;
+            libraryLoading=false;
+        }
+        super.removed();
 	}
 	@Override public void onClose() { minecraft.setScreen(null); }
 
@@ -131,7 +140,7 @@ public class SpotifyScreen extends Screen {
 			refreshOnReopen=false;
 			playlistStarting=false;
 			openName = openImage = openUri = searchText = filterText = status = "";
-			preservedScroll = 0; savedSearch = List.of();
+			preservedScroll = savedSearchScroll = savedLibraryScroll = 0; savedSearch = List.of();
 			results = libraryItems = List.of();
 			libraryLoading = false;
 		}
@@ -299,6 +308,7 @@ public class SpotifyScreen extends Screen {
 		openName = "";
 		openImage = ""; openUri = "";
 		results = target==Mode.SEARCH?savedSearch:List.of();
+		libraryItems=List.of();
 		if(target==Mode.SEARCH)preservedScroll=savedSearchScroll;
 		status = "";
 		// Discard any in-flight answer for the mode we are leaving: otherwise a slow library
@@ -317,6 +327,7 @@ public class SpotifyScreen extends Screen {
 	}
 
 	private void loadLibrary() {
+		double restoreScroll=preservedScroll;
 		libraryItems = List.of();
 		libraryStatus = LookupResult.Status.SUCCESS;
 		libraryLoading = true;
@@ -329,7 +340,7 @@ public class SpotifyScreen extends Screen {
 			libraryStatus = result.status();
 			double scroll=list==null?0:list.scrollAmount();
 			applyFilter();
-			if(list!=null)list.setScrollAmount(scroll);
+			if(list!=null)list.setScrollAmount(Math.max(scroll,restoreScroll));
 			if (libraryStatus == LookupResult.Status.PARTIAL)
 				SpotifyModClient.showToast(Component.literal(status));
 		});
@@ -348,6 +359,8 @@ public class SpotifyScreen extends Screen {
 	private void openPlaylist(SearchItem playlist) {
 		playlistOrigin = mode;
 		if (mode == Mode.SEARCH) { savedSearch = results; savedSearchScroll = list == null ? 0 : list.scrollAmount(); }
+		else if(mode==Mode.LIBRARY)savedLibraryScroll=list==null?0:list.scrollAmount();
+		libraryItems=List.of();
 		mode = Mode.PLAYLIST;
 		playlistStarting=false;
 		list = null; preservedScroll = 0;
@@ -363,6 +376,8 @@ public class SpotifyScreen extends Screen {
 	}
 
 	private void loadPlaylistTracks(String uri) {
+		double restoreScroll=preservedScroll;
+		status="Carregando playlist...";
 		int id = ++request;
 		spotify.playlistTracks(uri, result -> {
 			if (id != request) return;
@@ -372,7 +387,7 @@ public class SpotifyScreen extends Screen {
 				case PARTIAL -> "Playlist parcial. Algumas faixas falharam.";
 				case SUCCESS -> results.isEmpty() ? "Playlist vazia." : "";
 			};
-			if (list != null) {double scroll=list.scrollAmount();list.setResults(results);list.setScrollAmount(scroll);}
+			if (list != null) {double scroll=list.scrollAmount();list.setResults(results);list.setScrollAmount(Math.max(scroll,restoreScroll));}
 			if (result.status() == LookupResult.Status.PARTIAL)
 				SpotifyModClient.showToast(Component.literal(status));
 		});
@@ -389,7 +404,7 @@ public class SpotifyScreen extends Screen {
 		mode = playlistOrigin; playlistStarting=false; list = null; preservedScroll = 0;
 		openUri = openName = openImage = ""; status = "";
 		if (mode == Mode.SEARCH) { results = savedSearch; preservedScroll = savedSearchScroll; }
-		else applyFilter();
+		else {results=libraryItems=List.of();preservedScroll=savedLibraryScroll;}
 		rebuildWidgets();
 		if(mode==Mode.LIBRARY)loadLibrary();
 	}

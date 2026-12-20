@@ -216,7 +216,16 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 });
             }
             clickButton(context,"Voltar");
-
+            context.runOnClient(client->check(screenField(client.screen,"mode",null).toString().equals("SEARCH"),"Voltar did not restore playlist origin"));
+            var prior=context.computeOnClient(client->screenField(client.screen,"results",null));
+            clickButton(context,"Playlist");
+            context.runOnClient(client->check(screenField(client.screen,"mode",null).toString().equals("LIBRARY"),"Playlist tab did not open library"));
+            clickButton(context,"Voltar");
+            context.runOnClient(client->{
+                check(screenField(client.screen,"mode",null).toString().equals("SEARCH"),"Voltar did not restore search");
+                check(screenField(client.screen,"results",null).equals(prior),"Search results lost when returning from library");
+                check(((List<?>)screenField(client.screen,"libraryItems",null)).isEmpty(),"Library data was retained in hidden screen");
+            });
             clickButton(context,"X");
             context.waitForScreen(null);
 
