@@ -194,6 +194,7 @@ public class SpotifyScreen extends Screen {
 					.bounds(right-22,searchY,22,20).build());
 			playlistPlay.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Tocar playlist em ordem")));
 			playlistShuffle.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Alternar reprodução aleatória da playlist")));
+			setPlaylistStarting(playlistStarting);
 		} else if (mode == Mode.LIBRARY) {
 			// A filter over the user's own playlists, which is what the search box does for the
 			// whole of Spotify. It narrows the already-loaded list locally, so it is instant.
@@ -383,12 +384,17 @@ public class SpotifyScreen extends Screen {
 				?ChatFormatting.GREEN:ChatFormatting.WHITE);
 	}
 
+	private void setPlaylistStarting(boolean starting) {
+		playlistStarting=starting;
+		if(playlistPlay!=null)playlistPlay.active=!starting;
+		if(playlistShuffle!=null)playlistShuffle.active=!starting;
+	}
 	private void playOpenPlaylist(boolean shuffle) {
 		if(openUri.isEmpty()||playlistStarting)return;
 		String uri=openUri,name=openName;
-		playlistStarting=true;
+		setPlaylistStarting(true);
 		spotify.playPlaylist(uri,shuffle,ex->{
-			if(uri.equals(openUri))playlistStarting=false;
+			if(uri.equals(openUri))setPlaylistStarting(false);
 			SpotifyModClient.showToast(Component.literal(ex==null?"Tocando playlist: "+name:
 					"Falha ao iniciar playlist: "+(ex.getMessage()==null?"Tente novamente.":ex.getMessage()))
 					.withStyle(ex==null?ChatFormatting.GREEN:ChatFormatting.RED));

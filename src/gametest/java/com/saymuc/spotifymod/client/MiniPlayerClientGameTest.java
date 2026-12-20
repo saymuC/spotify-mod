@@ -192,9 +192,13 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.waitTicks(3);
             context.takeScreenshot("spotify-playlist-controls");
             for(String field:new String[]{"playlistPlay","playlistShuffle"}) {
+                context.waitFor(client->{
+                    Button b=(Button)screenField(client.screen,field,null);
+                    return b!=null&&b.active;
+                },100);
                 double[] pos=context.computeOnClient(client->{
                     Button b=(Button)screenField(client.screen,field,null);
-                    check(b!=null&&b.active,"Playlist control unavailable");
+                    check(b!=null&&b.active,"Playlist control unavailable: "+field);
                     return new double[]{b.getX()+b.getWidth()/2.0,b.getY()+b.getHeight()/2.0};
                 });
                 var requestCounter=(java.util.concurrent.atomic.AtomicLong)field("playlistRequest");
@@ -203,6 +207,11 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
                 context.waitFor(client->!(Boolean)screenField(client.screen,"playlistStarting",null),100);
                 check(requestCounter.get()==beforeRequest+1,"Playlist button did not dispatch playback: "+field);
+                context.runOnClient(client->{
+                    check(((Button)screenField(client.screen,"playlistPlay",null)).active
+                          &&((Button)screenField(client.screen,"playlistShuffle",null)).active,
+                          "Playlist controls not re-enabled after failure");
+                });
             }
             clickButton(context,"‹ Playlists");
 
