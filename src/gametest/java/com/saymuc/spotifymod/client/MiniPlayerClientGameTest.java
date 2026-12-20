@@ -147,6 +147,37 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 installFixture();
                 store.update(p -> p.withLyrics(true));
             });
+            // Real GLFW punctuation events in the game, including shifted plus's physical '=' key.
+            for(int key:new int[]{GLFW.GLFW_KEY_MINUS,GLFW.GLFW_KEY_EQUAL,GLFW.GLFW_KEY_PERIOD,
+                    GLFW.GLFW_KEY_COMMA,GLFW.GLFW_KEY_SLASH,GLFW.GLFW_KEY_SEMICOLON}) {
+                context.runOnClient(client->SpotifyKeys.rebind(client,SpotifyKeys.Action.LYRICS,InputConstants.Type.KEYSYM.getOrCreate(key)));
+                boolean before=store.get().lyricsEnabled();
+                context.getInput().pressKey(key);
+                check(store.get().lyricsEnabled()!=before,"Punctuation key failed: "+key);
+            }
+            context.runOnClient(client->SpotifyKeys.rebind(client,SpotifyKeys.Action.LYRICS,SpotifyKeys.Action.LYRICS.mapping.getDefaultKey()));
+            boolean beforeAlias=store.get().lyricsEnabled();
+            context.getInput().pressKey(GLFW.GLFW_KEY_PERIOD);
+            check(store.get().lyricsEnabled()!=beforeAlias,"Ordinary period alias failed");
+            context.getInput().pressKey(GLFW.GLFW_KEY_KP_DECIMAL);
+            check(store.get().lyricsEnabled()==beforeAlias,"Keypad decimal failed");
+            context.runOnClient(client->store.update(p->p.withLyrics(true)));
+
+            // Render both active and inactive real list rows using the local playback fixture.
+            context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
+            context.waitForScreen(SpotifyScreen.class);
+            context.runOnClient(client->{
+                screenField(client.screen,"results",List.of(new SearchItem(URI,"Fixture track","Offline artist",""),
+                    new SearchItem("spotify:track:other","Other track","Another artist","")));
+            });
+            context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
+            context.waitForScreen(null);
+            context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
+            context.waitForScreen(SpotifyScreen.class);
+            context.takeScreenshot("spotify-active-track");
+            clickButton(context,"X");
+            context.waitForScreen(null);
+
 
             context.getInput().pressKey(SpotifyKeys.Action.MINI.mapping);
             check(!store.get().hudEnabled(), "HUD key did not turn off HUD");
@@ -226,6 +257,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
         } finally {
+            context.waitFor(client->SpotifyModClient.spotify().state().uri().isEmpty(),200);
             context.runOnClient(client -> {
                 clearFixture();
                 store.update(p -> original);
@@ -259,6 +291,20 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         check(PanelLayout.template(store.get().profile()).box(HudProfile.Element.COVER).equals(base),"Cover did not return to saved box");
         clickButton(context,"Cor: Menta");
         check(store.get().profile().palette()==HudProfile.Palette.VIOLET,"Palette did not update");
+        clickButton(context,"Cores RGB");
+        context.waitForScreen(HudColorsScreen.class);
+        // Cover was selected when restored: RGB values must persist independently.
+        context.runOnClient(client->{
+            var fields=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
+            fields.get(0).setValue("#F25A42");fields.get(1).setValue("#163D64");
+        });
+        var colors=store.get().profile().colors();
+        check(colors.override(HudProfile.Element.COVER,false)==0xFFF25A42,"Custom element foreground was not saved");
+        check(colors.override(HudProfile.Element.COVER,true)==0xFF163D64,"Custom element background was not saved");
+        context.takeScreenshot("spotify-rgb-colors");
+        clickButton(context,"Concluir");
+        context.waitForScreen(HudStudioScreen.class);
+
         var preview=context.computeOnClient(client->((HudStudioScreen)client.screen).preview());
         var title=preview.template().rect(HudProfile.Element.TITLE);
         var old=preview.template().box(HudProfile.Element.TITLE);

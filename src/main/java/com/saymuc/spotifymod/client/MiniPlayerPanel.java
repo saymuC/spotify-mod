@@ -21,13 +21,14 @@ final class MiniPlayerPanel {
     }
     void draw(GuiGraphics g,PanelLayout.Placement place,SpotifyService spotify,PlayerPreferences prefs,
               boolean interactive,boolean preview,boolean pencil,int mouseX,int mouseY) {
-        var geometry=place.template(); var state=spotify.state(); var colors=prefs.profile().palette();
+        var geometry=place.template(); var state=spotify.state(); var colors=prefs.profile().palette(); var custom=prefs.profile().colors();
+        int panelBackground=custom.resolve(null,true,colors.background),panelAccent=custom.resolve(null,false,colors.accent);
         Font font=Minecraft.getInstance().font; int w=geometry.width(),h=geometry.height();
         long progressMs=spotify.framePositionMs(); long now=System.nanoTime()/1_000_000;
         var pose=g.pose(); pose.pushMatrix();
         try {
             pose.translate((float)place.x(),(float)place.y()); pose.scale((float)place.scale());
-            g.fill(0,0,w,h,colors.background); g.fill(0,0,w,1,colors.accent);
+            g.fill(0,0,w,h,panelBackground); g.fill(0,0,w,1,panelAccent);
             if(interactive) {
                 g.fill(1,1,w-1,13,colors.surface);
                 g.fill(w/2-12,5,w/2+12,7,colors.muted); g.fill(w/2-12,9,w/2+12,11,colors.muted);
@@ -38,31 +39,32 @@ final class MiniPlayerPanel {
                     g.fill(w-5,h-2,w-1,h-1,colors.muted);g.fill(w-2,h-5,w-1,h-1,colors.muted);
                 }
             } else {
-                g.fill(8,6,12,10,state.playing()?colors.accent:colors.muted);
+                g.fill(8,6,12,10,state.playing()?panelAccent:colors.muted);
                 g.drawString(font,state.buffering()?"Loading":"Spotify",17,4,colors.muted,false);
             }
             if(geometry.visible(Element.COVER)) {
                 var cover=geometry.rect(Element.COVER);
                 Identifier tex=state.uri().isEmpty()?null:CoverTextures.get(state.uri());
-                g.fill(cover.x(),cover.y(),cover.x()+cover.w(),cover.y()+cover.h(),colors.surface);
+                g.fill(cover.x(),cover.y(),cover.x()+cover.w(),cover.y()+cover.h(),custom.resolve(Element.COVER,true,colors.surface));
                 if(tex!=null) {
                     int dim=Math.min(cover.w(),cover.h()),x=cover.x()+(cover.w()-dim)/2,y=cover.y()+(cover.h()-dim)/2;
                     g.blit(tex,x,y,x+dim,y+dim,0f,1f,0f,1f);
-                } else fitted(g,font,"♪",cover,colors.muted,1);
+                } else fitted(g,font,"♪",cover,custom.resolve(Element.COVER,false,colors.muted),1);
             }
             String track=state.title().isBlank()?(preview?"Música de exemplo":spotify.isConnected()?"Nada tocando":"Spotify desconectado"):state.title();
             String performer=state.artist().isBlank()?(preview?"Artista de exemplo":"Abra "+SpotifyKeys.shortLabel(SpotifyKeys.Action.OPEN)):state.artist();
-            if(geometry.visible(Element.TITLE)) drawText(g,font,title,track,geometry.rect(Element.TITLE),colors.text,now,0);
-            if(geometry.visible(Element.ARTIST)) drawText(g,font,artist,performer,geometry.rect(Element.ARTIST),colors.muted,now,0);
+            if(geometry.visible(Element.TITLE)) { var b=geometry.rect(Element.TITLE); fillCustom(g,b,custom,Element.TITLE); drawText(g,font,title,track,b,custom.resolve(Element.TITLE,false,colors.text),now,0); }
+            if(geometry.visible(Element.ARTIST)) { var b=geometry.rect(Element.ARTIST); fillCustom(g,b,custom,Element.ARTIST); drawText(g,font,artist,performer,b,custom.resolve(Element.ARTIST,false,colors.muted),now,0); }
             double lx=place.localX(mouseX),ly=place.localY(mouseY);
             for(int i=0;i<BUTTONS.length;i++) {
                 if(!geometry.visible(PanelLayout.CONTROLS[i])) continue;
                 var b=geometry.control(i); boolean hover=interactive&&b.contains(lx,ly);
-                int color=(i==1&&state.playing()||i==5&&prefs.lyricsEnabled())?colors.accent:colors.text;
-                g.fill(b.x(),b.y(),b.x()+b.w(),b.y()+b.h(),hover?colors.muted:colors.surface);
-                int labelH=Math.max(1,b.h()*2/5);
+                Element element=PanelLayout.CONTROLS[i];
+                int color=custom.resolve(element,false,(i==1&&state.playing()||i==5&&prefs.lyricsEnabled())?panelAccent:colors.text);
+                g.fill(b.x(),b.y(),b.x()+b.w(),b.y()+b.h(),custom.resolve(element,true,hover?colors.muted:colors.surface));
+                int labelH=Math.max(1,b.h()/3);
                 fitted(g,font,i==1&&state.playing()?"||":BUTTONS[i],new PanelLayout.Rect(b.x(),b.y(),b.w(),Math.max(1,b.h()-labelH)),color,1);
-                fitted(g,font,SpotifyKeys.shortLabel(KEYS[i]),new PanelLayout.Rect(b.x()+1,b.y()+b.h()-labelH,b.w()-2,labelH),colors.muted,.66f);
+                fitted(g,font,SpotifyKeys.shortLabel(KEYS[i]),new PanelLayout.Rect(b.x()+1,b.y()+b.h()-labelH,b.w()-2,labelH),custom.resolve(element,false,colors.muted),.44f);
             }
             if(geometry.visible(Element.LYRICS)) {
                 String caption="Volume: "+state.volume()+"%"; long elapsedMs=now,durationMs=0;
@@ -79,21 +81,26 @@ final class MiniPlayerPanel {
                     else if(lyrics.failed()) caption="Letra indisponível";
                     else caption=lyrics.lines().isEmpty()?"Sem letra sincronizada":"";
                 }
-                drawText(g,font,line,caption,geometry.rect(Element.LYRICS),colors.muted,elapsedMs,durationMs);
+                var b=geometry.rect(Element.LYRICS); fillCustom(g,b,custom,Element.LYRICS);
+                drawText(g,font,line,caption,b,custom.resolve(Element.LYRICS,false,colors.muted),elapsedMs,durationMs);
             }
             if(geometry.visible(Element.PROGRESS)) {
                 var b=geometry.rect(Element.PROGRESS); var bar=geometry.progress();
                 if(timeCachePosition!=progressMs/1000){timeCachePosition=progressMs/1000;elapsed=MiniText.time(progressMs);}
                 if(timeCacheDuration!=state.durationMs()/1000){timeCacheDuration=state.durationMs()/1000;total=MiniText.time(state.durationMs());}
                 int left=bar.x()-b.x(),right=b.x()+b.w()-(bar.x()+bar.w());
-                if(left>2) fitted(g,font,elapsed,new PanelLayout.Rect(b.x(),b.y(),left-2,b.h()),colors.muted,.8f);
-                if(right>2) fitted(g,font,total,new PanelLayout.Rect(bar.x()+bar.w()+2,b.y(),right-2,b.h()),colors.muted,.8f);
-                g.fill(bar.x(),bar.y(),bar.x()+bar.w(),bar.y()+bar.h(),colors.surface);
+                if(left>2) fitted(g,font,elapsed,new PanelLayout.Rect(b.x(),b.y(),left-2,b.h()),custom.resolve(Element.PROGRESS,false,colors.muted),.8f);
+                if(right>2) fitted(g,font,total,new PanelLayout.Rect(bar.x()+bar.w()+2,b.y(),right-2,b.h()),custom.resolve(Element.PROGRESS,false,colors.muted),.8f);
+                g.fill(bar.x(),bar.y(),bar.x()+bar.w(),bar.y()+bar.h(),custom.resolve(Element.PROGRESS,true,colors.surface));
                 double fraction=state.durationMs()<=0?0:Math.max(0,Math.min(1,(double)progressMs/state.durationMs()));
                 int fill=(int)Math.round(bar.w()*fraction);
-                if(fill>0)g.fill(bar.x(),bar.y(),bar.x()+fill,bar.y()+bar.h(),colors.accent);
+                if(fill>0)g.fill(bar.x(),bar.y(),bar.x()+fill,bar.y()+bar.h(),custom.resolve(Element.PROGRESS,false,panelAccent));
             }
         } finally {pose.popMatrix();}
+    }
+    private static void fillCustom(GuiGraphics g,PanelLayout.Rect b,HudProfile.Colors colors,Element e) {
+        Integer value=colors.override(e,true);
+        if(value!=null)g.fill(b.x(),b.y(),b.x()+b.w(),b.y()+b.h(),value);
     }
     static void fitted(GuiGraphics g,Font font,String value,PanelLayout.Rect b,int color,float maxScale) {
         if(value.isEmpty()||b.w()<=0||b.h()<=0)return;

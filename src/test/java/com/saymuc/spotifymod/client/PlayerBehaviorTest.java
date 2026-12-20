@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import java.time.Duration;
 
 class PlayerBehaviorTest {
+    @Test void elementColors() { PlayerBehaviorChecks.elementColors(); }
+    @Test void playlistQueue() { PlayerBehaviorChecks.playlistQueue(); }
+    @Test void playingIndicator() { PlayerBehaviorChecks.playingIndicator(); }
     @Test void previousPress() { PlayerBehaviorChecks.previousPress(); }
     @Test void keyPressPolicy() { PlayerBehaviorChecks.keyPressPolicy(); }
     @Test void preferences() { PlayerBehaviorChecks.preferences(); }

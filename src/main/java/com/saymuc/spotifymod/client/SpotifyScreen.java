@@ -48,6 +48,8 @@ public class SpotifyScreen extends Screen {
 	private SeekSlider seekSlider;
 	private Button playPauseButton;
 	private Button shuffleButton;
+	private Button playlistPlay,playlistShuffle;
+	private boolean playlistStarting;
 	private VolumeSlider volumeSlider;
 	private double preservedScroll;
 	private static SpotifyScreen worldScreen;
@@ -119,11 +121,12 @@ public class SpotifyScreen extends Screen {
 		lyricsTop = PANEL_TOP + 8;
 		lyricsBottom = PANEL_TOP + PANEL_H - 26;
 
-		boolean connected = spotify.isConnected();
+		boolean connected = spotify.isConnected()||!spotify.state().uri().isEmpty();
 		if (connectedWidgets != connected) {
 			// Also reset when an asynchronous connection transition coincides with a resize.
 			request++;
 			mode = Mode.SEARCH;
+			playlistStarting=false;
 			openName = openImage = openUri = searchText = filterText = status = "";
 			preservedScroll = 0; savedSearch = List.of();
 			results = libraryItems = List.of();
@@ -136,6 +139,7 @@ public class SpotifyScreen extends Screen {
 		seekSlider = null;
 		playPauseButton = null;
 		shuffleButton = null;
+		playlistPlay=playlistShuffle=null;
 		volumeSlider = null;
 		this.addRenderableWidget(Button.builder(Component.literal("Configurações"),
 						b -> this.minecraft.setScreen(new SpotifySettingsScreen(this)))
@@ -184,8 +188,12 @@ public class SpotifyScreen extends Screen {
 		} else if (mode == Mode.PLAYLIST) {
 			this.addRenderableWidget(Button.builder(Component.literal("‹ Playlists"), b -> backFromPlaylist())
 					.bounds(left, searchY, 84, 20).build());
-			this.addRenderableWidget(Button.builder(Component.literal("▶ Playlist"), b -> playOpenPlaylist())
-					.bounds(right - 92, searchY, 92, 20).build());
+			playlistPlay=addRenderableWidget(Button.builder(Component.literal("▶"), b -> playOpenPlaylist(false))
+					.bounds(right-46,searchY,20,20).build());
+			playlistShuffle=addRenderableWidget(Button.builder(playlistShuffleLabel(), b -> playOpenPlaylist(!spotify.isShuffle()))
+					.bounds(right-22,searchY,22,20).build());
+			playlistPlay.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Tocar playlist em ordem")));
+			playlistShuffle.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Alternar reprodução aleatória da playlist")));
 		} else if (mode == Mode.LIBRARY) {
 			// A filter over the user's own playlists, which is what the search box does for the
 			// whole of Spotify. It narrows the already-loaded list locally, so it is instant.
@@ -206,6 +214,7 @@ public class SpotifyScreen extends Screen {
 		list.glyph = mode == Mode.LIBRARY ? "›" : "▶";
 		// Rows ask for their cover as they scroll into view; see Entry.renderContent.
 		list.loadImage = spotify::loadImage;
+		list.playback=spotify::state;
 		list.setResults(results);
 		list.setScrollAmount(preservedScroll);
 		this.addRenderableWidget(list);
@@ -216,7 +225,13 @@ public class SpotifyScreen extends Screen {
 	}
 
 	private void toggleShuffle() {
-		spotify.setShuffle(!spotify.isShuffle());
+		String playlist=spotify.playingPlaylist();
+		if(!playlist.isEmpty()) {
+			if(playlist.equals(openUri))playOpenPlaylist(!spotify.isShuffle());
+			else spotify.playPlaylist(playlist,!spotify.isShuffle(),ex->{
+				if(ex!=null)SpotifyModClient.showToast(Component.literal("Falha ao alterar shuffle: "+ex.getMessage()).withStyle(ChatFormatting.RED));
+			});
+		} else spotify.setShuffle(!spotify.isShuffle());
 		if (shuffleButton != null) shuffleButton.setMessage(shuffleLabel());
 	}
 
@@ -271,6 +286,7 @@ public class SpotifyScreen extends Screen {
 	/** Switches the lower half between the search, the playlist list and an opened playlist. */
 	private void setMode(Mode target) {
 		mode = target;
+		playlistStarting=false;
 		list = null; preservedScroll = 0;
 		openName = "";
 		openImage = ""; openUri = "";
@@ -322,6 +338,7 @@ public class SpotifyScreen extends Screen {
 		playlistOrigin = mode;
 		if (mode == Mode.SEARCH) { savedSearch = results; savedSearchScroll = list == null ? 0 : list.scrollAmount(); }
 		mode = Mode.PLAYLIST;
+		playlistStarting=false;
 		list = null; preservedScroll = 0;
 		openUri = playlist.uri();
 		openName = playlist.title();
@@ -354,19 +371,28 @@ public class SpotifyScreen extends Screen {
 
 	private void backFromPlaylist() {
 		request++;
-		mode = playlistOrigin; list = null; preservedScroll = 0;
+		mode = playlistOrigin; playlistStarting=false; list = null; preservedScroll = 0;
 		openUri = openName = openImage = ""; status = "";
 		if (mode == Mode.SEARCH) { results = savedSearch; preservedScroll = savedSearchScroll; }
 		else applyFilter();
 		rebuildWidgets();
 	}
 
-	private void playOpenPlaylist() {
-		if (openUri.isEmpty()) return;
-		// Load the actual playlist context, not only its first track. SpotifyService retains shuffle.
-		String name = openName;
-		spotify.play(openUri, ex -> SpotifyModClient.showToast(Component.literal(ex == null
-				? "Carregando playlist: " + name : "Falha ao iniciar playlist: " + ex.getMessage())));
+	private Component playlistShuffleLabel() {
+		return Component.literal("⇄").withStyle(spotify.isShuffle()&&openUri.equals(spotify.playingPlaylist())
+				?ChatFormatting.GREEN:ChatFormatting.WHITE);
+	}
+
+	private void playOpenPlaylist(boolean shuffle) {
+		if(openUri.isEmpty()||playlistStarting)return;
+		String uri=openUri,name=openName;
+		playlistStarting=true;
+		spotify.playPlaylist(uri,shuffle,ex->{
+			if(uri.equals(openUri))playlistStarting=false;
+			SpotifyModClient.showToast(Component.literal(ex==null?"Tocando playlist: "+name:
+					"Falha ao iniciar playlist: "+(ex.getMessage()==null?"Tente novamente.":ex.getMessage()))
+					.withStyle(ex==null?ChatFormatting.GREEN:ChatFormatting.RED));
+		});
 	}
 
 	private void play(SearchItem item) {
@@ -374,6 +400,7 @@ public class SpotifyScreen extends Screen {
 		// (successive toasts replace each other, they don't stack up).
 		// shortcut: a track picked inside a playlist plays on its own instead of resuming the
 		// playlist at that point — librespot's Player.load has no start-at-track overload.
+		playlistStarting=false;
 		spotify.play(item.uri(), ex -> {
 			if (ex == null) SpotifyModClient.showToast(Component.literal("Carregando: " + item.title()));
 			else SpotifyModClient.showToast(Component.literal(ex.getMessage() == null ? "Falha ao iniciar reprodução."
@@ -391,14 +418,14 @@ public class SpotifyScreen extends Screen {
 				graphics.blit(cover, x, searchY + 1, x + 18, searchY + 19, 0f, 1f, 0f, 1f);
 				x += 24;
 			}
-			graphics.drawString(this.font, Component.literal(trim(openName, Math.max(0,right - 96 - x))), x, searchY + 6, 0xFFFFFFFF);
+			graphics.drawString(this.font, Component.literal(trim(openName, Math.max(0,right - 50 - x))), x, searchY + 6, 0xFFFFFFFF);
 		}
 	}
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		// Login/disconnect can finish while this screen is open.
-		if (connectedWidgets != spotify.isConnected()) rebuildWidgets();
+		if (connectedWidgets != (spotify.isConnected()||!spotify.state().uri().isEmpty())) rebuildWidgets();
 		if (!connectedWidgets) {
 			graphics.fill(left, PANEL_TOP, right, PANEL_TOP + PANEL_H, 0x90000000);
 			graphics.drawCenteredString(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
@@ -415,6 +442,10 @@ public class SpotifyScreen extends Screen {
 		if (volumeSlider != null) volumeSlider.sync();
 		if (playPauseButton != null) playPauseButton.setMessage(Component.literal(state.playing() ? "⏸" : "▶"));
 		if (shuffleButton != null) shuffleButton.setMessage(shuffleLabel());
+		if(playlistPlay!=null) {
+			playlistPlay.active=!playlistStarting;playlistShuffle.active=!playlistStarting;
+			playlistShuffle.setMessage(playlistShuffleLabel());
+		}
 
 		super.render(graphics, mouseX, mouseY, partialTick);
 
@@ -615,6 +646,7 @@ public class SpotifyScreen extends Screen {
 		private String glyph = "▶";
 		/** Queues one cover download; called from a row the moment it becomes visible. */
 		private Consumer<String> loadImage;
+		private java.util.function.Supplier<PlaybackState> playback;
 
 		private ResultList(Minecraft minecraft, int width, int height, int y) {
 			super(minecraft, width, height, y, ROW_H);
@@ -640,7 +672,7 @@ public class SpotifyScreen extends Screen {
 
 		private void setResults(List<SearchItem> items) {
 			clearEntries();
-			for (SearchItem item : items) addEntry(new Entry(item, onPick, glyph, loadImage));
+			for (SearchItem item : items) addEntry(new Entry(item, onPick, glyph, loadImage,playback));
 		}
 
 		private static final class Entry extends ObjectSelectionList.Entry<Entry> {
@@ -649,11 +681,15 @@ public class SpotifyScreen extends Screen {
 			private final String glyph;
 			private final Consumer<String> loadImage;
 
-			private Entry(SearchItem item, Consumer<SearchItem> onPick, String glyph, Consumer<String> loadImage) {
+			private final java.util.function.Supplier<PlaybackState> playback;
+
+			private Entry(SearchItem item, Consumer<SearchItem> onPick, String glyph, Consumer<String> loadImage,
+						  java.util.function.Supplier<PlaybackState> playback) {
 				this.item = item;
 				this.onPick = onPick;
 				this.glyph = glyph;
 				this.loadImage = loadImage;
+				this.playback=playback;
 			}
 
 			@Override
@@ -667,7 +703,19 @@ public class SpotifyScreen extends Screen {
 				int y = getContentY();
 				int h = getContentHeight();
 				int size = h - 4;
+				var state=playback.get();
+				boolean active=PlayingIndicator.selected(item.uri(),state);
+				int artX=x+17;
 				if (hovered) graphics.fill(x, y, x + getContentWidth(), y + h, 0x40FFFFFF);
+				if(active) {
+					int baseline=y+h/2+6;
+					long now=System.nanoTime();
+					for(int bar=0;bar<3;bar++) {
+						int height=Math.max(2,(int)Math.round(12*PlayingIndicator.height(bar,now,state.playing()&&!state.buffering())));
+						graphics.fill(x+2+bar*4,baseline-height,x+5+bar*4,baseline,PlayingIndicator.GREEN);
+					}
+				}
+
 
 				// Only rows that are actually on screen reach this, so a big playlist fetches the
 				// covers the user scrolls past instead of all of them the moment it opens. The
@@ -676,23 +724,23 @@ public class SpotifyScreen extends Screen {
 
 				Identifier thumb = item.imageUrl().isEmpty() ? null : CoverTextures.get(item.imageUrl());
 				if (thumb != null) {
-					graphics.blit(thumb, x + 2, y + 2, x + 2 + size, y + 2 + size, 0f, 1f, 0f, 1f);
+					graphics.blit(thumb, artX, y + 2, artX + size, y + 2 + size, 0f, 1f, 0f, 1f);
 				} else {
 					// Spotify serves a couple of algorithmic playlists (an empty "DJ") with no cover
 					// and no tracks to borrow one from; draw a default tile so no row looks broken.
-					graphics.fill(x + 2, y + 2, x + 2 + size, y + 2 + size, 0xFF202020);
+					graphics.fill(artX, y + 2, artX + size, y + 2 + size, 0xFF202020);
 					graphics.drawCenteredString(Minecraft.getInstance().font, Component.literal("♪"),
-							x + 2 + size / 2, y + 2 + size / 2 - 4, 0xFF6A6A6A);
+							artX + size / 2, y + 2 + size / 2 - 4, 0xFF6A6A6A);
 				}
 
-				int tx = x + 2 + size + 6;
+				int tx = artX + size + 6;
 				int btn = 16;
 				int btnX = x + getContentWidth() - btn - 4;
 				int btnY = y + (h - btn) / 2;
 				int maxW = btnX - 6 - tx;
-				graphics.drawString(Minecraft.getInstance().font, Component.literal(trim(item.title(), maxW)), tx, y + 5, 0xFFFFFFFF);
+				graphics.drawString(Minecraft.getInstance().font, Component.literal(trim(item.title(), Math.max(0,maxW))), tx, y + 5, active?PlayingIndicator.GREEN:0xFFFFFFFF);
 				graphics.drawString(Minecraft.getInstance().font,
-						Component.literal(trim(item.subtitle(), maxW)), tx, y + 17, 0xFFA0A0A0);
+						Component.literal(trim(item.subtitle(), Math.max(0,maxW))), tx, y + 17, 0xFFA0A0A0);
 
 				// Action button in the far-right corner (the whole row is clickable too).
 				graphics.fill(btnX, btnY, btnX + btn, btnY + btn, hovered ? 0x60FFFFFF : 0x40000000);

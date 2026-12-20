@@ -57,7 +57,9 @@ the actual current key binding and the progress strip displays elapsed/total tim
 Long captions wrap and page rather than silently clipping words. The full player
 screen stays fixed: O toggles it (except while typing), X closes it, and the current
 search/playlist/scroll is preserved until you leave the world. Open a playlist and
-select ▶ Playlist to load the whole context with the current shuffle setting.
+select the small play button for ordered playback or the shuffle button for a randomized queue.
+  The active song has a green title and animated bars (visual, not PCM audio analysis).
+  Leaving a world closes the local Spotify session; stored credentials are preserved.
 
 ### Personalize the miniplayer
 
@@ -66,7 +68,7 @@ the panel. The studio highlights the panel in a central canvas:
 - Left checkboxes hide/show any element, preserving its last stored position.
 - Click and drag an element to move it; drag its yellow lower-right handle to
   resize it. Arrow keys precisely nudge the selected element.
-- Cycle six palettes. **Restaurar elementos** restores the preset geometry.
+- Cycle six palettes. **Cores RGB** edits foreground and background independently for each element or the panel using any six-digit hex color. The live preview updates and changes autosave. **Restaurar** restores the preset geometry.
 - **Perfis / JSON** lets you create, select, name, and label up to 24 profiles with
   a custom emoji/symbol. Copy JSON to the clipboard to share, or copy another
   user's JSON and select **Colar JSON** to import as a separate profile.
@@ -90,11 +92,11 @@ native key mappings, persisted by Minecraft in `options.txt`.
 | Numpad 6 | Next |
 | Numpad 4 | Restart track; double press within 400 ms = previous |
 | Numpad 5 | Pause / resume |
-| Numpad + / - | Volume up / down (5 percentage points) |
-| Numpad decimal | Toggle lyrics / volume caption |
+| Numpad + / - or = / - | Volume up / down (5 percentage points) |
+| Numpad decimal or . | Toggle lyrics / volume caption |
 
 Playback bindings are handled during gameplay and applicable menus when they do not conflict with native bindings or text input. The open binding also closes the full player when not typing.
-For compact keyboards, rebind the number pad shortcuts in either controls menu.
+The punctuation aliases apply only to the original bindings; a custom physical key takes precedence. For compact keyboards, rebind the other number pad shortcuts in either controls menu.
 
 Preferences are stored in `config/spotify-mod/config.json`, for example:
 

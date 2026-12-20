@@ -5,7 +5,7 @@ out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 pkg=com/saymuc/spotifymod/client
 java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -d "$out" \
-    src/main/java/"$pkg"/{CoverCache,LookupResult,SpotifyUri,Playhead,PlaybackState,TextWrap,PlaybackLoadGate,LyricsRequests,LibraryView,PlaylistPages,HudProfile,HudProfiles,PlayerPreferences,PanelLayout,PanelPointer,PanelResize,MiniText,VolumeSteps,PreviousPress,KeyPressPolicy}.java \
+    src/main/java/"$pkg"/{CoverCache,LookupResult,SpotifyUri,Playhead,PlaybackState,TextWrap,PlaybackLoadGate,LyricsRequests,LibraryView,PlaylistPages,HudProfile,HudProfiles,PlayerPreferences,PanelLayout,PanelPointer,PanelResize,MiniText,VolumeSteps,PreviousPress,KeyPressPolicy,PlaylistPlayback,PlayingIndicator}.java \
     src/test/java/"$pkg"/{CoreBehaviorChecks,PlayerBehaviorChecks}.java
 java -cp "$out" com.saymuc.spotifymod.client.CoreBehaviorChecks
 java -cp "$out" com.saymuc.spotifymod.client.PlayerBehaviorChecks

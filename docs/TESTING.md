@@ -44,10 +44,10 @@ Keep credentials and tokens out of screenshots and logs.
 | Mode switching | Start a slow library request, switch to search before completion; no stale rows |
 | Spotify service failure | Search / library / playlist show errors; game remains responsive |
 | HUD formats and scale | Toggle M, cycle all 9 format/size combinations; verify F1 hides it, cover, title, progress, lyrics and no duplicated overlay |
-| Playlist playback | Open a playlist and click ▶ Playlist; hear multiple tracks in order, then repeat with Shuffle ON; verify actual audio and next/previous |
-| Volume | Use number pad +/−, slider and mini-player controls; check Spotify device volume, audio level and displayed percentage, including 0%, 100% and rapid changes |
+| Playlist playback | Open a playlist and click ▶; hear multiple tracks in order, then click the shuffle button and check the randomized queue; verify actual audio and next/previous |
+| Volume | Use ordinary =/− and number pad +/−, slider and mini-player controls; check Spotify device volume, audio level and displayed percentage, including 0%, 100% and rapid changes |
 | Session UI | Search, scroll, open a playlist, close O and reopen O; state stays in the same world and resets on leaving; typing O in a search field must not close the UI |
-| HUD studio | Resize via all four edges/corners; click pencil, toggle elements, drag/resize within bounds, change palette, create/rename/import/export/delete profiles, restart the game and verify autosaved appearance |
+| HUD studio | Resize via all four edges/corners; click pencil, toggle elements, drag/resize within bounds, change palette, enter custom RGB for independent elements, create/rename/import/export/delete profiles, restart the game and verify autosaved appearance |
 | HUD position | Press Numpad Enter, drag to each edge/corner, close, resize and change GUI scale; panel remains visible and survives restart |
 | Keybindings | Bind via the mod settings, check Minecraft Controls and change back; confirm keyboard/mouse bindings, conflict coloring and Escape to unbind |
 | Transport | Test pause/resume, next, a single previous press (restart), double press within 400ms (previous), slower separate presses, and rapid volume presses at 0/100% |
@@ -76,3 +76,5 @@ studio pencil, checkbox restoration, palette changes, profile creation, JSON cli
 import/export and delete confirmation, and a server-backed chest's actual slot/pointer safety.
 Screenshots and logs are uploaded. No Spotify credentials are used; audio,
 live Spotify interactions and render FPS still require the runtime checklist.
+
+Additional regression coverage: RGB overrides/legacy JSON, exact FIFO/shuffled track queue including duplicate tracks, animated indicator bounds, raw punctuation key input and disconnect clearing the local playback snapshot. The live Spotify audio/queue behavior remains a manual Premium-account check.

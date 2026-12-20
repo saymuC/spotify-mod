@@ -51,9 +51,25 @@ final class HudProfileJson {
             if(box.get("visible")==null || !box.get("visible").isJsonPrimitive() || !box.get("visible").getAsJsonPrimitive().isBoolean())
                 throw new IllegalArgumentException("visible");
         }
+        // Version 1 originally had no colors. Preserve old profiles; reject malformed new overrides.
+        if(obj.has("colors")&&!obj.get("colors").isJsonNull()) {
+            var colors=obj.getAsJsonObject("colors");
+            for(String field:new String[]{"panelBackground","panelAccent"})
+                if(colors.has(field)&&!colors.get(field).isJsonNull()) validateColor(colors.get(field));
+            for(String field:new String[]{"foregrounds","backgrounds"})if(colors.has(field)) {
+                var map=colors.getAsJsonObject(field);
+                if(map.size()>HudProfile.Element.values().length)throw new IllegalArgumentException(field);
+                for(var entry:map.entrySet()){HudProfile.Element.valueOf(entry.getKey());validateColor(entry.getValue());}
+            }
+        }
         PlayerPreferences.Format.valueOf(obj.get("format").getAsString());
         HudProfile.Palette.valueOf(obj.get("palette").getAsString());
         return GSON.fromJson(obj,HudProfile.class);
+    }
+    private static void validateColor(JsonElement value) {
+        if(!value.isJsonPrimitive()||!value.getAsJsonPrimitive().isNumber())throw new IllegalArgumentException("color");
+        double n=value.getAsDouble();
+        if(!Double.isFinite(n)||n!=Math.rint(n)||n<Integer.MIN_VALUE||n>Integer.MAX_VALUE)throw new IllegalArgumentException("color");
     }
     static HudProfiles decodeCollection(JsonElement value, HudProfiles fallback) {
         if(value==null || !value.isJsonObject()) return fallback;

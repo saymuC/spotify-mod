@@ -27,6 +27,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.Random;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -95,6 +97,15 @@ public final class SpotifyService {
 	private volatile Player player;
 	private volatile String displayName;
 	private volatile boolean shuffle;
+	private final AtomicLong worldGeneration = new AtomicLong();
+	private final AtomicLong playlistRequest = new AtomicLong();
+	// Only report a playlist as started when librespot confirms its first track.
+	private record PlaylistStart(Player player,String uri,Consumer<Exception> callback,long started,long generation,long request) {}
+	private final AtomicReference<PlaylistStart> pendingPlaylist=new AtomicReference<>();
+	private volatile String playingPlaylist="";
+
+	String playingPlaylist() { return playingPlaylist; }
+
 	/** Image URLs whose bytes are already being fetched, render thread only. */
 	private static final int MAX_PENDING_IMAGES = 64;
 	private final Set<String> pendingImages = new HashSet<>();
@@ -135,6 +146,9 @@ public final class SpotifyService {
 	 * slides instead of jumping. A jump of more than 1.5s (a seek, a new track) is followed exactly.
 	 */
 	public void tick() {
+		var pending=pendingPlaylist.get();
+		if(pending!=null&&System.nanoTime()-pending.started()>15_000_000_000L)
+			completePlaylist(pending,new IllegalStateException("Spotify não confirmou a reprodução da playlist."));
 		Player p = player;
 		if (p == null) return;
 		int reported;
@@ -277,7 +291,10 @@ public final class SpotifyService {
 	}
 
 	public void play(String input, Consumer<Exception> onComplete) {
+		playlistRequest.incrementAndGet();
 		submit(() -> {
+			playingPlaylist="";
+			var previous=pendingPlaylist.get();if(previous!=null)completePlaylist(previous,new IllegalStateException("Reprodução substituída."));
 			Player p = readyPlayer();
 			String uri = toUri(input);
 			previousPress.reset();
@@ -299,6 +316,68 @@ public final class SpotifyService {
 			}
 			return null;
 		}, onComplete);
+	}
+
+	/** Fetch every page (without depending on artwork/metadata), then explicitly queue the tracks.
+	 * The native playlist resolver can swallow a failed context load and return normally. */
+	void playPlaylist(String input,boolean random,Consumer<Exception> onComplete) {
+		long request=playlistRequest.incrementAndGet(),generation=worldGeneration.get();
+		Session active=session;
+		http.execute(()->{
+			try {
+				String uri=toUri(input);
+				if(!uri.startsWith("spotify:playlist:")||active==null)throw new IllegalStateException("Playlist ou sessão indisponível.");
+				var result=browser.playlistUris(active,uri);
+				if(result.status()!=LookupResult.Status.SUCCESS)throw new IllegalStateException("Não foi possível carregar a playlist completa. Tente novamente.");
+				var ordered=PlaylistPlayback.plan(result.items(),random,new Random());
+				if(request!=playlistRequest.get()||generation!=worldGeneration.get()||session!=active)return;
+				submit(()->{
+					if(request!=playlistRequest.get()||session!=active)return null;
+					Player p=readyPlayer();
+					if(loadGate.tryBegin(System.nanoTime())!=PlaybackLoadGate.Decision.STARTED)
+						throw new IllegalStateException("Aguarde a reprodução anterior carregar.");
+					previousPress.reset();
+					playingPlaylist="";
+					var start=new PlaylistStart(p,ordered.getFirst(),onComplete,System.nanoTime(),generation,request);
+					var old=pendingPlaylist.getAndSet(start);
+					if(old!=null)notifyPlaylist(old,new IllegalStateException("Reprodução substituída."));
+					try {
+						playingPlaylist=uri;
+						PlaylistPlayback.start(ordered,first->{
+							p.load(first,true,false);
+							var actual=p.currentPlayable();
+							if(actual==null||!first.equals(actual.toSpotifyUri()))
+								throw new IllegalStateException("Spotify não aceitou a primeira faixa.");
+						},p::addToQueue);
+						shuffle=random;
+					} catch(RuntimeException ex) {
+						loadGate.end();completePlaylist(start,ex);
+					}
+					return null;
+				},ex->{if(ex!=null&&request==playlistRequest.get()&&generation==worldGeneration.get()) {
+					// A pending operation handles its own failure; readiness failures have no pending start.
+					onComplete.accept(ex);
+				}});
+			} catch(Exception ex) {
+				Minecraft.getInstance().execute(()->{
+					if(request==playlistRequest.get()&&generation==worldGeneration.get())onComplete.accept(ex);
+				});
+			}
+		});
+	}
+	private void notifyPlaylist(PlaylistStart start,Exception error) {
+		Minecraft.getInstance().execute(()->{
+			if(start.generation()==worldGeneration.get()&&start.request()==playlistRequest.get()&&start.callback()!=null)start.callback().accept(error);
+		});
+	}
+	private void completePlaylist(PlaylistStart start,Exception error) {
+		if(pendingPlaylist.compareAndSet(start,null)) {
+			if(error!=null)playingPlaylist="";
+			notifyPlaylist(start,error);
+		}
+	}
+	private void failPendingPlaylist(Player p,Exception error) {
+		var pending=pendingPlaylist.get();if(pending!=null&&pending.player()==p)completePlaylist(pending,error);
 	}
 
 	/** Search failures and partial results are distinct from a successful empty response. */
@@ -477,10 +556,9 @@ public final class SpotifyService {
 	}
 
 	public void close() {
-		submit(() -> {
-			closeConnection();
-			return null;
-		}, null);
+		worldGeneration.incrementAndGet();
+		playlistRequest.incrementAndGet();
+		worker.execute(this::closeConnection);
 	}
 
 	/** Always reset the state, even if a partially constructed player fails to close. */
@@ -490,6 +568,8 @@ public final class SpotifyService {
 		player = null;
 		session = null;
 		displayName = null;
+		playingPlaylist="";
+		pendingPlaylist.set(null);
 		browser.clear();
 		shuffle = false;
 		previousPress.reset();
@@ -515,7 +595,9 @@ public final class SpotifyService {
 
 	/** Runs a librespot task on the worker and reports success ({@code null}) or failure on the render thread. */
 	private void submit(Callable<?> work, Consumer<Exception> onComplete) {
+		long generation=worldGeneration.get();
 		worker.execute(() -> {
+			if(generation!=worldGeneration.get())return;
 			Exception error = null;
 			try {
 				work.call();
@@ -526,7 +608,7 @@ public final class SpotifyService {
 				SpotifyMod.LOGGER.warn("Spotify operation failed", error);
 			if (onComplete != null) {
 				Exception result = error;
-				Minecraft.getInstance().execute(() -> onComplete.accept(result));
+				Minecraft.getInstance().execute(() -> {if(generation==worldGeneration.get())onComplete.accept(result);});
 			}
 		});
 	}
@@ -577,11 +659,12 @@ public final class SpotifyService {
 		if (session == null) {
 			// flow() calls getAuthUrl(), so overriding it captures the exact URL (and its PKCE
 			// pair) that the flow will use, letting the UI show the full link.
+			long generation=worldGeneration.get();
 			try (OAuth oauth = new OAuth(MercuryRequests.KEYMASTER_CLIENT_ID, OAUTH_REDIRECT) {
 				@Override
 				public String getAuthUrl() {
 					String url = super.getAuthUrl();
-					Minecraft.getInstance().execute(() -> onAuthUrl.accept(url));
+					Minecraft.getInstance().execute(() -> {if(generation==worldGeneration.get())onAuthUrl.accept(url);});
 					return url;
 				}
 			}) {
@@ -675,6 +758,8 @@ public final class SpotifyService {
 			} else if (id != null) {
 				state.updateAndGet(s -> s.withUri(id.toSpotifyUri()));
 			}
+			// Automatic next-track transitions do not necessarily emit a resume event.
+			if(!transitioning)state.updateAndGet(s->s.withPlaying(true));
 			// A new track restarts the clock, so the interpolated playhead must restart with it.
 			anchorPlayhead(0);
 		}
@@ -685,6 +770,7 @@ public final class SpotifyService {
 			if (wrapper == null) return;
 			String uri = wrapper.id != null ? wrapper.id.toSpotifyUri() : state.get().uri();
 			state.updateAndGet(s -> s.uri().isEmpty() || s.uri().equals(uri) ? trackState(s, uri, wrapper) : s);
+			if(!state.get().buffering()&&!loadGate.isLoading())confirmPlaylist(player);
 		}
 
 		@Override
@@ -707,11 +793,13 @@ public final class SpotifyService {
 			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withPlaying(true).withPosition(position));
 			anchorPlayhead(position);
+			if(!state.get().buffering()&&!loadGate.isLoading())confirmPlaylist(player);
 		}
 
 		@Override
 		public void onPlaybackFailed(Player player, Exception ex) {
 			if (player != SpotifyService.this.player) return;
+			failPendingPlaylist(player,ex);
 			SpotifyMod.LOGGER.warn("Spotify playback failed", ex);
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));
 			anchorPlayhead(state.get().positionMs());
@@ -748,6 +836,7 @@ public final class SpotifyService {
 		public void onPanicState(Player player) {
 			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));
+			failPendingPlaylist(player,new IllegalStateException("Spotify recusou a reprodução da playlist."));
 			// A failed load panics the player without firing playbackFailed, so release the gate here too.
 			loadGate.end();
 		}
@@ -763,7 +852,16 @@ public final class SpotifyService {
 			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withBuffering(false));
 			loadGate.end();
+			confirmPlaylist(player);
 		}
+	}
+
+	private void confirmPlaylist(Player p) {
+		var pending=pendingPlaylist.get();
+		if(pending!=null&&pending.player()==p)worker.execute(()->{
+			if(p==player&&pending.uri().equals(state.get().uri())&&state.get().playing())
+				completePlaylist(pending,null);
+		});
 	}
 
 	private static PlaybackState trackState(PlaybackState s, String uri, MetadataWrapper wrapper) {
