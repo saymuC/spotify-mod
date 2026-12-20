@@ -52,6 +52,16 @@ First cut: authentication + playback control via command.
 - [ ] Search + library/playlist browser
 - [ ] Config screen (device name, audio quality, output device)
 
+## Unofficial Spotify endpoints
+
+Playback (librespot) and browsing use Spotify's internal, undocumented APIs: Pathfinder
+(`api-partner.spotify.com`) for search, spclient for the library and metadata, and
+`clienttoken.spotify.com` for the client token. Spotify does not support any of these, so any of
+them may change or start refusing requests without notice. When that happens a feature degrades
+gracefully instead of breaking the mod: a failed search says so, and an empty or partial library
+is shown as-is. A search that starts failing with HTTP 412 means Spotify rotated a persisted-query
+hash; copy the new hashes into `SpotifyService.TABS`.
+
 ## Disclaimer
 
 librespot is an unofficial, reverse-engineered implementation of the Spotify Connect protocol;

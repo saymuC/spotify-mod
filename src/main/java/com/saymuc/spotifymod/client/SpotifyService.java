@@ -43,6 +43,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -70,6 +71,16 @@ public final class SpotifyService {
 	 */
 	private final ExecutorService imageWorker = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "spotify-images");
+		t.setDaemon(true);
+		return t;
+	});
+
+	/**
+	 * Search, library, playlist and lyric lookups: plain HTTP that can take seconds. Kept off
+	 * {@link #worker} so a slow request never sits in front of a play/pause/seek command.
+	 */
+	private final ExecutorService http = Executors.newFixedThreadPool(2, r -> {
+		Thread t = new Thread(r, "spotify-http");
 		t.setDaemon(true);
 		return t;
 	});
@@ -208,7 +219,11 @@ public final class SpotifyService {
 		String artist = snapshot.artist();
 		String title = snapshot.title();
 		long duration = snapshot.durationMs();
-		worker.execute(() -> lyrics.set(Lyrics.fetch(uri, artist, title, duration)));
+		http.execute(() -> {
+			Lyrics fetched = Lyrics.fetch(uri, artist, title, duration);
+			// Two lookups can now run together; drop one that a newer track has overtaken.
+			if (uri.equals(lyricsUri)) lyrics.set(fetched);
+		});
 	}
 
 	/** The lyrics of the current track (or of the previous one, briefly). Render thread only. */
@@ -252,17 +267,17 @@ public final class SpotifyService {
 	}
 
 	/**
-	 * Searches Spotify on the worker and delivers the parsed rows on the render thread. A failed
-	 * search yields an empty list (the UI shows "no results") rather than throwing.
+	 * Searches Spotify off the playback thread and delivers the parsed rows on the render thread.
+	 * A failed search delivers {@code null} — not an empty list — so the UI can say it failed
+	 * instead of claiming there were no results.
 	 */
 	public void search(String query, Consumer<List<SearchItem>> onResult) {
-		worker.execute(() -> {
-			List<SearchItem> items;
+		http.execute(() -> {
+			List<SearchItem> items = null;
 			try {
 				items = doSearch(query);
 			} catch (Exception ex) {
 				SpotifyMod.LOGGER.warn("Spotify search failed for {}", query, ex);
-				items = List.of();
 			}
 			List<SearchItem> result = items;
 			Minecraft.getInstance().execute(() -> onResult.accept(result));
@@ -279,7 +294,7 @@ public final class SpotifyService {
 	 * of its own falls back to its first track's album art, so no row is left blank.
 	 */
 	public void library(Consumer<List<SearchItem>> onResult) {
-		worker.execute(() -> {
+		http.execute(() -> {
 			List<SearchItem> items;
 			try {
 				items = doLibrary();
@@ -353,7 +368,7 @@ public final class SpotifyService {
 	}
 
 	/** The first playable track's URI in a playlist, or "" when it holds none. */
-	private static String firstTrackUri(Playlist4ApiProto.SelectedListContent playlist) {
+	static String firstTrackUri(Playlist4ApiProto.SelectedListContent playlist) {
 		for (Playlist4ApiProto.Item item : playlist.getContents().getItemsList())
 			if (item.getUri().startsWith("spotify:track:")) return item.getUri();
 		return "";
@@ -400,7 +415,7 @@ public final class SpotifyService {
 	 * file) is skipped, and the playlist's own order is kept, duplicate tracks included.
 	 */
 	public void playlistTracks(String playlistUri, Consumer<List<SearchItem>> onResult) {
-		worker.execute(() -> {
+		http.execute(() -> {
 			List<SearchItem> items;
 			try {
 				items = doPlaylistTracks(playlistUri);
@@ -482,9 +497,14 @@ public final class SpotifyService {
 		String token = session.tokens().get();
 		String clientToken = clientToken();
 		// One HTTP round trip per tab; run them together so the wait is that of a single call.
+		AtomicInteger failed = new AtomicInteger();
 		List<List<SearchItem>> parts = TABS.parallelStream()
-				.map(tab -> searchInto(token, clientToken, query, tab))
+				.map(tab -> searchInto(token, clientToken, query, tab, failed))
 				.toList();
+		// Every tab failing means the request itself is broken (bad token, stale hash, offline),
+		// not that the query has no results.
+		if (failed.get() == TABS.size())
+			throw new IOException("Spotify search failed for every result type");
 		List<SearchItem> out = new ArrayList<>();
 		for (List<SearchItem> part : parts) out.addAll(part);
 		return out;
@@ -499,8 +519,9 @@ public final class SpotifyService {
 			new Tab("searchPlaylists", "d520014e748f9ea44f7707d8df1819867ac1205e8b7f3e28f22fe5fc858921b1", "playlists", false, "Playlist"),
 			new Tab("searchArtists", "7bf95d754fdbe32c8b161fbbe54d1ae50974900df4dce4c8f1afcbcad153224d", "artists", false, "Artista"));
 
-	/** One search tab. A failure in one tab never discards the others, which are already collected. */
-	private List<SearchItem> searchInto(String token, String clientToken, String query, Tab tab) {
+	/** One search tab. A failure marks it and yields nothing, never discarding the other tabs. */
+	private List<SearchItem> searchInto(String token, String clientToken, String query, Tab tab,
+										AtomicInteger failed) {
 		List<SearchItem> out = new ArrayList<>();
 		try {
 			JsonObject searchV2 = digObject(pathfinder(token, clientToken, tab.op(), tab.hash(), query), "data", "searchV2");
@@ -517,6 +538,7 @@ public final class SpotifyService {
 			}
 		} catch (Exception ex) {
 			SpotifyMod.LOGGER.warn("Spotify search '{}' failed", tab.op(), ex);
+			failed.incrementAndGet();
 		}
 		return out;
 	}
@@ -609,7 +631,7 @@ public final class SpotifyService {
 	}
 
 	/** What shows under the title: the artists, the playlist owner, or just the result type. */
-	private static String subtitle(JsonObject data, String label) {
+	static String subtitle(JsonObject data, String label) {
 		JsonArray artists = digArray(data, "artists", "items");
 		if (artists != null) {
 			StringBuilder names = new StringBuilder();
@@ -632,7 +654,7 @@ public final class SpotifyService {
 			"visuals.avatarImage.sources", "images.items.0.sources"
 	};
 
-	private static String image(JsonObject data) {
+	static String image(JsonObject data) {
 		JsonArray sources = null;
 		for (String path : IMAGE_PATHS) {
 			sources = digArray(data, path);
@@ -1044,7 +1066,7 @@ public final class SpotifyService {
 	}
 
 	/** The largest image in a cover group, as the file id Spotify's image CDN is addressed by. */
-	private static String coverId(Metadata.ImageGroup cover) {
+	static String coverId(Metadata.ImageGroup cover) {
 		if (cover == null || cover.getImageCount() == 0) return "";
 		Metadata.Image best = cover.getImage(0);
 		for (Metadata.Image image : cover.getImageList())
@@ -1056,18 +1078,18 @@ public final class SpotifyService {
 	private static final String IMAGE_URL = "https://i.scdn.co/image/";
 
 	/** A cover group's public URL, or "" when the group carries no usable image. */
-	private static String coverUrl(Metadata.ImageGroup cover) {
+	static String coverUrl(Metadata.ImageGroup cover) {
 		String id = coverId(cover);
 		return id.isEmpty() ? "" : IMAGE_URL + id;
 	}
 
 	/** A playlist stores its cover as an image file id, the same key the image CDN is addressed by. */
-	private static String coverUrl(ByteString picture) {
+	static String coverUrl(ByteString picture) {
 		return picture.isEmpty() ? "" : IMAGE_URL + hex(picture.toByteArray());
 	}
 
 	/** Every artist on a track, joined as "A, B". */
-	private static String artists(Metadata.Track track) {
+	static String artists(Metadata.Track track) {
 		StringBuilder names = new StringBuilder();
 		for (Metadata.Artist artist : track.getArtistList()) {
 			if (names.length() > 0) names.append(", ");
@@ -1076,7 +1098,7 @@ public final class SpotifyService {
 		return names.toString();
 	}
 
-	private static String hex(byte[] bytes) {
+	static String hex(byte[] bytes) {
 		StringBuilder sb = new StringBuilder(bytes.length * 2);
 		for (byte b : bytes)
 			sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));

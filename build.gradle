@@ -25,6 +25,14 @@ dependencies {
 	// Spotify account. Bundled into the jar (Jar-in-Jar) so it ships with the mod.
 	implementation "com.github.librespot-org.librespot-java:librespot-player:${project.librespot_version}"
 	include "com.github.librespot-org.librespot-java:librespot-player:${project.librespot_version}"
+
+	// Unit tests for the pure, game-free helpers (Lyrics parsing, TextWrap, Playhead, URI parsing).
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.11.3'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.3'
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
 }
 
 processResources {

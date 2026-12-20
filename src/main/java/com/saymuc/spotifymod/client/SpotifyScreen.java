@@ -196,9 +196,11 @@ public class SpotifyScreen extends Screen {
 		int id = ++request;
 		spotify.search(query, items -> {
 			if (id != request) return; // a newer request already answered
-			results = items;
-			status = items.isEmpty() ? "Nenhum resultado." : "";
-			if (list != null) list.setResults(items);
+			// null means the search failed; an empty list means it simply found nothing.
+			results = items == null ? List.of() : items;
+			status = items == null ? "Falha na busca. Tente novamente."
+					: items.isEmpty() ? "Nenhum resultado." : "";
+			if (list != null) list.setResults(results);
 		});
 	}
 
@@ -209,6 +211,9 @@ public class SpotifyScreen extends Screen {
 		openImage = "";
 		results = List.of();
 		status = "";
+		// Discard any in-flight answer for the mode we are leaving: otherwise a slow library
+		// response would repaint the search view with playlists.
+		request++;
 		rebuildWidgets();
 		if (target == Mode.LIBRARY) loadLibrary();
 	}

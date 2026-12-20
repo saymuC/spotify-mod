@@ -12,8 +12,10 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Album covers registered as GPU textures, keyed by track URI so each track is decoded once and
@@ -21,17 +23,31 @@ import java.util.Map;
  * and must run on the render thread; {@link #toPng} is plain CPU and must not.
  */
 public final class CoverTextures {
-	/** uri -> texture id, or a null value once the uri is known to have no cover. */
-	// shortcut: covers are never evicted, so GPU memory grows with the number of distinct tracks
-	// played; add an LRU + TextureManager.release if long sessions matter.
-	private static final Map<String, Identifier> CACHE = new HashMap<>();
+	/** How many decoded covers may stay on the GPU at once. */
+	private static final int MAX_COVERS = 128;
+
+	/**
+	 * uri -> texture id, kept in use order: once {@link #MAX_COVERS} are live the least recently
+	 * drawn one is released, so a long session does not grow GPU memory without bound.
+	 */
+	private static final Map<String, Identifier> CACHE = new LinkedHashMap<>(64, 0.75f, true) {
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<String, Identifier> eldest) {
+			if (size() <= MAX_COVERS) return false;
+			Minecraft.getInstance().getTextureManager().release(eldest.getValue());
+			return true;
+		}
+	};
+
+	/** URIs known to have no cover; remembered so they are not re-requested every tick. */
+	private static final Set<String> NO_COVER = new HashSet<>();
 
 	private CoverTextures() {
 	}
 
 	/** True once this URI has been handled (texture registered, or known to have no cover). */
 	public static boolean has(String uri) {
-		return CACHE.containsKey(uri);
+		return CACHE.containsKey(uri) || NO_COVER.contains(uri);
 	}
 
 	/** The texture registered for a URI, or {@code null} when there is none. */
@@ -42,7 +58,7 @@ public final class CoverTextures {
 	/** Decodes cover bytes into a texture and registers it. Must run on the render thread. */
 	public static void put(String uri, byte[] bytes) {
 		if (bytes == null || bytes.length == 0) {
-			CACHE.put(uri, null); // no cover: remember so we don't retry every tick
+			NO_COVER.add(uri); // no cover: remember so we don't retry every tick
 			return;
 		}
 		Identifier id = textureId(uri);
@@ -50,10 +66,11 @@ public final class CoverTextures {
 			DynamicTexture texture = new DynamicTexture(() -> "spotify cover", NativeImage.read(bytes));
 			Minecraft.getInstance().getTextureManager().register(id, texture);
 			CACHE.put(uri, id);
+			NO_COVER.remove(uri);
 			SpotifyMod.LOGGER.info("Registered Spotify cover texture {}", id);
 		} catch (IOException ex) {
 			SpotifyMod.LOGGER.warn("Could not decode Spotify cover for {}", uri, ex);
-			CACHE.put(uri, null);
+			NO_COVER.add(uri);
 		}
 	}
 
