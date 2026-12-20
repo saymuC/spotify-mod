@@ -23,7 +23,7 @@ final class HudEditorScreen extends Screen {
     }
 
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        g.drawCenteredString(font, "Arraste pela alça • R restaura • Esc sai", width / 2, 8, 0xFFFFFFFF);
+        g.drawCenteredString(font, "Alça: mover • Borda: tamanho • Lápis: editar • R/Esc", width / 2, 8, 0xFFFFFFFF);
         super.render(g, mouseX, mouseY, partialTick);
     }
     private void resetPosition() {

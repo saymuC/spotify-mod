@@ -11,6 +11,8 @@ class PlayerBehaviorTest {
     @Test void preferences() { PlayerBehaviorChecks.preferences(); }
     @Test void geometryAndHitboxes() { PlayerBehaviorChecks.geometryAndHitboxes(); }
     @Test void dragCapture() { PlayerBehaviorChecks.dragCapture(); }
+    @Test void customProfiles() { PlayerBehaviorChecks.customProfiles(); }
+    @Test void resizeAndText() { PlayerBehaviorChecks.resizeAndText(); }
     @Test void boundedGeometryPerformance() {
         assertTimeout(Duration.ofSeconds(5), PlayerBehaviorChecks::boundedGeometryPerformance);
     }

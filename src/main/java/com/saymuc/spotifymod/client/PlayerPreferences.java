@@ -3,7 +3,7 @@ package com.saymuc.spotifymod.client;
 /** Preferences are immutable snapshots, independent of Minecraft and Spotify credentials. */
 record PlayerPreferences(String deviceName, Quality audioQuality, boolean hudEnabled,
                          boolean screenPlayerEnabled, boolean lyricsEnabled, Format format, Size size,
-                         Position hudPosition, Position screenPosition) {
+                         Position hudPosition, Position screenPosition, HudProfiles hudProfiles) {
     static final String DEFAULT_DEVICE = "Minecraft (Spotify Mod)";
     enum Quality { NORMAL, HIGH, VERY_HIGH }
     enum Format { COMPACT, WIDE, CARD }
@@ -22,13 +22,23 @@ record PlayerPreferences(String deviceName, Quality audioQuality, boolean hudEna
     static final PlayerPreferences DEFAULT = new PlayerPreferences(DEFAULT_DEVICE, Quality.NORMAL,
             true, true, true, Format.COMPACT, Size.SMALL, new Position(1, 0), new Position(0, 0));
 
+    PlayerPreferences(String deviceName, Quality audioQuality, boolean hudEnabled, boolean screenPlayerEnabled,
+                      boolean lyricsEnabled, Format format, Size size, Position hudPosition, Position screenPosition) {
+        this(deviceName,audioQuality,hudEnabled,screenPlayerEnabled,lyricsEnabled,format,size,hudPosition,screenPosition,null);
+    }
+
     PlayerPreferences {
         deviceName = cleanDeviceName(deviceName);
         if (audioQuality == null) audioQuality = Quality.NORMAL;
         if (format == null) format = Format.COMPACT;
         if (size == null) size = Size.SMALL;
         if (hudPosition == null) hudPosition = new Position(1, 0);
-        if (screenPosition == null) screenPosition = new Position(0, 0);
+        // Migrate old independent menu position to the single HUD anchor.
+        screenPosition = hudPosition;
+        if (hudProfiles == null) hudProfiles = HudProfiles.defaults(format,size.scale);
+        format = hudProfiles.active().format();
+        double scale = hudProfiles.active().scale();
+        size = scale < .9 ? Size.SMALL : scale < 1.125 ? Size.MEDIUM : Size.LARGE;
     }
 
     static String cleanDeviceName(String name) {
@@ -39,22 +49,27 @@ record PlayerPreferences(String deviceName, Quality audioQuality, boolean hudEna
     }
 
     PlayerPreferences withDevice(String name, Quality quality) {
-        return new PlayerPreferences(name, quality, hudEnabled, screenPlayerEnabled, lyricsEnabled, format, size, hudPosition, screenPosition);
+        return new PlayerPreferences(name, quality, hudEnabled, screenPlayerEnabled, lyricsEnabled, format, size, hudPosition, screenPosition, hudProfiles);
     }
     PlayerPreferences withHud(boolean enabled) {
-        return new PlayerPreferences(deviceName, audioQuality, enabled, screenPlayerEnabled, lyricsEnabled, format, size, hudPosition, screenPosition);
+        return new PlayerPreferences(deviceName, audioQuality, enabled, screenPlayerEnabled, lyricsEnabled, format, size, hudPosition, screenPosition, hudProfiles);
     }
     PlayerPreferences withScreenPlayer(boolean enabled) {
-        return new PlayerPreferences(deviceName, audioQuality, hudEnabled, enabled, lyricsEnabled, format, size, hudPosition, screenPosition);
+        return new PlayerPreferences(deviceName, audioQuality, hudEnabled, enabled, lyricsEnabled, format, size, hudPosition, screenPosition, hudProfiles);
     }
     PlayerPreferences withLyrics(boolean enabled) {
-        return new PlayerPreferences(deviceName, audioQuality, hudEnabled, screenPlayerEnabled, enabled, format, size, hudPosition, screenPosition);
+        return new PlayerPreferences(deviceName, audioQuality, hudEnabled, screenPlayerEnabled, enabled, format, size, hudPosition, screenPosition, hudProfiles);
     }
     PlayerPreferences withAppearance(Format nextFormat, Size nextSize) {
-        return new PlayerPreferences(deviceName, audioQuality, hudEnabled, screenPlayerEnabled, lyricsEnabled, nextFormat, nextSize, hudPosition, screenPosition);
+        return withProfiles(hudProfiles.replace(hudProfiles.active().withFormat(nextFormat,nextSize.scale)));
     }
+    HudProfile profile() { return hudProfiles.active(); }
+    PlayerPreferences withProfiles(HudProfiles profiles) {
+        return new PlayerPreferences(deviceName,audioQuality,hudEnabled,screenPlayerEnabled,lyricsEnabled,format,size,hudPosition,screenPosition,profiles);
+    }
+    PlayerPreferences withProfile(HudProfile profile) { return withProfiles(hudProfiles.replace(profile)); }
     PlayerPreferences withPosition(boolean hud, Position position) {
         return new PlayerPreferences(deviceName, audioQuality, hudEnabled, screenPlayerEnabled, lyricsEnabled, format, size,
-                hud ? position : hudPosition, hud ? screenPosition : position);
+                position, position, hudProfiles);
     }
 }

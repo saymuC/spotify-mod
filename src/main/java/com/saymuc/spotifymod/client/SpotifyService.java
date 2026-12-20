@@ -424,10 +424,7 @@ public final class SpotifyService {
 	public void adjustVolume(boolean increase) {
 		submit(() -> {
 			Player p = player;
-			if (p != null && p.isReady()) {
-				if (increase) p.volumeUp();
-				else p.volumeDown();
-			}
+			if (p != null) applyVolume(p, VolumeSteps.adjust(state.get().volume(), increase));
 			return null;
 		}, null);
 	}
@@ -467,9 +464,16 @@ public final class SpotifyService {
 	public void setVolume(int percent) {
 		submit(() -> {
 			Player p = player;
-			if (p != null) p.setVolume(Player.VOLUME_MAX * Math.max(0, Math.min(100, percent)) / 100);
+			if (p != null) applyVolume(p, percent);
 			return null;
 		}, null);
+	}
+
+	private void applyVolume(Player p, int percent) {
+		// Publish only after the same absolute command used by the slider succeeds.
+		// Rapid taps build on the requested value before the asynchronous volume event.
+		VolumeSteps.apply(percent,Player.VOLUME_MAX,p::setVolume,
+				value -> state.updateAndGet(s -> s.withVolume(value)));
 	}
 
 	public void close() {

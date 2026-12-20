@@ -45,7 +45,7 @@ public final class PlayerBehaviorChecks {
         eq(64, D.withDevice("🎵".repeat(100), PlayerPreferences.Quality.NORMAL).deviceName().codePointCount(0, 128));
         var changed = D.withPosition(true, new PlayerPreferences.Position(3, -2)).withLyrics(false);
         eq(new PlayerPreferences.Position(1, 0), changed.hudPosition());
-        eq(D.screenPosition(), changed.screenPosition());
+        eq(changed.hudPosition(), changed.screenPosition());
         eq(false, changed.lyricsEnabled());
         eq(true, D.lyricsEnabled());
         eq(new PlayerPreferences.Position(0, 0), new PlayerPreferences.Position(Double.NaN, Double.POSITIVE_INFINITY));
@@ -108,6 +108,59 @@ public final class PlayerBehaviorChecks {
         eq(start, pointer.preview(start));
     }
 
+    static void customProfiles() {
+        var profile=D.profile();
+        var template=PanelLayout.template(profile);
+        var e=HudProfile.Element.TITLE;
+        var box=template.box(e);
+        var hidden=profile.withBox(e,box.shown(false)).withPalette(HudProfile.Palette.ROSE);
+        eq(false,PanelLayout.template(hidden).visible(e));
+        eq(box,PanelLayout.template(hidden.withBox(e,box.shown(true))).box(e));
+        var out=hidden.withBox(e,new HudProfile.Box(7,-5,3,9,true));
+        var b=PanelLayout.template(out).rect(e);
+        check(b.x()>=0&&b.y()>=PanelLayout.HEADER&&b.x()+b.w()<=template.width()&&b.y()+b.h()<=template.height(),"Imported element escaped");
+        var next=template.box(HudProfile.Element.NEXT);
+        var obscured=profile.withBox(HudProfile.Element.LYRICS,next);
+        var geometry=PanelLayout.template(obscured);
+        var control=geometry.rect(HudProfile.Element.NEXT);
+        eq(PanelLayout.Action.NONE,geometry.action(control.x()+1,control.y()+1));
+        var visible=obscured.withBox(HudProfile.Element.LYRICS,next.shown(false));
+        eq(PanelLayout.Action.NEXT,PanelLayout.template(visible).action(control.x()+1,control.y()+1));
+        var moved=box.move(999,999);
+        check(moved.x()+moved.w()<=1+1e-9&&moved.y()+moved.h()<=1+1e-9,"Moved outside");
+        var profiles=D.hudProfiles().add(hidden.rename("Teste","🎵"));
+        eq(2,profiles.profiles().size());eq("Teste",profiles.active().name());
+        check(!profiles.activeId().equals(profile.id()),"Import overwrote id");
+        var deleted=profiles.delete(profiles.activeId());eq(1,deleted.profiles().size());eq(profile,deleted.active());
+        var clean=deleted.delete(profile.id());check(!clean.activeId().equals(profile.id()),"Last profile not deleted");
+        var common=D.withPosition(false,new PlayerPreferences.Position(.33,.62));
+        eq(common.hudPosition(),common.screenPosition());
+        for(int i=1;i<HudProfiles.MAX_PROFILES;i++) profiles=profiles.profiles().size()<HudProfiles.MAX_PROFILES?profiles.add(profile):profiles;
+        eq(HudProfiles.MAX_PROFILES,profiles.profiles().size());
+        try { profiles.add(profile);throw new AssertionError("Profile limit not enforced"); }catch(IllegalStateException expected){}
+    }
+    static void resizeAndText() {
+        var p=PanelLayout.place(D.profile(),new PlayerPreferences.Position(.5,.5),800,500);
+        var resize=new PanelResize(p,p.x()+p.template().width()*p.scale()-1,p.y()+p.template().height()*p.scale()-1,D.hudPosition());
+        resize.drag(5000,5000,800,500);eq(HudProfile.MAX_SCALE,resize.result().scale());
+        resize.drag(-5000,-5000,800,500);eq(HudProfile.MIN_SCALE,resize.result().scale());
+        var text="Uma frase longa que precisa aparecer completa mesmo num painel pequeno";
+        var pages=MiniText.prepare(text,17,10,10,String::length);
+        var words=new java.util.ArrayList<String>();
+        for(int i=0;i<pages.count();i++) words.addAll(pages.page(i*1000L,pages.count()*1000L));
+        eq(text,String.join(" ",words));
+        eq("2:03",MiniText.time(123987));eq("0:00",MiniText.time(-99));eq("100:00",MiniText.time(6000000));
+        eq(0,VolumeSteps.adjust(1,false));eq(100,VolumeSteps.adjust(99,true));eq(40,VolumeSteps.adjust(35,true));
+        eq(30,VolumeSteps.adjust(35,false));eq(65536,VolumeSteps.raw(150,65536));eq(32768,VolumeSteps.raw(50,65536));
+        var actual=new java.util.concurrent.atomic.AtomicInteger(-1);
+        var shown=new java.util.concurrent.atomic.AtomicInteger(35);
+        VolumeSteps.apply(VolumeSteps.adjust(shown.get(),true),65536,actual::set,shown::set);
+        eq(26214,actual.get());eq(40,shown.get());
+        VolumeSteps.apply(VolumeSteps.adjust(shown.get(),false),65536,actual::set,shown::set);
+        eq(22938,actual.get());eq(35,shown.get());
+        try {VolumeSteps.apply(99,65536,value->{throw new IllegalStateException("offline");},shown::set);throw new AssertionError("Failed command accepted");}
+        catch(IllegalStateException expected){} eq(35,shown.get());
+    }
     static void boundedGeometryPerformance() {
         var random = new Random(43);
         var formats = PlayerPreferences.Format.values();
@@ -131,8 +184,10 @@ public final class PlayerBehaviorChecks {
         preferences();
         geometryAndHitboxes();
         dragCapture();
+        customProfiles();
+        resizeAndText();
         long start = System.nanoTime();
         boundedGeometryPerformance();
-        System.out.printf("PASS: 6 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
+        System.out.printf("PASS: 8 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
     }
 }

@@ -51,6 +51,31 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
             context.waitForScreen(SpotifyScreen.class);
             context.takeScreenshot("spotify-full-screen");
+            var cached = context.computeOnClient(client -> client.screen);
+            // Synthetic search data: the actual cached Minecraft screen must retain both query
+            // and results across closing, without a Spotify account or remote search.
+            var fixtureResults=List.of(new SearchItem("spotify:track:fixture","Fixture search result","Artist",""));
+            context.runOnClient(client->{
+                screenField(cached,"searchText","Remember me");
+                screenField(cached,"results",fixtureResults);
+            });
+            context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
+            context.waitForScreen(null);
+            context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
+            context.waitForScreen(SpotifyScreen.class);
+            context.runOnClient(client -> {
+                check(client.screen == cached, "Opening again discarded the session UI");
+                check(screenField(cached,"searchText",null).equals("Remember me")&&screenField(cached,"results",null).equals(fixtureResults),
+                        "Search query/results were discarded");
+            });
+            clickButton(context, "X");
+            context.waitForScreen(null);
+            // Same reset hook as world disconnect/join.
+            context.runOnClient(client->SpotifyScreen.resetWorld());
+            context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
+            context.waitForScreen(SpotifyScreen.class);
+            context.runOnClient(client->check(client.screen!=cached&&screenField(client.screen,"searchText",null).equals(""),
+                    "World reset retained old search state"));
             clickButton(context, "Configurações");
             context.waitForScreen(SpotifySettingsScreen.class);
 
@@ -109,6 +134,12 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 check(first.getMessage().getString().equals(SpotifyKeys.Action.OPEN.mapping.getTranslatedKeyMessage().getString()),
                         "Native change not reflected in Spotify editor");
             });
+            context.runOnClient(client->{
+                SpotifyKeys.rebind(client,SpotifyKeys.Action.VOLUME_UP,InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_V));
+                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_UP).equals("V"),"HUD label did not reflect rebind");
+                SpotifyKeys.rebind(client,SpotifyKeys.Action.VOLUME_UP,SpotifyKeys.Action.VOLUME_UP.mapping.getDefaultKey());
+                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_UP).equals("N+"),"HUD label did not restore");
+            });
             context.takeScreenshot("spotify-keybindings");
             context.setScreen(() -> null);
             context.waitForScreen(null);
@@ -144,9 +175,25 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             check(store.get().hudPosition().equals(PlayerPreferences.DEFAULT.hudPosition()), "Reset hotkey did not restore HUD origin");
             dragPanel(context, true, .12, .72);
             context.takeScreenshot("spotify-hud-position");
+            testStudio(context);
+            context.waitForScreen(HudEditorScreen.class);
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
 
+            // ESC menu renders the SAME overlay; a real click proves it exists and captures input.
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+            context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
+            clickLyrics(context,false);
+            check(!store.get().lyricsEnabled(),"Pause menu overlay did not respond");
+            clickLyrics(context,false);
+            check(store.get().lyricsEnabled(),"Pause menu overlay did not restore lyrics");
+            context.getInput().pressKey(SpotifyKeys.Action.LYRICS.mapping);
+            check(!store.get().lyricsEnabled(),"Native key in pause menu failed");
+            context.getInput().pressKey(SpotifyKeys.Action.LYRICS.mapping);
+            check(store.get().lyricsEnabled(),"Native key in pause menu did not restore lyrics");
+            context.takeScreenshot("spotify-pause-overlay");
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+            context.waitForScreen(null);
             // Inventory is a real world-interaction screen, not a custom stand-in.
             context.getInput().pressKey(options -> options.keyInventory);
             context.waitFor(client -> client.screen instanceof AbstractContainerScreen<?>, 120);
@@ -187,6 +234,85 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         }
     }
 
+    private static void testStudio(ClientGameTestContext context) {
+        var store=SpotifyModClient.preferences();
+        var original=store.get();
+        var panel=context.computeOnClient(client->PanelLayout.place(original.profile(),original.hudPosition(),client.screen.width,client.screen.height));
+        // Resize via real corner drag.
+        double x=panel.x()+panel.template().width()*panel.scale()-1.5,y=panel.y()+panel.template().height()*panel.scale()-1.5;
+        cursor(context,x,y);
+        context.getInput().holdMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        cursor(context,x+42,y+30);
+        context.waitTicks(2);context.getInput().releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
+        check(store.get().profile().scale()>original.profile().scale(),"Outer edge resize did not persist");
+        var sized=store.get();
+        var after=context.computeOnClient(client->PanelLayout.place(sized.profile(),sized.hudPosition(),client.screen.width,client.screen.height));
+        var pencil=after.template().edit();
+        cursor(context,after.x()+(pencil.x()+pencil.w()/2.0)*after.scale(),after.y()+(pencil.y()+pencil.h()/2.0)*after.scale());
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitForScreen(HudStudioScreen.class);
+        var base=PanelLayout.template(store.get().profile()).box(HudProfile.Element.COVER);
+        clickButton(context,"[x] Capa");
+        check(!PanelLayout.template(store.get().profile()).visible(HudProfile.Element.COVER),"Checkbox did not hide cover");
+        clickButton(context,"[ ] Capa");
+        check(PanelLayout.template(store.get().profile()).box(HudProfile.Element.COVER).equals(base),"Cover did not return to saved box");
+        clickButton(context,"Cor: Menta");
+        check(store.get().profile().palette()==HudProfile.Palette.VIOLET,"Palette did not update");
+        var preview=context.computeOnClient(client->((HudStudioScreen)client.screen).preview());
+        var title=preview.template().rect(HudProfile.Element.TITLE);
+        var old=preview.template().box(HudProfile.Element.TITLE);
+        double tx=preview.x()+(title.x()+5)*preview.scale(),ty=preview.y()+(title.y()+3)*preview.scale();
+        cursor(context,tx,ty);context.getInput().holdMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
+        cursor(context,tx-5,ty);context.waitTicks(2);context.getInput().releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
+        var moved=PanelLayout.template(store.get().profile()).box(HudProfile.Element.TITLE);
+        check(!old.equals(moved),"Element movement did not persist");
+        preview=context.computeOnClient(client->((HudStudioScreen)client.screen).preview());
+        var selected=preview.template().rect(HudProfile.Element.TITLE);
+        double rx=preview.x()+(selected.x()+selected.w()-2)*preview.scale(),ry=preview.y()+(selected.y()+selected.h()-2)*preview.scale();
+        cursor(context,rx,ry);context.getInput().holdMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
+        cursor(context,rx-20,ry-2);context.waitTicks(2);context.getInput().releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
+        check(PanelLayout.template(store.get().profile()).box(HudProfile.Element.TITLE).w()<moved.w(),"Element resize did not persist");
+        context.takeScreenshot("spotify-custom-editor");
+        clickButton(context,"Perfis / JSON");
+        context.waitForScreen(HudProfilesScreen.class);
+        clickButton(context,"Novo perfil");
+        check(store.get().hudProfiles().profiles().size()==2,"New profile not created");
+        // Real EditBox values flow via responders to persistent metadata.
+        context.runOnClient(client->{
+            var fields=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
+            fields.get(0).setValue("Fixture custom");fields.get(1).setValue("★");
+        });
+        check(store.get().profile().name().equals("Fixture custom")&&store.get().profile().emoji().equals("★"),"Profile metadata not saved");
+        clickButton(context,"Copiar JSON");
+        var copied=context.computeOnClient(client->client.keyboardHandler.getClipboard());
+        var parsed=HudProfileJson.importProfile(copied);
+        check(parsed.name().equals("Fixture custom"),"Export missing profile metadata");
+        clickButton(context,"Colar JSON");
+        check(store.get().hudProfiles().profiles().size()==3,"Clipboard import did not create a profile");
+        var imported=store.get().profile().id();
+        context.takeScreenshot("spotify-profiles");
+        context.runOnClient(client->client.keyboardHandler.setClipboard("{}"));
+        clickButton(context,"Colar JSON");
+        check(store.get().hudProfiles().profiles().size()==3,"Invalid JSON altered collection");
+        clickButton(context,"Excluir perfil");
+        context.waitForScreen(net.minecraft.client.gui.screens.ConfirmScreen.class);
+        context.takeScreenshot("spotify-delete-confirmation");
+        clickButton(context,Component.translatable("gui.no").getString());
+        context.waitForScreen(HudProfilesScreen.class);
+        check(store.get().profile().id().equals(imported),"Cancel deleted profile");
+        clickButton(context,"Excluir perfil");
+        context.waitForScreen(net.minecraft.client.gui.screens.ConfirmScreen.class);
+        clickButton(context,Component.translatable("gui.yes").getString());
+        context.waitForScreen(HudProfilesScreen.class);
+        check(store.get().hudProfiles().profiles().size()==2&&store.get().hudProfiles().profiles().stream().noneMatch(p->p.id().equals(imported)),"Confirmed delete failed");
+        clickButton(context,"Voltar ao editor");
+        context.waitForScreen(HudStudioScreen.class);
+        clickButton(context,"Concluir");
+        context.waitForScreen(HudEditorScreen.class);
+        context.runOnClient(client->store.update(p->original));
+    }
+
     private static void testChestClicks(ClientGameTestContext context, TestSingleplayerContext world) {
         double[] slots = context.computeOnClient(client -> {
             var screen = (ContainerScreen) client.screen;
@@ -201,7 +327,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
         });
         var p = SpotifyModClient.preferences().get();
-        var place = context.computeOnClient(client -> PanelLayout.place(p.format(), p.size(), p.screenPosition(),
+        var place = context.computeOnClient(client -> PanelLayout.place(p.profile(), p.hudPosition(),
                 client.screen.width, client.screen.height));
         check(!place.contains(slots[0], slots[1]) && !place.contains(slots[2], slots[3]), "Chest slots must be outside fixture panel");
         context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().slots.getFirst().getItem().getCount() == 3, 200);
@@ -245,8 +371,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
 
     private static void clickLyrics(ClientGameTestContext context, boolean hud) {
         var p = SpotifyModClient.preferences().get();
-        var place = context.computeOnClient(client -> PanelLayout.place(p.format(), p.size(),
-                hud ? p.hudPosition() : p.screenPosition(), client.screen.width, client.screen.height));
+        var place = context.computeOnClient(client -> PanelLayout.place(p.profile(), p.hudPosition(), client.screen.width, client.screen.height));
         var button = place.template().control(5);
         cursor(context, place.x() + (button.x() + button.w() / 2.0) * place.scale(),
                 place.y() + (button.y() + button.h() / 2.0) * place.scale());
@@ -257,8 +382,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         var store = SpotifyModClient.preferences();
         var before = store.get();
         var initial = hud ? before.hudPosition() : before.screenPosition();
-        PanelLayout.Placement panel = context.computeOnClient(client -> PanelLayout.place(before.format(), before.size(),
-                initial, client.screen.width, client.screen.height));
+        PanelLayout.Placement panel = context.computeOnClient(client -> PanelLayout.place(before.profile(), initial, client.screen.width, client.screen.height));
         check(panel.travelX() > 0 && panel.travelY() > 0, "Fixture viewport too small for drag test");
         double gripX = panel.template().width() / 2.0 * panel.scale(), gripY = 6 * panel.scale();
         cursor(context, panel.x() + gripX, panel.y() + gripY);
@@ -272,8 +396,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         var saved = hud ? store.get().hudPosition() : store.get().screenPosition();
         check(Math.abs(saved.x() - x) < .08 && Math.abs(saved.y() - y) < .08,
                 "Real pointer drag did not persist expected position: " + saved + " vs " + x + "," + y);
-        check(hud ? before.screenPosition().equals(store.get().screenPosition())
-                : before.hudPosition().equals(store.get().hudPosition()), "Drag changed the other panel's position");
+        check(store.get().screenPosition().equals(store.get().hudPosition()), "HUD and screen positions diverged");
     }
 
     private static void cursor(ClientGameTestContext context, double x, double y) {
@@ -310,7 +433,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         var ticket = requests.begin(URI, now);
         check(ticket != null && requests.complete(ticket, false, now), "Could not seed lyrics fixture");
         lyrics().set(new Lyrics(URI, false, List.of(new Lyrics.Line(0, "First fixture line"),
-                new Lyrics.Line(40000, "Synchronized test lyric"), new Lyrics.Line(80000, "Next fixture line"))));
+                new Lyrics.Line(40000, "Synchronized test lyric with a long line that must remain readable even in compact mode"), new Lyrics.Line(80000, "Next fixture line"))));
     }
 
     private static void clearFixture() {
@@ -325,6 +448,13 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
     @SuppressWarnings("unchecked")
     private static AtomicReference<Lyrics> lyrics() { return (AtomicReference<Lyrics>) field("lyrics"); }
 
+    private static Object screenField(Object screen,String name,Object value) {
+        try {
+            var f=SpotifyScreen.class.getDeclaredField(name);f.setAccessible(true);
+            if(value!=null)f.set(screen,value);
+            return f.get(screen);
+        }catch(ReflectiveOperationException ex){throw new AssertionError(ex);}
+    }
     private static Object field(String name) {
         try {
             // Test-only injection, so production code has no test backdoor and no credentials.

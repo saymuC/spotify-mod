@@ -50,25 +50,50 @@ again.
 The HUD appears while a track is active, honors Minecraft's hide-HUD setting (F1),
 and uses three layouts (compact, wide strip, card) and three sizes (small, medium,
 large), with compact/small as the unobtrusive default. The same panel is available in world-interaction screens, including
-inventory, chests, crafting menus, signs and books. Drag its top handle to move
-it; controls inside the panel do not click through to inventory slots. The
-full Spotify screen remains fixed.
+inventory, chests, crafting menus, signs, books and the Escape pause menu. All use the
+same normalized position and active profile. Drag its top handle to move it, or any
+border/corner to resize it (60–155%, also limited by viewport). The controls display
+the actual current key binding and the progress strip displays elapsed/total time.
+Long captions wrap and page rather than silently clipping words. The full player
+screen stays fixed: O toggles it (except while typing), X closes it, and the current
+search/playlist/scroll is preserved until you leave the world. Open a playlist and
+select ▶ Playlist to load the whole context with the current shuffle setting.
 
-All eight shortcuts are configurable in both **Spotify → Configurações → Atalhos / teclas**
+### Personalize the miniplayer
+
+Press Numpad Enter (or **Posicionar HUD** in settings) and click the pencil on
+the panel. The studio highlights the panel in a central canvas:
+- Left checkboxes hide/show any element, preserving its last stored position.
+- Click and drag an element to move it; drag its yellow lower-right handle to
+  resize it. Arrow keys precisely nudge the selected element.
+- Cycle six palettes. **Restaurar elementos** restores the preset geometry.
+- **Perfis / JSON** lets you create, select, name, and label up to 24 profiles with
+  a custom emoji/symbol. Copy JSON to the clipboard to share, or copy another
+  user's JSON and select **Colar JSON** to import as a separate profile.
+- Deletion requires confirmation; deleting the last profile creates a clean default.
+  Edits autosave periodically while dragging and when released or leaving the screen.
+  Renderer fonts may display some emoji as fallback glyphs; the Unicode text is saved.
+
+Profile JSON is versioned, bounded and validates types. It includes only appearance
+and metadata, not credentials, device name or keybindings. Old independent menu
+positions migrate to the existing HUD anchor.
+
+All nine shortcuts are configurable in both **Spotify → Configurações → Atalhos / teclas**
 and **Minecraft → Options → Controls → Key Binds**. Both edit the exact same
 native key mappings, persisted by Minecraft in `options.txt`.
 
 | Default | Action |
 |---|---|
-| O | Open full Spotify UI |
+| O | Open / close full Spotify UI |
 | M | Toggle mini-player HUD |
 | Numpad Enter | Move HUD (drag handle; R resets; Esc to return) |
 | Numpad 6 | Next |
 | Numpad 4 | Restart track; double press within 400 ms = previous |
 | Numpad 5 | Pause / resume |
-| Numpad + / - | Volume up / down (approximately 5%) |
+| Numpad + / - | Volume up / down (5 percentage points) |
+| Numpad decimal | Toggle lyrics / volume caption |
 
-The bindings are handled only during gameplay, not while typing in screens.
+Playback bindings are handled during gameplay and applicable menus when they do not conflict with native bindings or text input. The open binding also closes the full player when not typing.
 For compact keyboards, rebind the number pad shortcuts in either controls menu.
 
 Preferences are stored in `config/spotify-mod/config.json`, for example:
@@ -83,12 +108,12 @@ Preferences are stored in `config/spotify-mod/config.json`, for example:
   "format": "COMPACT",
   "size": "SMALL",
   "hudPosition": {"x": 1.0, "y": 0.0},
-  "screenPosition": {"x": 0.0, "y": 0.0}
+  "screenPosition": {"x": 1.0, "y": 0.0}
 }
 ```
 
 Quality: `NORMAL`, `HIGH`, `VERY_HIGH`. Formats: `COMPACT`, `WIDE`, `CARD`.
-Sizes: `SMALL`, `MEDIUM`, `LARGE`. Position fractions range from 0 to 1 and
+Size presets: `SMALL`, `MEDIUM`, `LARGE`; the active profile stores a continuous scale and appearance overrides in `hudProfiles`. Position fractions range from 0 to 1 and
 are clamped to available GUI space after window/GUI scale changes.
 Device name and audio quality apply on the next connection; use the
 explicit **Reconectar** button in settings to apply them immediately.

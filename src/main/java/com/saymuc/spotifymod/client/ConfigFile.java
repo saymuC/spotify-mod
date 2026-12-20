@@ -17,7 +17,7 @@ import java.nio.file.StandardCopyOption;
 /** Atomic JSON persistence. Only preferences are serialized; never account credentials. */
 final class ConfigFile {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final long MAX_BYTES = 64 * 1024;
+    private static final long MAX_BYTES = 256 * 1024;
 
     static PlayerPreferences read(Path path) throws IOException {
         if (!Files.exists(path)) return PlayerPreferences.DEFAULT;
@@ -33,12 +33,15 @@ final class ConfigFile {
 
     static PlayerPreferences decode(JsonObject json) {
         PlayerPreferences d = PlayerPreferences.DEFAULT;
+        var format = value(json, "format", PlayerPreferences.Format.class, d.format());
+        var size = value(json, "size", PlayerPreferences.Size.class, d.size());
+        var profiles = HudProfileJson.decodeCollection(json.get("hudProfiles"),HudProfiles.defaults(format,size.scale));
         return new PlayerPreferences(string(json, "deviceName", d.deviceName()),
                 value(json, "audioQuality", PlayerPreferences.Quality.class, d.audioQuality()),
                 bool(json, "hudEnabled", d.hudEnabled()), bool(json, "screenPlayerEnabled", d.screenPlayerEnabled()),
                 bool(json, "lyricsEnabled", d.lyricsEnabled()), value(json, "format", PlayerPreferences.Format.class, d.format()),
                 value(json, "size", PlayerPreferences.Size.class, d.size()),
-                position(json, "hudPosition", d.hudPosition()), position(json, "screenPosition", d.screenPosition()));
+                position(json, "hudPosition", d.hudPosition()), position(json, "screenPosition", d.screenPosition()), profiles);
     }
 
     private static String string(JsonObject root, String key, String fallback) {

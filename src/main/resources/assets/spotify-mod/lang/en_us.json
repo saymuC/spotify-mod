@@ -7,5 +7,6 @@
   "key.spotify-mod.previous": "Restart / previous track",
   "key.spotify-mod.toggle": "Pause / resume",
   "key.spotify-mod.volume_up": "Volume up",
-  "key.spotify-mod.volume_down": "Volume down"
+  "key.spotify-mod.volume_down": "Volume down",
+  "key.spotify-mod.lyrics": "Toggle lyrics"
 }
