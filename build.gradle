@@ -52,3 +52,13 @@ java {
 	sourceCompatibility = JavaVersion.VERSION_21
 	targetCompatibility = JavaVersion.VERSION_21
 }
+
+// Fabric client-only integration tests use a separate mod, never ship in the player JAR.
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "spotify-mod-gametest"
+		enableGameTests = false
+		enableClientGameTests = true
+	}
+}

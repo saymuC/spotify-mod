@@ -56,3 +56,13 @@ Keep credentials and tokens out of screenshots and logs.
 Record mod/JDK versions, OS, track/playlist type, expected vs actual, and relevant
 redacted logs for failures. Live acceptance is not marked passed until someone
 actually hears audio and verifies the interactions in Minecraft.
+
+## Minecraft client integration
+
+`./gradlew runClientGameTest` (JDK 25+, graphics display; Linux CI uses Xvfb)
+launches a real client and a temporary singleplayer world. The test mod injects
+an offline playback snapshot, exercises native key input, in-mod rebinds,
+both-way key mapping visibility, all format/size combinations, and real
+pointer drags in the HUD editor and inventory with a window resize.
+Screenshots and logs are uploaded. No Spotify credentials are used; audio,
+live Spotify interactions and render FPS still require the runtime checklist.
