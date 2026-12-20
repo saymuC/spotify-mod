@@ -55,49 +55,49 @@ class SpotifyServiceTest {
 	void imagePrefersTheSmallestSourceThatIsBigEnough() {
 		JsonObject data = json("{\"coverArt\":{\"sources\":["
 				+ "{\"url\":\"small\",\"width\":32},{\"url\":\"big\",\"width\":300},{\"url\":\"mid\",\"width\":64}]}}");
-		assertEquals("mid", SpotifyService.image(data));
+		assertEquals("mid", SpotifyBrowser.image(data));
 	}
 
 	@Test
 	void imageFallsBackToTheFirstWhenAllAreSmall() {
 		JsonObject data = json("{\"coverArt\":{\"sources\":[{\"url\":\"a\",\"width\":32},{\"url\":\"b\",\"width\":16}]}}");
-		assertEquals("a", SpotifyService.image(data));
+		assertEquals("a", SpotifyBrowser.image(data));
 	}
 
 	@Test
 	void imageFallsBackToTheFirstWhenWidthIsMissing() {
-		assertEquals("only", SpotifyService.image(json("{\"coverArt\":{\"sources\":[{\"url\":\"only\"}]}}")));
+		assertEquals("only", SpotifyBrowser.image(json("{\"coverArt\":{\"sources\":[{\"url\":\"only\"}]}}")));
 	}
 
 	@Test
 	void imageReadsEveryResultTypePath() {
-		assertEquals("av", SpotifyService.image(
+		assertEquals("av", SpotifyBrowser.image(
 				json("{\"visuals\":{\"avatarImage\":{\"sources\":[{\"url\":\"av\",\"width\":100}]}}}")));
-		assertEquals("img", SpotifyService.image(
+		assertEquals("img", SpotifyBrowser.image(
 				json("{\"images\":{\"items\":[{\"sources\":[{\"url\":\"img\",\"width\":100}]}]}}")));
 	}
 
 	@Test
 	void imageIsEmptyWhenThereAreNoSources() {
-		assertEquals("", SpotifyService.image(json("{}")));
-		assertEquals("", SpotifyService.image(json("{\"coverArt\":{\"sources\":[]}}")));
+		assertEquals("", SpotifyBrowser.image(json("{}")));
+		assertEquals("", SpotifyBrowser.image(json("{\"coverArt\":{\"sources\":[]}}")));
 	}
 
 	@Test
 	void subtitleJoinsTheArtists() {
 		JsonObject data = json("{\"artists\":{\"items\":[{\"profile\":{\"name\":\"A\"}},{\"profile\":{\"name\":\"B\"}}]}}");
-		assertEquals("A, B", SpotifyService.subtitle(data, "Faixa"));
+		assertEquals("A, B", SpotifyBrowser.subtitle(data, "Faixa"));
 	}
 
 	@Test
 	void subtitleUsesThePlaylistOwner() {
 		JsonObject data = json("{\"ownerV2\":{\"data\":{\"username\":\"bob\"}}}");
-		assertEquals("bob", SpotifyService.subtitle(data, "Playlist"));
+		assertEquals("bob", SpotifyBrowser.subtitle(data, "Playlist"));
 	}
 
 	@Test
 	void subtitleFallsBackToTheLabel() {
-		assertEquals("Álbum", SpotifyService.subtitle(json("{}"), "Álbum"));
+		assertEquals("Álbum", SpotifyBrowser.subtitle(json("{}"), "Álbum"));
 	}
 
 	// --- metadata helpers ---
@@ -166,7 +166,7 @@ class SpotifyServiceTest {
 						.addItems(Playlist4ApiProto.Item.newBuilder().setUri("spotify:track:a"))
 						.addItems(Playlist4ApiProto.Item.newBuilder().setUri("spotify:track:b")))
 				.build();
-		assertEquals("spotify:track:a", SpotifyService.firstTrackUri(list));
+		assertEquals("spotify:track:a", SpotifyBrowser.firstTrackUri(list));
 	}
 
 	@Test
@@ -177,7 +177,7 @@ class SpotifyServiceTest {
 						.setPos(0).setTruncated(false)
 						.addItems(Playlist4ApiProto.Item.newBuilder().setUri("spotify:episode:e")))
 				.build();
-		assertEquals("", SpotifyService.firstTrackUri(list));
+		assertEquals("", SpotifyBrowser.firstTrackUri(list));
 	}
 
 	private static JsonObject json(String text) {

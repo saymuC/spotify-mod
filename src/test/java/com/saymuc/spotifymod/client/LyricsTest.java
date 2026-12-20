@@ -96,6 +96,56 @@ class LyricsTest {
 		assertEquals(1.0, lyricsAt(0, 10000).cursorAt(999999), 1e-9);
 	}
 
+	@Test
+	void transientHttpFailureIsNotMissingLyrics() {
+		var client = new okhttp3.OkHttpClient.Builder().addInterceptor(chain ->
+				response(chain.request(), 503, "{}")).build();
+		assertTrue(Lyrics.fetch("u", "Artist", "Song", 180000, client).failed());
+	}
+
+	@Test
+	void confirmedMissIsNotAnError() {
+		var client = new okhttp3.OkHttpClient.Builder().addInterceptor(chain ->
+				response(chain.request(), chain.request().url().encodedPath().endsWith("/get") ? 404 : 200, "[]")).build();
+		Lyrics result = Lyrics.fetch("u", "Artist", "Song", 180000, client);
+		assertEquals(false, result.failed());
+		assertTrue(result.lines().isEmpty());
+	}
+
+	@Test
+	void fallbackSkipsMalformedAndUnrelatedTracks() {
+		var client = new okhttp3.OkHttpClient.Builder().addInterceptor(chain -> {
+			if (chain.request().url().encodedPath().endsWith("/get"))
+				return response(chain.request(), 404, "{}");
+			return response(chain.request(), 200, """
+					[{"syncedLyrics":{},"duration":180},
+					 {"syncedLyrics":"[00:01]wrong","duration":240},
+					 {"syncedLyrics":"[00:01]missing duration"},
+					 {"syncedLyrics":"[00:01]right","duration":181.5}]
+					""");
+		}).build();
+		Lyrics result = Lyrics.fetch("u", "Artist", "Song", 180000, client);
+		assertEquals(false, result.failed());
+		assertEquals(List.of(new Lyrics.Line(1000,"right")), result.lines());
+	}
+
+	@Test
+	void unrelatedFallbackDoesNotShowWrongLyrics() {
+		var client = new okhttp3.OkHttpClient.Builder().addInterceptor(chain ->
+				chain.request().url().encodedPath().endsWith("/get")
+						? response(chain.request(), 404, "{}")
+						: response(chain.request(), 200, "[{\"syncedLyrics\":\"[00:01]wrong\",\"duration\":240}]")).build();
+		Lyrics result = Lyrics.fetch("u", "Artist", "Song", 180000, client);
+		assertEquals(false, result.failed());
+		assertTrue(result.lines().isEmpty());
+	}
+
+	private static okhttp3.Response response(okhttp3.Request request, int code, String json) {
+		return new okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+				.code(code).message("fixture").body(okhttp3.ResponseBody.create(json,
+						okhttp3.MediaType.get("application/json"))).build();
+	}
+
 	private static Lyrics lyricsAt(long... times) {
 		List<Lyrics.Line> lines = new ArrayList<>();
 		for (long time : times) lines.add(new Lyrics.Line(time, "line"));

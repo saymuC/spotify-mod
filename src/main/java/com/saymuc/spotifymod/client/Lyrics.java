@@ -29,7 +29,10 @@ import java.util.regex.Pattern;
  * <p>Everything in this class is plain Java (no Minecraft), so the lookup and the parser can be
  * exercised outside the game.
  */
-public record Lyrics(String uri, boolean searching, List<Line> lines) {
+public record Lyrics(String uri, boolean searching, List<Line> lines, boolean failed) {
+	public Lyrics(String uri, boolean searching, List<Line> lines) {
+		this(uri, searching, lines, false);
+	}
 
 	/** One line of the song. */
 	public record Line(long timeMs, String text) {
@@ -111,41 +114,57 @@ public record Lyrics(String uri, boolean searching, List<Line> lines) {
 	/**
 	 * Looks a track up on LRCLIB. Tries the exact endpoint first and falls back to a search, since
 	 * the exact one rejects multi-artist names ("A, B") and durations that are off by more than 2s.
-	 * Returns lyrics with no lines when nothing is found; never throws.
+	 * Returns an empty result for a miss and a failed result for an unavailable service; never throws.
 	 */
 	public static Lyrics fetch(String uri, String artist, String track, long durationMs) {
+		return fetch(uri, artist, track, durationMs, HTTP);
+	}
+
+	static Lyrics fetch(String uri, String artist, String track, long durationMs, OkHttpClient client) {
 		try {
-			JsonObject hit = get(artist, track, durationMs / 1000);
-			if (hit == null || !hasSynced(hit)) hit = search(artist, track, durationMs);
+			JsonObject hit = get(client, artist, track, durationMs / 1000);
+			if (hit == null || !hasSynced(hit)) hit = search(client, artist, track, durationMs);
 			if (hit == null) return new Lyrics(uri, false, List.of());
 			return new Lyrics(uri, false, parse(hit.get("syncedLyrics").getAsString()));
 		} catch (Exception ex) {
 			SpotifyMod.LOGGER.warn("Could not look up lyrics for {}", uri, ex);
-			return new Lyrics(uri, false, List.of());
+			return new Lyrics(uri, false, List.of(), true);
 		}
 	}
 
-	private static JsonObject get(String artist, String track, long durationSeconds) throws IOException {
+	private static JsonObject get(OkHttpClient client, String artist, String track, long durationSeconds) throws IOException {
 		String url = LRCLIB + "/get?artist_name=" + encode(artist) + "&track_name=" + encode(track)
 				+ "&duration=" + durationSeconds;
-		JsonElement body = getJson(url);
-		if (body == null || !body.isJsonObject()) return null;
+		JsonElement body = getJson(client, url);
+		if (body == null) return null;
+		if (!body.isJsonObject()) throw new IOException("Unexpected LRCLIB response");
 		JsonObject hit = body.getAsJsonObject();
 		return hasSynced(hit) ? hit : null;
 	}
 
 	/** Picks the synced candidate whose duration is closest to ours, so live and studio cuts don't mix. */
-	private static JsonObject search(String artist, String track, long durationMs) throws IOException {
-		JsonElement response = getJson(LRCLIB + "/search?track_name=" + encode(track) + "&artist_name=" + encode(artist));
-		if (response == null || !response.isJsonArray()) return null;
-		JsonArray hits = response.getAsJsonArray();
+	private static JsonObject search(OkHttpClient client, String artist, String track, long durationMs) throws IOException {
+		JsonElement response = getJson(client, LRCLIB + "/search?track_name=" + encode(track) + "&artist_name=" + encode(artist));
+		if (response == null) return null;
+		if (!response.isJsonArray()) throw new IOException("Unexpected LRCLIB search response");
+		return bestMatch(response.getAsJsonArray(), durationMs);
+	}
+
+	/** Reject unrelated versions; malformed rows must not hide a valid match. */
+	static JsonObject bestMatch(JsonArray hits, long durationMs) {
 		JsonObject best = null;
 		long bestDelta = Long.MAX_VALUE;
 		for (JsonElement element : hits) {
 			if (!element.isJsonObject()) continue;
 			JsonObject hit = element.getAsJsonObject();
 			if (!hasSynced(hit)) continue;
-			long delta = Math.abs(hit.get("duration").getAsLong() * 1000 - durationMs);
+			JsonElement duration = hit.get("duration");
+			if (duration == null || !duration.isJsonPrimitive() || !duration.getAsJsonPrimitive().isNumber()) continue;
+			double seconds = duration.getAsDouble();
+			if (!Double.isFinite(seconds) || seconds <= 0 || durationMs <= 0) continue;
+			double difference = Math.abs(seconds * 1000 - durationMs);
+			if (difference > 5000) continue;
+			long delta = Math.round(difference);
 			if (delta < bestDelta) {
 				bestDelta = delta;
 				best = hit;
@@ -156,15 +175,17 @@ public record Lyrics(String uri, boolean searching, List<Line> lines) {
 
 	private static boolean hasSynced(JsonObject body) {
 		JsonElement synced = body.get("syncedLyrics");
-		return synced != null && !synced.isJsonNull() && !synced.getAsString().isBlank();
+		return synced != null && synced.isJsonPrimitive() && synced.getAsJsonPrimitive().isString()
+				&& !synced.getAsString().isBlank();
 	}
 
-	/** The parsed body, or {@code null} for anything but HTTP 200 (LRCLIB answers 404 for misses). */
-	private static JsonElement getJson(String url) throws IOException {
+	/** The parsed body, or {@code null} for a confirmed HTTP 404 miss. */
+	private static JsonElement getJson(OkHttpClient client, String url) throws IOException {
 		Request request = new Request.Builder().url(url).header("User-Agent", USER_AGENT).build();
-		try (Response response = HTTP.newCall(request).execute()) {
+		try (Response response = client.newCall(request).execute()) {
 			ResponseBody body = response.body();
-			if (response.code() != 200 || body == null) return null;
+			if (response.code() == 404) return null;
+			if (response.code() != 200 || body == null) throw new IOException("LRCLIB HTTP " + response.code());
 			return JsonParser.parseString(body.string());
 		}
 	}
