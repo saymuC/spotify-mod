@@ -60,7 +60,9 @@ actually hears audio and verifies the interactions in Minecraft.
 ## Minecraft client integration
 
 `./gradlew runClientGameTest` (JDK 25+, graphics display; Linux CI uses Xvfb)
-launches a real client and a temporary singleplayer world. The test mod injects
+launches a real client and a temporary singleplayer world. CI runs this expensive
+test on pull requests and manual runs, using Fabric's documented network
+synchronizer workaround to avoid runner-only world-load stalls. The test mod injects
 an offline playback snapshot, generated cover texture and synchronized lyric
 fixture, exercises native key input, settings edits and in-mod rebinds,
 both-way key mapping visibility, all format/size combinations, F1 hiding,

@@ -56,6 +56,8 @@ jobs:
           if-no-files-found: error
 
   client-smoke:
+    # The same commit also emits a push event; run the expensive graphical client only for PRs/manual runs.
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -68,6 +70,8 @@ jobs:
       - name: Run Minecraft client integration test (offline fixture)
         env:
           LIBGL_ALWAYS_SOFTWARE: "true"
+          ALSOFT_DRIVERS: "null"
+          JAVA_TOOL_OPTIONS: "-Dfabric.client.gametest.disableNetworkSynchronizer=true"
         run: xvfb-run -a bash gradlew runClientGameTest --no-daemon --stacktrace
       - name: Publish client smoke evidence
         if: always()

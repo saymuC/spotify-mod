@@ -32,6 +32,11 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         var store = SpotifyModClient.preferences();
         var original = store.get();
+        // A small render distance makes the flat CI world deterministic on slower software GL runners.
+        context.runOnClient(client -> {
+            client.options.renderDistance().set(2);
+            client.options.simulationDistance().set(5);
+        });
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             context.getInput().resizeWindow(1280, 720);
             context.waitTicks(5);
