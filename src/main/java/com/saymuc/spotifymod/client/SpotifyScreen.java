@@ -69,6 +69,7 @@ public class SpotifyScreen extends Screen {
 	private String openUri = "";
 	private Mode playlistOrigin = Mode.LIBRARY;
 	private List<SearchItem> savedSearch = List.of();
+	private double savedSearchScroll;
 	/** Bumped on every list request so a slow answer cannot overwrite a newer one. */
 	private int request;
 
@@ -319,7 +320,7 @@ public class SpotifyScreen extends Screen {
 
 	private void openPlaylist(SearchItem playlist) {
 		playlistOrigin = mode;
-		if (mode == Mode.SEARCH) savedSearch = results;
+		if (mode == Mode.SEARCH) { savedSearch = results; savedSearchScroll = list == null ? 0 : list.scrollAmount(); }
 		mode = Mode.PLAYLIST;
 		list = null; preservedScroll = 0;
 		openUri = playlist.uri();
@@ -355,7 +356,7 @@ public class SpotifyScreen extends Screen {
 		request++;
 		mode = playlistOrigin; list = null; preservedScroll = 0;
 		openUri = openName = openImage = ""; status = "";
-		if (mode == Mode.SEARCH) results = savedSearch;
+		if (mode == Mode.SEARCH) { results = savedSearch; preservedScroll = savedSearchScroll; }
 		else applyFilter();
 		rebuildWidgets();
 	}
@@ -363,8 +364,9 @@ public class SpotifyScreen extends Screen {
 	private void playOpenPlaylist() {
 		if (openUri.isEmpty()) return;
 		// Load the actual playlist context, not only its first track. SpotifyService retains shuffle.
+		String name = openName;
 		spotify.play(openUri, ex -> SpotifyModClient.showToast(Component.literal(ex == null
-				? "Carregando playlist: " + openName : "Falha ao iniciar playlist: " + ex.getMessage())));
+				? "Carregando playlist: " + name : "Falha ao iniciar playlist: " + ex.getMessage())));
 	}
 
 	private void play(SearchItem item) {
@@ -591,7 +593,8 @@ public class SpotifyScreen extends Screen {
 		@Override public void onClick(MouseButtonEvent event, boolean doubleClick) { dragging = true; super.onClick(event,doubleClick); }
 		@Override public void onRelease(MouseButtonEvent event) { dragging = false; super.onRelease(event); }
 		void sync() {
-			if (!dragging) { this.value = spotify.state().volume()/100.0; updateMessage(); }
+			double current = spotify.state().volume()/100.0;
+			if (!dragging && this.value != current) { this.value = current; updateMessage(); }
 		}
 		@Override
 		protected void applyValue() {

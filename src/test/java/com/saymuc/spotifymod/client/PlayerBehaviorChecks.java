@@ -119,6 +119,13 @@ public final class PlayerBehaviorChecks {
         var out=hidden.withBox(e,new HudProfile.Box(7,-5,3,9,true));
         var b=PanelLayout.template(out).rect(e);
         check(b.x()>=0&&b.y()>=PanelLayout.HEADER&&b.x()+b.w()<=template.width()&&b.y()+b.h()<=template.height(),"Imported element escaped");
+        var next=template.box(HudProfile.Element.NEXT);
+        var obscured=profile.withBox(HudProfile.Element.LYRICS,next);
+        var geometry=PanelLayout.template(obscured);
+        var control=geometry.rect(HudProfile.Element.NEXT);
+        eq(PanelLayout.Action.NONE,geometry.action(control.x()+1,control.y()+1));
+        var visible=obscured.withBox(HudProfile.Element.LYRICS,next.shown(false));
+        eq(PanelLayout.Action.NEXT,PanelLayout.template(visible).action(control.x()+1,control.y()+1));
         var moved=box.move(999,999);
         check(moved.x()+moved.w()<=1+1e-9&&moved.y()+moved.h()<=1+1e-9,"Moved outside");
         var profiles=D.hudProfiles().add(hidden.rename("Teste","🎵"));
@@ -145,6 +152,14 @@ public final class PlayerBehaviorChecks {
         eq("2:03",MiniText.time(123987));eq("0:00",MiniText.time(-99));eq("100:00",MiniText.time(6000000));
         eq(0,VolumeSteps.adjust(1,false));eq(100,VolumeSteps.adjust(99,true));eq(40,VolumeSteps.adjust(35,true));
         eq(30,VolumeSteps.adjust(35,false));eq(65536,VolumeSteps.raw(150,65536));eq(32768,VolumeSteps.raw(50,65536));
+        var actual=new java.util.concurrent.atomic.AtomicInteger(-1);
+        var shown=new java.util.concurrent.atomic.AtomicInteger(35);
+        VolumeSteps.apply(VolumeSteps.adjust(shown.get(),true),65536,actual::set,shown::set);
+        eq(26214,actual.get());eq(40,shown.get());
+        VolumeSteps.apply(VolumeSteps.adjust(shown.get(),false),65536,actual::set,shown::set);
+        eq(22938,actual.get());eq(35,shown.get());
+        try {VolumeSteps.apply(99,65536,value->{throw new IllegalStateException("offline");},shown::set);throw new AssertionError("Failed command accepted");}
+        catch(IllegalStateException expected){} eq(35,shown.get());
     }
     static void boundedGeometryPerformance() {
         var random = new Random(43);

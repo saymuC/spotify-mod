@@ -5,6 +5,11 @@ import com.saymuc.spotifymod.SpotifyMod;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.EditBox;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
+import java.util.EnumSet;
+import java.util.function.BooleanSupplier;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
@@ -49,15 +54,43 @@ final class SpotifyKeys {
                     case OPEN -> client.setScreen(SpotifyScreen.forWorld());
                     case MINI -> prefs.update(p -> p.withHud(!p.hudEnabled()));
                     case EDIT -> client.setScreen(new HudEditorScreen(null));
-                    case NEXT -> spotify.next();
-                    case PREVIOUS -> spotify.previous();
-                    case TOGGLE -> spotify.togglePlayback();
-                    case VOLUME_UP -> spotify.adjustVolume(true);
-                    case VOLUME_DOWN -> spotify.adjustVolume(false);
-                    case LYRICS -> prefs.update(p -> p.withLyrics(!p.lyricsEnabled()));
+                    default -> transport(action,spotify,prefs);
                 }
             }
         }
+    }
+
+    private static void transport(Action action,SpotifyService spotify,PreferencesStore prefs) {
+        switch(action) {
+            case NEXT -> spotify.next();
+            case PREVIOUS -> spotify.previous();
+            case TOGGLE -> spotify.togglePlayback();
+            case VOLUME_UP -> spotify.adjustVolume(true);
+            case VOLUME_DOWN -> spotify.adjustVolume(false);
+            case LYRICS -> prefs.update(p -> p.withLyrics(!p.lyricsEnabled()));
+            default -> { }
+        }
+    }
+
+    private static final Action[] TRANSPORT={Action.NEXT,Action.PREVIOUS,Action.TOGGLE,Action.VOLUME_UP,Action.VOLUME_DOWN,Action.LYRICS};
+    /** Screens do not feed vanilla's gameplay click queue. Handle only non-conflicting
+     * transport bindings, and never intercept text editing or vanilla inventory controls. */
+    static void registerScreenTransport(Minecraft client,Screen screen,SpotifyService spotify,PreferencesStore prefs,BooleanSupplier enabled) {
+        var held=EnumSet.noneOf(Action.class);
+        ScreenKeyboardEvents.allowKeyPress(screen).register((s,event)->{
+            if(!enabled.getAsBoolean()||s.getFocused() instanceof EditBox)return true;
+            for(Action action:TRANSPORT) {
+                if(!action.mapping.isUnbound()&&action.mapping.matches(event)&&!conflict(client,action)) {
+                    if(held.add(action))transport(action,spotify,prefs);
+                    return false;
+                }
+            }
+            return true;
+        });
+        ScreenKeyboardEvents.allowKeyRelease(screen).register((s,event)->{
+            for(Action action:TRANSPORT)if(action.mapping.matches(event))held.remove(action);
+            return true;
+        });
     }
 
     static String shortLabel(Action action) {

@@ -107,7 +107,15 @@ final class MiniPlayerPanel {
         var pages=cache.prepare(font,text,b.w(),b.h());
         var rows=pages.page(duration>0?elapsed:Math.max(0,elapsed-cache.started),duration);
         float scale=cache.scale;var pose=g.pose();pose.pushMatrix();pose.translate(b.x(),b.y());pose.scale(scale);
-        int row=0;for(String s:rows)g.drawString(font,s,0,row++*font.lineHeight,color,false);
+        int row=0;
+        for(String s:rows) {
+            // A single unusually wide Unicode glyph may exceed a very small custom box.
+            // Fit that row rather than let it overflow or split a surrogate pair.
+            float fit=Math.min(1f,(float)b.w()/(scale*Math.max(1,font.width(s))));
+            if(fit<1f) { pose.pushMatrix();pose.translate(0,row*font.lineHeight);pose.scale(fit);g.drawString(font,s,0,0,color,false);pose.popMatrix(); }
+            else g.drawString(font,s,0,row*font.lineHeight,color,false);
+            row++;
+        }
         pose.popMatrix();
     }
     private static final class TextCache {

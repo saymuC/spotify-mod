@@ -26,8 +26,10 @@ final class PanelLayout {
         Action action(double x,double y) {
             if(!new Rect(0,0,width,height).contains(x,y)) return Action.NONE;
             if(y<HEADER) return Action.DRAG;
-            for(int i=0;i<CONTROLS.length;i++) if(visible(CONTROLS[i])&&control(i).contains(x,y)) return CONTROL_ACTIONS[i];
-            if(visible(Element.PROGRESS)&&progress().contains(x,y)) return Action.SEEK;
+            Element hit=elementAt(x,y);
+            // Match drawing order: an element placed over a control must not click through.
+            for(int i=0;i<CONTROLS.length;i++) if(hit==CONTROLS[i]) return CONTROL_ACTIONS[i];
+            if(hit==Element.PROGRESS&&progress().contains(x,y)) return Action.SEEK;
             return Action.NONE;
         }
         Element elementAt(double x,double y) {

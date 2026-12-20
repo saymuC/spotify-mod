@@ -28,7 +28,13 @@ final class MiniPlayers {
         });
         ScreenEvents.AFTER_INIT.register((client,screen,width,height)->{
             boolean editor=screen instanceof HudEditorScreen;
+            if(screen instanceof SpotifyScreen) {
+                SpotifyKeys.registerScreenTransport(client,screen,spotify,store,()->client.level!=null);
+                return;
+            }
             if(!editor&&!worldScreen(client,screen))return;
+            if(!editor&&!(screen instanceof BookEditScreen)&&!(screen instanceof AbstractSignEditScreen))
+                SpotifyKeys.registerScreenTransport(client,screen,spotify,store,()->visible(client,screen,spotify,store.get()));
             PanelPointer pointer=new PanelPointer();
             PanelResize[] resizing={null};
             ScreenEvents.afterRender(screen).register((s,g,mx,my,delta)->{

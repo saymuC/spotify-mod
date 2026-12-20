@@ -45,7 +45,7 @@ final class SpotifySettingsScreen extends Screen {
             store.update(p -> p.withScreenPlayer(!p.screenPlayerEnabled())); refresh();
         }).bounds(x + half + 4, y + 58, w - half - 4, 20).build());
         format = addRenderableWidget(Button.builder(Component.empty(), b -> {
-            store.update(p -> p.withAppearance(next(p.format(), PlayerPreferences.Format.values()), p.size())); refresh();
+            store.update(p -> p.withProfile(p.profile().withFormat(next(p.format(), PlayerPreferences.Format.values()), p.profile().scale()))); refresh();
         }).bounds(x, y + 82, half, 20).build());
         size = addRenderableWidget(Button.builder(Component.empty(), b -> {
             store.update(p -> p.withAppearance(p.format(), next(p.size(), PlayerPreferences.Size.values()))); refresh();

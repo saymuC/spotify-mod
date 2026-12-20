@@ -30,7 +30,7 @@ final class HudStudioScreen extends Screen {
         flush();
         draft=store.get().profile();
         side=Math.min(116,Math.max(92,width/4));
-        canvasX=side+12;canvasY=37;canvasW=Math.max(1,width-canvasX-8);canvasH=Math.max(1,height-82);
+        canvasX=side+12;canvasY=37;canvasW=Math.max(1,width-canvasX-8);canvasH=Math.max(1,height-94);
         int row=Math.min(17,Math.max(12,(height-70)/Element.values().length));
         for(var e:Element.values()) {
             checkboxes[e.ordinal()]=addRenderableWidget(Button.builder(Component.empty(), b->toggle(e))
@@ -103,8 +103,8 @@ final class HudStudioScreen extends Screen {
         }
         int messageX=canvasX+canvasW/2;
         String name=draft.emoji()+" "+draft.name()+" · "+(selected==null?"Selecione um elemento":selected.label);
-        g.drawCenteredString(font,font.plainSubstrByWidth(name,canvasW-4),messageX,height-40,0xFFF5F7F8);
-        g.drawCenteredString(font,font.plainSubstrByWidth("Arraste • canto amarelo redimensiona",canvasW-4),messageX,height-29,0xFFB7C5CB);
+        g.drawCenteredString(font,font.plainSubstrByWidth(name,canvasW-4),messageX,height-47,0xFFF5F7F8);
+        g.drawCenteredString(font,font.plainSubstrByWidth("Arraste • canto amarelo redimensiona",canvasW-4),messageX,height-35,0xFFB7C5CB);
         g.drawString(font,dirty?"Salvando...":"Salvamento automático",7,height-17,0xFF65D6A4,false);
     }
 

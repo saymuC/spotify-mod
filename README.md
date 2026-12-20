@@ -93,7 +93,7 @@ native key mappings, persisted by Minecraft in `options.txt`.
 | Numpad + / - | Volume up / down (5 percentage points) |
 | Numpad decimal | Toggle lyrics / volume caption |
 
-Playback bindings are handled during gameplay, not while typing in screens. The open binding also closes the full player when not typing.
+Playback bindings are handled during gameplay and applicable menus when they do not conflict with native bindings or text input. The open binding also closes the full player when not typing.
 For compact keyboards, rebind the number pad shortcuts in either controls menu.
 
 Preferences are stored in `config/spotify-mod/config.json`, for example:

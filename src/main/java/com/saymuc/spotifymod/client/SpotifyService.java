@@ -470,11 +470,10 @@ public final class SpotifyService {
 	}
 
 	private void applyVolume(Player p, int percent) {
-		int bounded = VolumeSteps.clamp(percent);
-		p.setVolume(VolumeSteps.raw(bounded, Player.VOLUME_MAX));
-		// Publish the requested absolute value immediately; rapid consecutive presses must
-		// build on each other even before librespot's asynchronous volume event arrives.
-		state.updateAndGet(s -> s.withVolume(bounded));
+		// Publish only after the same absolute command used by the slider succeeds.
+		// Rapid taps build on the requested value before the asynchronous volume event.
+		VolumeSteps.apply(percent,Player.VOLUME_MAX,p::setVolume,
+				value -> state.updateAndGet(s -> s.withVolume(value)));
 	}
 
 	public void close() {

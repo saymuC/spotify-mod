@@ -52,15 +52,30 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.waitForScreen(SpotifyScreen.class);
             context.takeScreenshot("spotify-full-screen");
             var cached = context.computeOnClient(client -> client.screen);
+            // Synthetic search data: the actual cached Minecraft screen must retain both query
+            // and results across closing, without a Spotify account or remote search.
+            var fixtureResults=List.of(new SearchItem("spotify:track:fixture","Fixture search result","Artist",""));
+            context.runOnClient(client->{
+                screenField(cached,"searchText","Remember me");
+                screenField(cached,"results",fixtureResults);
+            });
             context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
             context.waitForScreen(null);
             context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
             context.waitForScreen(SpotifyScreen.class);
-            context.runOnClient(client -> check(client.screen == cached, "Opening again discarded the session UI"));
+            context.runOnClient(client -> {
+                check(client.screen == cached, "Opening again discarded the session UI");
+                check(screenField(cached,"searchText",null).equals("Remember me")&&screenField(cached,"results",null).equals(fixtureResults),
+                        "Search query/results were discarded");
+            });
             clickButton(context, "X");
             context.waitForScreen(null);
+            // Same reset hook as world disconnect/join.
+            context.runOnClient(client->SpotifyScreen.resetWorld());
             context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
             context.waitForScreen(SpotifyScreen.class);
+            context.runOnClient(client->check(client.screen!=cached&&screenField(client.screen,"searchText",null).equals(""),
+                    "World reset retained old search state"));
             clickButton(context, "Configurações");
             context.waitForScreen(SpotifySettingsScreen.class);
 
@@ -119,6 +134,12 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 check(first.getMessage().getString().equals(SpotifyKeys.Action.OPEN.mapping.getTranslatedKeyMessage().getString()),
                         "Native change not reflected in Spotify editor");
             });
+            context.runOnClient(client->{
+                SpotifyKeys.rebind(client,SpotifyKeys.Action.VOLUME_UP,InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_V));
+                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_UP).equals("V"),"HUD label did not reflect rebind");
+                SpotifyKeys.rebind(client,SpotifyKeys.Action.VOLUME_UP,SpotifyKeys.Action.VOLUME_UP.mapping.getDefaultKey());
+                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_UP).equals("N+"),"HUD label did not restore");
+            });
             context.takeScreenshot("spotify-keybindings");
             context.setScreen(() -> null);
             context.waitForScreen(null);
@@ -166,6 +187,10 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             check(!store.get().lyricsEnabled(),"Pause menu overlay did not respond");
             clickLyrics(context,false);
             check(store.get().lyricsEnabled(),"Pause menu overlay did not restore lyrics");
+            context.getInput().pressKey(SpotifyKeys.Action.LYRICS.mapping);
+            check(!store.get().lyricsEnabled(),"Native key in pause menu failed");
+            context.getInput().pressKey(SpotifyKeys.Action.LYRICS.mapping);
+            check(store.get().lyricsEnabled(),"Native key in pause menu did not restore lyrics");
             context.takeScreenshot("spotify-pause-overlay");
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
@@ -239,8 +264,15 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         var old=preview.template().box(HudProfile.Element.TITLE);
         double tx=preview.x()+(title.x()+5)*preview.scale(),ty=preview.y()+(title.y()+3)*preview.scale();
         cursor(context,tx,ty);context.getInput().holdMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
-        cursor(context,tx-18,ty+9);context.waitTicks(2);context.getInput().releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
-        check(!old.equals(PanelLayout.template(store.get().profile()).box(HudProfile.Element.TITLE)),"Element movement did not persist");
+        cursor(context,tx-5,ty);context.waitTicks(2);context.getInput().releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
+        var moved=PanelLayout.template(store.get().profile()).box(HudProfile.Element.TITLE);
+        check(!old.equals(moved),"Element movement did not persist");
+        preview=context.computeOnClient(client->((HudStudioScreen)client.screen).preview());
+        var selected=preview.template().rect(HudProfile.Element.TITLE);
+        double rx=preview.x()+(selected.x()+selected.w()-2)*preview.scale(),ry=preview.y()+(selected.y()+selected.h()-2)*preview.scale();
+        cursor(context,rx,ry);context.getInput().holdMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
+        cursor(context,rx-20,ry-2);context.waitTicks(2);context.getInput().releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
+        check(PanelLayout.template(store.get().profile()).box(HudProfile.Element.TITLE).w()<moved.w(),"Element resize did not persist");
         context.takeScreenshot("spotify-custom-editor");
         clickButton(context,"Perfis / JSON");
         context.waitForScreen(HudProfilesScreen.class);
@@ -416,6 +448,13 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
     @SuppressWarnings("unchecked")
     private static AtomicReference<Lyrics> lyrics() { return (AtomicReference<Lyrics>) field("lyrics"); }
 
+    private static Object screenField(Object screen,String name,Object value) {
+        try {
+            var f=SpotifyScreen.class.getDeclaredField(name);f.setAccessible(true);
+            if(value!=null)f.set(screen,value);
+            return f.get(screen);
+        }catch(ReflectiveOperationException ex){throw new AssertionError(ex);}
+    }
     private static Object field(String name) {
         try {
             // Test-only injection, so production code has no test backdoor and no credentials.
