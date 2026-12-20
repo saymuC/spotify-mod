@@ -147,6 +147,13 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 installFixture();
                 store.update(p -> p.withLyrics(true));
             });
+            // Verify default volume aliases and shifted plus select the actual volume actions.
+            context.runOnClient(client->{
+                var actions=SpotifyKeys.Action.values();
+                check(SpotifyKeys.actionFor(new net.minecraft.client.input.KeyEvent(GLFW.GLFW_KEY_MINUS,0,0),actions)==SpotifyKeys.Action.VOLUME_DOWN,"Minus did not route to volume down");
+                check(SpotifyKeys.actionFor(new net.minecraft.client.input.KeyEvent(GLFW.GLFW_KEY_EQUAL,0,GLFW.GLFW_MOD_SHIFT),actions)==SpotifyKeys.Action.VOLUME_UP,"Plus did not route to volume up");
+                check(SpotifyKeys.actionFor(new net.minecraft.client.input.KeyEvent(GLFW.GLFW_KEY_KP_ADD,0,0),actions)==SpotifyKeys.Action.VOLUME_UP,"Keypad plus failed");
+            });
             // Real GLFW punctuation events in the game, including shifted plus's physical '=' key.
             for(int key:new int[]{GLFW.GLFW_KEY_MINUS,GLFW.GLFW_KEY_EQUAL,GLFW.GLFW_KEY_PERIOD,
                     GLFW.GLFW_KEY_COMMA,GLFW.GLFW_KEY_SLASH,GLFW.GLFW_KEY_SEMICOLON}) {
@@ -175,6 +182,30 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
             context.waitForScreen(SpotifyScreen.class);
             context.takeScreenshot("spotify-active-track");
+            context.runOnClient(client->{
+                try {
+                    var open=SpotifyScreen.class.getDeclaredMethod("openPlaylist",SearchItem.class);
+                    open.setAccessible(true);
+                    open.invoke(client.screen,new SearchItem("spotify:playlist:fixture","Fixture playlist","Offline curator",""));
+                }catch(ReflectiveOperationException ex){throw new AssertionError(ex);}
+            });
+            context.waitTicks(3);
+            context.takeScreenshot("spotify-playlist-controls");
+            for(String field:new String[]{"playlistPlay","playlistShuffle"}) {
+                double[] pos=context.computeOnClient(client->{
+                    Button b=(Button)screenField(client.screen,field,null);
+                    check(b!=null&&b.active,"Playlist control unavailable");
+                    return new double[]{b.getX()+b.getWidth()/2.0,b.getY()+b.getHeight()/2.0};
+                });
+                var requestCounter=(java.util.concurrent.atomic.AtomicLong)field("playlistRequest");
+                long beforeRequest=requestCounter.get();
+                cursor(context,pos[0],pos[1]);
+                context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+                context.waitFor(client->!(Boolean)screenField(client.screen,"playlistStarting",null),100);
+                check(requestCounter.get()==beforeRequest+1,"Playlist button did not dispatch playback: "+field);
+            }
+            clickButton(context,"‹ Playlists");
+
             clickButton(context,"X");
             context.waitForScreen(null);
 
@@ -293,14 +324,15 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         check(store.get().profile().palette()==HudProfile.Palette.VIOLET,"Palette did not update");
         clickButton(context,"Cores RGB");
         context.waitForScreen(HudColorsScreen.class);
-        // Cover was selected when restored: RGB values must persist independently.
+        // Cover was selected when restored; select title for a visible color preview.
+        clickButton(context,">");
         context.runOnClient(client->{
             var fields=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
             fields.get(0).setValue("#F25A42");fields.get(1).setValue("#163D64");
         });
         var colors=store.get().profile().colors();
-        check(colors.override(HudProfile.Element.COVER,false)==0xFFF25A42,"Custom element foreground was not saved");
-        check(colors.override(HudProfile.Element.COVER,true)==0xFF163D64,"Custom element background was not saved");
+        check(colors.override(HudProfile.Element.TITLE,false)==0xFFF25A42,"Custom element foreground was not saved");
+        check(colors.override(HudProfile.Element.TITLE,true)==0xFF163D64,"Custom element background was not saved");
         context.takeScreenshot("spotify-rgb-colors");
         clickButton(context,"Concluir");
         context.waitForScreen(HudStudioScreen.class);
@@ -380,10 +412,12 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         cursor(context, slots[0], slots[1]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
         context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().getCarried().getCount() == 3, 200);
+        waitForServerChest(context,world,3,0,0,"Initial pickup not acknowledged by server");
         clickLyrics(context, false);
         context.runOnClient(client -> check(((ContainerScreen) client.screen).getMenu().getCarried().getCount() == 3,
                 "Overlay click passed through and moved/dropped a carried stack"));
         check(SpotifyModClient.preferences().get().lyricsEnabled(), "Transport activated while carrying an item");
+        waitForServerChest(context,world,3,0,0,"Overlay affected authoritative chest state");
         context.takeScreenshot("spotify-chest-carrying");
         // Use a different empty slot: clicking the same slot immediately is vanilla's
         // double-click collect gesture, not a deterministic place-item operation.
@@ -393,16 +427,27 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             var menu = ((ContainerScreen) client.screen).getMenu();
             return menu.getCarried().isEmpty() && menu.slots.get(1).getItem().getCount() == 3;
         }, 200);
-        boolean serverPreserved = false;
-        for (int tick = 0; tick < 200 && !serverPreserved; tick++) {
-            serverPreserved = world.getServer().computeOnServer(server -> {
-                var menu = server.getPlayerList().getPlayers().getFirst().containerMenu;
-                return menu.getCarried().isEmpty() && menu.slots.getFirst().getItem().isEmpty()
-                        && menu.slots.get(1).getItem().getCount() == 3;
+        waitForServerChest(context,world,0,0,3,"Authoritative server did not preserve all three items");
+    }
+
+    /** Software-rendered CI can run client ticks much faster than the integrated server.
+     * Wait for the actual authoritative packet effect, not just a quickly elapsed client tick count.
+     * Check the server at every stage, rather than weakening the inventory assertion. */
+    private static void waitForServerChest(ClientGameTestContext context,TestSingleplayerContext world,
+                                           int carried,int slot0,int slot1,String message) {
+        long deadline=System.nanoTime()+35_000_000_000L;
+        List<Integer> actual=List.of();
+        do {
+            actual=world.getServer().computeOnServer(server->{
+                var menu=server.getPlayerList().getPlayers().getFirst().containerMenu;
+                return List.of(menu.getCarried().getCount(),menu.slots.getFirst().getItem().getCount(),menu.slots.get(1).getItem().getCount());
             });
-            if (!serverPreserved) context.waitTick();
-        }
-        check(serverPreserved, "Authoritative server did not preserve all three items");
+            if(actual.equals(List.of(carried,slot0,slot1)))return;
+            context.waitTicks(2);
+            // Yield the test driver so the server's real-time packet/tick loop gets a turn.
+            try{Thread.sleep(20);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new AssertionError(ex);}
+        }while(System.nanoTime()<deadline);
+        throw new AssertionError(message+": expected "+List.of(carried,slot0,slot1)+", got "+actual);
     }
 
     private static void clickButton(ClientGameTestContext context, String label) {

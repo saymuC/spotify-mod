@@ -49,7 +49,7 @@ public final class SpotifyKeys {
             while (action.mapping.consumeClick()) clicks++;
             boolean down = action.mapping.isDown();
             // Ignore repeat events from a held key, but preserve two quick taps within one tick.
-            int presses = action.pressPolicy.presses(clicks, down, active && KeyBindingHelper.getBoundKeyOf(action.mapping).getType()==InputConstants.Type.MOUSE);
+            int presses = action.pressPolicy.presses(clicks, down, active);
             for (int i = 0; i < presses && client.screen == null; i++) {
                 execute(action,client,spotify,prefs);
             }
