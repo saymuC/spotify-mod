@@ -1,0 +1,74 @@
+package com.saymuc.spotifymod.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import com.saymuc.spotifymod.SpotifyMod;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import org.lwjgl.glfw.GLFW;
+
+/** Minecraft owns binding persistence (options.txt); both settings screens edit the same objects. */
+final class SpotifyKeys {
+    enum Action {
+        OPEN("open", GLFW.GLFW_KEY_O),
+        MINI("mini", GLFW.GLFW_KEY_M),
+        EDIT("edit_hud", GLFW.GLFW_KEY_KP_ENTER),
+        NEXT("next", GLFW.GLFW_KEY_KP_6),
+        PREVIOUS("previous", GLFW.GLFW_KEY_KP_4),
+        TOGGLE("toggle", GLFW.GLFW_KEY_KP_5),
+        VOLUME_UP("volume_up", GLFW.GLFW_KEY_KP_ADD),
+        VOLUME_DOWN("volume_down", GLFW.GLFW_KEY_KP_SUBTRACT);
+
+        final String id;
+        final int defaultKey;
+        KeyMapping mapping;
+        final KeyPressPolicy pressPolicy = new KeyPressPolicy();
+        Action(String id, int defaultKey) { this.id = "key.spotify-mod." + id; this.defaultKey = defaultKey; }
+    }
+
+    static void register() {
+        var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(SpotifyMod.MOD_ID, "spotify"));
+        for (Action action : Action.values())
+            action.mapping = KeyBindingHelper.registerKeyBinding(new KeyMapping(action.id,
+                    InputConstants.Type.KEYSYM, action.defaultKey, category));
+    }
+
+    static void tick(Minecraft client, SpotifyService spotify, PreferencesStore prefs) {
+        // Never let gameplay shortcuts trigger while typing in a screen, or after a screen closes.
+        boolean active = client.player != null && client.level != null && client.screen == null;
+        for (Action action : Action.values()) {
+            int clicks = 0;
+            while (action.mapping.consumeClick()) clicks++;
+            boolean down = action.mapping.isDown();
+            // Ignore repeat events from a held key, but preserve two quick taps within one tick.
+            int presses = action.pressPolicy.presses(clicks, down, active);
+            for (int i = 0; i < presses && client.screen == null; i++) {
+                switch (action) {
+                    case OPEN -> client.setScreen(new SpotifyScreen());
+                    case MINI -> prefs.update(p -> p.withHud(!p.hudEnabled()));
+                    case EDIT -> client.setScreen(new HudEditorScreen(null));
+                    case NEXT -> spotify.next();
+                    case PREVIOUS -> spotify.previous();
+                    case TOGGLE -> spotify.togglePlayback();
+                    case VOLUME_UP -> spotify.adjustVolume(true);
+                    case VOLUME_DOWN -> spotify.adjustVolume(false);
+                }
+            }
+        }
+    }
+
+    static void rebind(Minecraft client, Action action, InputConstants.Key key) {
+        action.mapping.setKey(key);
+        KeyMapping.resetMapping();
+        client.options.save();
+        action.pressPolicy.reset();
+    }
+
+    static boolean conflict(Minecraft client, Action action) {
+        if (action.mapping.isUnbound()) return false;
+        for (KeyMapping other : client.options.keyMappings)
+            if (other != action.mapping && action.mapping.same(other)) return true;
+        return false;
+    }
+}

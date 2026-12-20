@@ -16,5 +16,7 @@ final class PlaybackLoadGate {
         return Decision.STARTED;
     }
 
+    synchronized boolean isLoading() { return loading; }
+
     synchronized void end() { loading = false; }
 }

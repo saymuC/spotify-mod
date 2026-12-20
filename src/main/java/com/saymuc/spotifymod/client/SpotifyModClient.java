@@ -1,6 +1,5 @@
 package com.saymuc.spotifymod.client;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.saymuc.spotifymod.SpotifyMod;
@@ -9,33 +8,35 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
-import org.lwjgl.glfw.GLFW;
 
 public class SpotifyModClient implements ClientModInitializer {
 	private static SpotifyService spotify;
-	private static KeyMapping openKey;
+	private static PreferencesStore preferences;
+	private static boolean reconnecting; // client thread only
 
 	@Override
 	public void onInitializeClient() {
-		spotify = new SpotifyService(FabricLoader.getInstance().getConfigDir().resolve("spotify-mod").toFile());
+		var stateDir = FabricLoader.getInstance().getConfigDir().resolve("spotify-mod");
+		preferences = new PreferencesStore(stateDir.resolve("config.json"),
+				ex -> SpotifyMod.LOGGER.warn("Could not read or write Spotify preferences", ex));
+		spotify = new SpotifyService(stateDir.toFile(), preferences::get);
 		registerCommands();
 		registerAutoConnect();
-		openKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-				"key.spotify-mod.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_O,
-				KeyMapping.Category.register(Identifier.fromNamespaceAndPath(SpotifyMod.MOD_ID, "spotify"))));
+		SpotifyKeys.register();
+		MiniPlayers.register(spotify, preferences);
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> preferences.close());
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			spotify.tick();
-			while (openKey.consumeClick())
-				if (client.screen == null) client.setScreen(new SpotifyScreen());
+			SpotifyKeys.tick(client, spotify, preferences);
+			if (MiniPlayers.needsCover(client, spotify, preferences.get())) spotify.ensureCover();
+			if (MiniPlayers.needsLyrics(client, spotify, preferences.get())) spotify.ensureLyrics();
 		});
 	}
 
@@ -63,6 +64,14 @@ public class SpotifyModClient implements ClientModInitializer {
 						}))
 						.then(ClientCommandManager.literal("ui").executes(ctx -> {
 							Minecraft.getInstance().setScreen(new SpotifyScreen());
+							return 1;
+						}))
+						.then(ClientCommandManager.literal("settings").executes(ctx -> {
+							Minecraft.getInstance().setScreen(new SpotifySettingsScreen(null));
+							return 1;
+						}))
+						.then(ClientCommandManager.literal("hud").executes(ctx -> {
+							preferences.update(p -> p.withHud(!p.hudEnabled()));
 							return 1;
 						}))
 						.then(ClientCommandManager.literal("play")
@@ -97,6 +106,8 @@ public class SpotifyModClient implements ClientModInitializer {
 									return 1;
 								})))));
 	}
+
+	static PreferencesStore preferences() { return preferences; }
 
 	public static SpotifyService spotify() {
 		return spotify;
@@ -138,6 +149,21 @@ public class SpotifyModClient implements ClientModInitializer {
 						Minecraft.getInstance().setScreen(new SpotifyScreen());
 					}
 				});
+	}
+
+	/** Explicit reconnect from settings, without deleting credentials. */
+	static void reconnectFromSettings(net.minecraft.client.gui.screens.Screen parent) {
+		if (reconnecting) return;
+		reconnecting = true;
+		spotify.reconnect(url -> Minecraft.getInstance().setScreen(new SpotifyLoginScreen(url)), ex -> {
+			reconnecting = false;
+			Minecraft mc = Minecraft.getInstance();
+			if (mc.screen instanceof SpotifyLoginScreen) mc.setScreen(parent);
+			if (ex != null) {
+				SpotifyMod.LOGGER.warn("Spotify reconnect failed", ex);
+				showToast(Component.literal("Falha ao reconectar o Spotify.").withStyle(ChatFormatting.RED));
+			} else showToast(connectedMessage());
+		});
 	}
 
 	/** Shows a short toast at the top-right. Must run on the client thread. */

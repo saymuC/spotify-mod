@@ -10,6 +10,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 import xyz.gianlu.librespot.audio.MetadataWrapper;
+import xyz.gianlu.librespot.audio.decoders.AudioQuality;
 import xyz.gianlu.librespot.core.OAuth;
 import xyz.gianlu.librespot.core.Session;
 import xyz.gianlu.librespot.mercury.MercuryRequests;
@@ -27,6 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Wraps librespot-java: logs in with the user's real Spotify account (Spotify Connect)
@@ -50,6 +52,12 @@ public final class SpotifyService {
 	 * Covers download on their own thread. A playlist queues dozens of them, and putting that queue
 	 * on the playback worker would stall play/pause for seconds right after opening a playlist.
 	 */
+	private final ExecutorService currentCoverWorker = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "spotify-now-playing-cover");
+		t.setDaemon(true);
+		return t;
+	});
+
 	private final ExecutorService imageWorker = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "spotify-images");
 		t.setDaemon(true);
@@ -67,6 +75,8 @@ public final class SpotifyService {
 	});
 
 	private final File stateDir;
+	private final Supplier<PlayerPreferences> preferences;
+	private final PreviousPress previousPress = new PreviousPress(); // playback worker only
 	private final AtomicReference<PlaybackState> state = new AtomicReference<>(PlaybackState.EMPTY);
 	/**
 	 * A plain HTTP client. {@code session.client()} gzips every request body and adds
@@ -90,7 +100,12 @@ public final class SpotifyService {
 	private final Set<String> pendingImages = new HashSet<>();
 
 	public SpotifyService(File stateDir) {
+		this(stateDir, () -> PlayerPreferences.DEFAULT);
+	}
+
+	SpotifyService(File stateDir, Supplier<PlayerPreferences> preferences) {
 		this.stateDir = stateDir;
+		this.preferences = preferences;
 		// librespot writes credentials.json/cache here; the game won't create the folder for us.
 		if (!stateDir.exists() && !stateDir.mkdirs())
 			SpotifyMod.LOGGER.warn("Could not create Spotify state directory: {}", stateDir);
@@ -138,7 +153,6 @@ public final class SpotifyService {
 				state.updateAndGet(s -> s.withPosition(position));
 			}
 		}
-		ensureCover();
 	}
 
 	/** The position the UI shows, which is smoother than what librespot reports. */
@@ -164,39 +178,38 @@ public final class SpotifyService {
 	}
 
 	/**
-	 * Fetches the current track's cover once, on the worker, and registers it as a texture on the
-	 * render thread. Skips URIs already cached and the one currently in flight.
+	 * Only called when a visible player needs an image. Uses a separate worker so a slow
+	 * Spotify CDN request/JPEG decode never blocks volume or track shortcuts.
+	 * One current-cover request can be in flight; a newer track is picked up after completion.
 	 */
-	private void ensureCover() {
+	void ensureCover() {
 		PlaybackState snapshot = state.get();
 		String uri = snapshot.uri();
-		// librespot only answers with the cover once the track's metadata has arrived; asking before
-		// that returns null and would be remembered as "this track has no cover" forever.
-		if (uri.isEmpty() || snapshot.coverId().isEmpty()
-				|| CoverTextures.has(uri) || uri.equals(pendingCover)) return;
+		String cover = snapshot.coverId();
+		if (uri.isEmpty() || cover.isEmpty() || CoverTextures.has(uri) || !pendingCover.isEmpty()) return;
 		pendingCover = uri;
-		submit(() -> {
-			Player p = player;
-			byte[] bytes = null;
-			if (p != null && uri.equals(state.get().uri())) {
-				try {
-					// Re-encode off the render thread, like the list thumbnails.
-					bytes = CoverTextures.toPng(p.currentCoverImage());
-				} catch (Exception ex) { // RuntimeException too: pendingCover must never get stuck
-					SpotifyMod.LOGGER.warn("Could not fetch Spotify cover for {}", uri, ex);
-				}
-			}
-			byte[] result = bytes;
+		currentCoverWorker.execute(() -> {
+			byte[] result = downloadImage("https://i.scdn.co/image/" + cover);
 			Minecraft.getInstance().execute(() -> {
-				// Drop the bytes if the track moved on while we fetched; the next tick re-requests.
 				try {
-					if (uri.equals(state.get().uri())) CoverTextures.put(uri, result);
+					PlaybackState current = state.get();
+					if (uri.equals(current.uri()) && cover.equals(current.coverId())) CoverTextures.put(uri, result);
 				} finally {
-					if (uri.equals(pendingCover)) pendingCover = "";
+					pendingCover = "";
 				}
 			});
+		});
+	}
+
+	private byte[] downloadImage(String url) {
+		try (Response response = httpClient.newCall(new Request.Builder().url(url).build()).execute()) {
+			ResponseBody body = response.body();
+			if (!response.isSuccessful() || body == null || body.contentLength() > CoverTextures.MAX_COVER_BYTES) return null;
+			return CoverTextures.toPng(CoverTextures.readBounded(body.byteStream(), CoverTextures.MAX_COVER_BYTES));
+		} catch (Exception ex) {
+			SpotifyMod.LOGGER.warn("Could not fetch Spotify artwork", ex);
 			return null;
-		}, null);
+		}
 	}
 
 	/** Requests lyrics with a bounded retry after transient failures. */
@@ -246,6 +259,15 @@ public final class SpotifyService {
 		}, onComplete);
 	}
 
+	/** Applies changed device and quality settings, preserving stored credentials. */
+	public void reconnect(Consumer<String> onAuthUrl, Consumer<Exception> onComplete) {
+		submit(() -> {
+			closeConnection();
+			loginBlocking(onAuthUrl);
+			return null;
+		}, onComplete);
+	}
+
 	/** Connects using credentials from a previous login. {@code onComplete} runs on the render thread. */
 	public void loginStored(Consumer<Exception> onComplete) {
 		submit(() -> {
@@ -258,6 +280,7 @@ public final class SpotifyService {
 		submit(() -> {
 			Player p = readyPlayer();
 			String uri = toUri(input);
+			previousPress.reset();
 			// Never wait on the playback worker or overlap a stuck librespot load.
 			switch (loadGate.tryBegin(System.nanoTime())) {
 				case BUSY -> throw new IllegalStateException("A reprodução anterior ainda está carregando. Tente novamente.");
@@ -321,8 +344,8 @@ public final class SpotifyService {
 
 	/**
 	 * A playlist's tracks, delivered on the render thread. The playlist itself comes back as proto
-	 * carrying nothing but item URIs, so names, artists and covers are fetched for all of them in a
-	 * single batched extended-metadata call. Anything that is not a track (an episode, a local
+	 * carrying item URIs, so names, artists and covers are fetched in bounded
+	 * extended-metadata batches. Anything that is not a track (an episode, a local
 	 * file) is skipped, and the playlist's own order is kept, duplicate tracks included.
 	 */
 	public void playlistTracks(String playlistUri, Consumer<LookupResult<SearchItem>> onResult) {
@@ -337,15 +360,7 @@ public final class SpotifyService {
 	public void loadImage(String url) {
 		if (url == null || url.isBlank() || CoverTextures.has(url) || pendingImages.size() >= MAX_PENDING_IMAGES || !pendingImages.add(url)) return;
 		imageWorker.execute(() -> {
-			byte[] png = null;
-			try (Response resp = httpClient.newCall(new Request.Builder().url(url).build()).execute()) {
-				// The JPEG -> PNG re-encode happens here, off the render thread.
-				if (resp.isSuccessful() && resp.body() != null)
-					png = CoverTextures.toPng(resp.body().bytes());
-			} catch (Exception ex) {
-				SpotifyMod.LOGGER.warn("Could not fetch image {}", url, ex);
-			}
-			byte[] result = png;
+			byte[] result = downloadImage(url);
 			Minecraft.getInstance().execute(() -> {
 				try {
 					CoverTextures.put(url, result);
@@ -375,23 +390,59 @@ public final class SpotifyService {
 	public void next() {
 		submit(() -> {
 			Player p = player;
-			if (p != null) p.next();
+			previousPress.reset();
+			if (canControlTrack(p)) p.next();
 			return null;
 		}, null);
 	}
 
 	public void previous() {
+		long pressedAt = System.nanoTime();
 		submit(() -> {
 			Player p = player;
-			if (p != null) p.previous();
+			if (canControlTrack(p)) {
+				if (previousPress.press(state.get().uri(), pressedAt) == PreviousPress.Action.PREVIOUS) {
+					// librespot itself restarts instead of skipping back when position >= 3s.
+					// Re-anchor even if this second command sat in the worker queue.
+					p.seek(0);
+					p.previous();
+				} else p.seek(0);
+			} else previousPress.reset();
 			return null;
 		}, null);
+	}
+
+	public void togglePlayback() {
+		submit(() -> {
+			Player p = player;
+			previousPress.reset();
+			if (canControlTrack(p)) p.playPause();
+			return null;
+		}, null);
+	}
+
+	public void adjustVolume(boolean increase) {
+		submit(() -> {
+			Player p = player;
+			if (p != null && p.isReady()) {
+				if (increase) p.volumeUp();
+				else p.volumeDown();
+			}
+			return null;
+		}, null);
+	}
+
+	private boolean canControlTrack(Player p) {
+		PlaybackState snapshot = state.get();
+		return p != null && p.isReady() && !snapshot.uri().isEmpty() && !loadGate.isLoading();
 	}
 
 	public void seek(long positionMs) {
 		submit(() -> {
 			Player p = player;
-			if (p != null) p.seek((int) Math.max(0, positionMs));
+			previousPress.reset();
+			if (canControlTrack(p))
+				p.seek((int) Math.max(0, Math.min(Integer.MAX_VALUE, Math.min(positionMs, state.get().durationMs()))));
 			return null;
 		}, null);
 	}
@@ -437,6 +488,7 @@ public final class SpotifyService {
 		displayName = null;
 		browser.clear();
 		shuffle = false;
+		previousPress.reset();
 		synchronized (lyricsRequests) {
 			state.set(PlaybackState.EMPTY);
 			lyricsRequests.reset();
@@ -553,7 +605,7 @@ public final class SpotifyService {
 				.setCacheEnabled(true)
 				.setCacheDir(new File(stateDir, "cache"))
 				.build();
-		return new Session.Builder(conf).setDeviceName("Minecraft (Spotify Mod)");
+		return new Session.Builder(conf).setDeviceName(preferences.get().deviceName());
 	}
 
 	/** Creates the player, subscribes to its events and resolves the friendly account name. */
@@ -563,6 +615,8 @@ public final class SpotifyService {
 		// Any slow work (resolving the display name hits the network) must come after that.
 		PlayerConfiguration playerConf = new PlayerConfiguration.Builder()
 				.setOutput(PlayerConfiguration.AudioOutput.MIXER)
+				.setPreferredQuality(AudioQuality.valueOf(preferences.get().audioQuality().name()))
+				.setVolumeSteps(20)
 				.setMixerSearchKeywords(new String[0]) // librespot NPEs if this is null; empty = default mixer
 				.build();
 		player = new Player(playerConf, session);
