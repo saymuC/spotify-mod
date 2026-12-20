@@ -9,6 +9,8 @@ class PlayerBehaviorTest {
     @Test void elementColors() { PlayerBehaviorChecks.elementColors(); }
     @Test void playlistQueue() { PlayerBehaviorChecks.playlistQueue(); }
     @Test void playingIndicator() { PlayerBehaviorChecks.playingIndicator(); }
+    @Test void simpleFormatAndPreservation() { PlayerBehaviorChecks.simpleFormatAndPreservation(); }
+    @Test void playlistCache() { PlayerBehaviorChecks.playlistCache(); }
     @Test void previousPress() { PlayerBehaviorChecks.previousPress(); }
     @Test void keyPressPolicy() { PlayerBehaviorChecks.keyPressPolicy(); }
     @Test void preferences() { PlayerBehaviorChecks.preferences(); }

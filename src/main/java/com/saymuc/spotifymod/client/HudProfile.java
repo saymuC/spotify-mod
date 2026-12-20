@@ -6,15 +6,27 @@ import java.util.UUID;
 
 /** Immutable, renderer-independent profile. Coordinates are relative to the panel, not screen pixels. */
 record HudProfile(String id, String name, String emoji, PlayerPreferences.Format format, double scale,
-                  Palette palette, Map<Element, Box> elements, Colors colors) {
+                  Palette palette, Map<Element, Box> elements, Colors colors,
+                  Map<PlayerPreferences.Format, Appearance> savedFormats) {
     HudProfile(String id, String name, String emoji, PlayerPreferences.Format format, double scale, Palette palette, Map<Element,Box> elements) {
-        this(id,name,emoji,format,scale,palette,elements,Colors.DEFAULT);
+        this(id,name,emoji,format,scale,palette,elements,Colors.DEFAULT,Map.of());
+    }
+    record Appearance(Map<Element,Box> elements, Colors colors) {
+        Appearance {
+            elements=immutableBoxes(elements);
+            if(colors==null)colors=Colors.DEFAULT;
+        }
+    }
+    private static Map<Element,Box> immutableBoxes(Map<Element,Box> elements) {
+        var safe=new EnumMap<Element,Box>(Element.class);
+        if(elements!=null)elements.forEach((e,b)->{if(e!=null&&b!=null)safe.put(e,b);});
+        return Map.copyOf(safe);
     }
     static final double MIN_SCALE = .6, MAX_SCALE = 1.55;
     enum Element {
         COVER("Capa"), TITLE("Título"), ARTIST("Artista"), PREVIOUS("Anterior"), PLAY("Play / pausa"),
         NEXT("Próxima"), VOLUME_DOWN("Volume -"), VOLUME_UP("Volume +"), LYRICS_BUTTON("Botão letras"),
-        LYRICS("Letra / volume"), PROGRESS("Progresso");
+        LYRICS("Letra / volume"), PROGRESS("Progresso"), INDICATOR("Barras animadas");
         final String label;
         Element(String label) { this.label = label; }
     }
@@ -78,10 +90,12 @@ record HudProfile(String id, String name, String emoji, PlayerPreferences.Format
         if (format == null) format = PlayerPreferences.Format.COMPACT;
         scale = bounded(scale, MIN_SCALE, MAX_SCALE, .8);
         if (palette == null) palette = Palette.MINT;
-        EnumMap<Element,Box> safe = new EnumMap<>(Element.class);
-        if (elements != null) elements.forEach((k,v)->{if(k!=null && v!=null) safe.put(k,v);});
-        elements = Map.copyOf(safe);
+        elements=immutableBoxes(elements);
         if(colors==null) colors=Colors.DEFAULT;
+        var saved=new EnumMap<PlayerPreferences.Format,Appearance>(PlayerPreferences.Format.class);
+        if(savedFormats!=null)savedFormats.forEach((k,v)->{if(k!=null&&v!=null)saved.put(k,v);});
+        saved.remove(format);
+        savedFormats=Map.copyOf(saved);
     }
     static HudProfile defaults(PlayerPreferences.Format format, double scale) {
         return new HudProfile("default","Padrão","♪",format,scale,Palette.MINT,Map.of());
@@ -95,17 +109,23 @@ record HudProfile(String id, String name, String emoji, PlayerPreferences.Format
     static double bounded(double v,double min,double max,double fallback) {
         return Double.isFinite(v)?Math.max(min,Math.min(max,v)):fallback;
     }
-    HudProfile copyAs(String name,String emoji) { return new HudProfile(UUID.randomUUID().toString(),name,emoji,format,scale,palette,elements,colors); }
-    HudProfile rename(String name,String emoji) { return new HudProfile(id,name,emoji,format,scale,palette,elements,colors); }
-    HudProfile withScale(double value) { return new HudProfile(id,name,emoji,format,value,palette,elements,colors); }
+    HudProfile copyAs(String name,String emoji) { return new HudProfile(UUID.randomUUID().toString(),name,emoji,format,scale,palette,elements,colors,savedFormats); }
+    HudProfile rename(String name,String emoji) { return new HudProfile(id,name,emoji,format,scale,palette,elements,colors,savedFormats); }
+    HudProfile withScale(double value) { return new HudProfile(id,name,emoji,format,value,palette,elements,colors,savedFormats); }
     HudProfile withFormat(PlayerPreferences.Format value,double scale) {
-        return new HudProfile(id,name,emoji,value,scale,palette,value==format?elements:Map.of(),colors);
+        if(value==null||value==format)return withScale(scale);
+        var saved=new EnumMap<PlayerPreferences.Format,Appearance>(PlayerPreferences.Format.class);
+        saved.putAll(savedFormats);
+        if(!elements.isEmpty()||!colors.equals(Colors.DEFAULT))saved.put(format,new Appearance(elements,colors));
+        var next=saved.remove(value);
+        return new HudProfile(id,name,emoji,value,scale,palette,next==null?Map.of():next.elements(),
+                next==null?Colors.DEFAULT:next.colors(),saved);
     }
-    HudProfile withPalette(Palette value) { return new HudProfile(id,name,emoji,format,scale,value,elements,colors); }
+    HudProfile withPalette(Palette value) { return new HudProfile(id,name,emoji,format,scale,value,elements,colors,savedFormats); }
     HudProfile withBox(Element e,Box box) {
         EnumMap<Element,Box> copy = new EnumMap<>(Element.class); copy.putAll(elements); copy.put(e,box);
-        return new HudProfile(id,name,emoji,format,scale,palette,copy,colors);
+        return new HudProfile(id,name,emoji,format,scale,palette,copy,colors,savedFormats);
     }
-    HudProfile withColor(Element e,boolean background,Integer color) { return new HudProfile(id,name,emoji,format,scale,palette,elements,colors.with(e,background,color)); }
-    HudProfile resetLayout() { return new HudProfile(id,name,emoji,format,scale,palette,Map.of(),colors); }
+    HudProfile withColor(Element e,boolean background,Integer color) { return new HudProfile(id,name,emoji,format,scale,palette,elements,colors.with(e,background,color),savedFormats); }
+    HudProfile resetLayout() { return new HudProfile(id,name,emoji,format,scale,palette,Map.of(),colors,savedFormats); }
 }

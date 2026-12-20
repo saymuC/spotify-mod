@@ -38,6 +38,21 @@ final class HudProfileJson {
         if(obj.get("scale")==null || !obj.get("scale").isJsonPrimitive()
                 || !obj.get("scale").getAsJsonPrimitive().isNumber() || !Double.isFinite(obj.get("scale").getAsDouble()))
             throw new IllegalArgumentException("scale");
+        validateAppearance(obj);
+        if(obj.has("savedFormats")&&!obj.get("savedFormats").isJsonNull()) {
+            var saved=obj.getAsJsonObject("savedFormats");
+            if(saved.size()>PlayerPreferences.Format.values().length-1)throw new IllegalArgumentException("savedFormats");
+            for(var entry:saved.entrySet()) {
+                PlayerPreferences.Format.valueOf(entry.getKey());
+                if(entry.getKey().equals(obj.get("format").getAsString()))throw new IllegalArgumentException("Active duplicate format");
+                validateAppearance(entry.getValue().getAsJsonObject());
+            }
+        }
+        PlayerPreferences.Format.valueOf(obj.get("format").getAsString());
+        HudProfile.Palette.valueOf(obj.get("palette").getAsString());
+        return GSON.fromJson(obj,HudProfile.class);
+    }
+    private static void validateAppearance(JsonObject obj) {
         var mapping=obj.get("elements");
         if(mapping==null || !mapping.isJsonObject() || mapping.getAsJsonObject().size()>HudProfile.Element.values().length)
             throw new IllegalArgumentException("elements");
@@ -62,9 +77,6 @@ final class HudProfileJson {
                 for(var entry:map.entrySet()){HudProfile.Element.valueOf(entry.getKey());validateColor(entry.getValue());}
             }
         }
-        PlayerPreferences.Format.valueOf(obj.get("format").getAsString());
-        HudProfile.Palette.valueOf(obj.get("palette").getAsString());
-        return GSON.fromJson(obj,HudProfile.class);
     }
     private static void validateColor(JsonElement value) {
         if(!value.isJsonPrimitive()||!value.getAsJsonPrimitive().isNumber())throw new IllegalArgumentException("color");

@@ -72,7 +72,7 @@ final class SpotifySettingsScreen extends Screen {
         hud.setMessage(Component.literal("HUD: " + on(p.hudEnabled())));
         overlays.setMessage(Component.literal("Menus: " + on(p.screenPlayerEnabled())));
         format.setMessage(Component.literal("Formato: " + switch (p.format()) {
-            case COMPACT -> "Compacto"; case WIDE -> "Faixa"; case CARD -> "Cartão";
+            case COMPACT -> "Compacto"; case WIDE -> "Faixa"; case CARD -> "Cartão"; case SIMPLE -> "Simples";
         }));
         size.setMessage(Component.literal("Tamanho: " + Math.round(p.profile().scale()*100) + "%"));
         lyrics.setMessage(Component.literal("Letras: " + on(p.lyricsEnabled())));

@@ -86,6 +86,7 @@ public final class SpotifyService {
 	 */
 	private final OkHttpClient httpClient = new OkHttpClient();
 	private final SpotifyBrowser browser = new SpotifyBrowser();
+	private final PlaylistCache playlistCache = new PlaylistCache();
 	/** The URI whose cover is being fetched, render thread only. */
 	private String pendingCover = "";
 	/** Synced lyrics of the current track; the worker writes it, the UI reads it. */
@@ -146,6 +147,7 @@ public final class SpotifyService {
 	 * slides instead of jumping. A jump of more than 1.5s (a seek, a new track) is followed exactly.
 	 */
 	public void tick() {
+		playlistCache.expire(System.nanoTime());
 		var pending=pendingPlaylist.get();
 		if(pending!=null&&System.nanoTime()-pending.started()>15_000_000_000L)
 			completePlaylist(pending,new IllegalStateException("Spotify não confirmou a reprodução da playlist."));
@@ -382,7 +384,7 @@ public final class SpotifyService {
 
 	/** Search failures and partial results are distinct from a successful empty response. */
 	public void search(String query, Consumer<LookupResult<SearchItem>> onResult) {
-		submitLookup(active -> browser.search(active, query), onResult);
+		submitLookup(null, active -> browser.search(active, query), onResult);
 	}
 
 	@FunctionalInterface
@@ -390,20 +392,32 @@ public final class SpotifyService {
 		LookupResult<SearchItem> run(Session active) throws Exception;
 	}
 
-	private void submitLookup(Lookup lookup, Consumer<LookupResult<SearchItem>> onResult) {
-		Session active = session;
+	private void submitLookup(String cacheKey, Lookup lookup, Consumer<LookupResult<SearchItem>> onResult) {
+        Session active = session;
+        long generation=worldGeneration.get(), epoch=playlistCache.epoch();
+        if(cacheKey!=null&&active!=null) {
+            var cached=playlistCache.get(cacheKey,System.nanoTime());
+            if(cached!=null&&active==session&&generation==worldGeneration.get()&&epoch==playlistCache.epoch()) {
+                onResult.accept(cached);
+                return;
+            }
+        }
 		http.execute(() -> {
 			LookupResult<SearchItem> result;
 			try {
-				result = active == null || active != session
+				result = active == null || active != session || generation!=worldGeneration.get()
 						? LookupResult.failure() : lookup.run(active);
 			} catch (Exception ex) {
 				SpotifyMod.LOGGER.warn("Spotify lookup failed", ex);
 				result = LookupResult.failure();
 			}
 			LookupResult<SearchItem> answer = result;
-			Minecraft.getInstance().execute(() ->
-					onResult.accept(active == session ? answer : LookupResult.failure()));
+			Minecraft.getInstance().execute(() -> {
+                if(generation!=worldGeneration.get())return;
+                if(active!=session||epoch!=playlistCache.epoch()) {onResult.accept(LookupResult.failure());return;}
+                if(cacheKey!=null)playlistCache.put(cacheKey,answer,System.nanoTime(),epoch);
+                onResult.accept(answer);
+            });
 		});
 	}
 
@@ -417,7 +431,7 @@ public final class SpotifyService {
 	 * of its own falls back to its first track's album art, so no row is left blank.
 	 */
 	public void library(Consumer<LookupResult<SearchItem>> onResult) {
-		submitLookup(browser::library, onResult);
+		submitLookup("library",browser::library, onResult);
 	}
 
 
@@ -428,7 +442,7 @@ public final class SpotifyService {
 	 * file) is skipped, and the playlist's own order is kept, duplicate tracks included.
 	 */
 	public void playlistTracks(String playlistUri, Consumer<LookupResult<SearchItem>> onResult) {
-		submitLookup(active -> browser.playlistTracks(active, playlistUri), onResult);
+		submitLookup("tracks:"+playlistUri,active -> browser.playlistTracks(active, playlistUri), onResult);
 	}
 
 
@@ -557,6 +571,7 @@ public final class SpotifyService {
 
 	public void close() {
 		worldGeneration.incrementAndGet();
+		playlistCache.clear();
 		playlistRequest.incrementAndGet();
 		worker.execute(this::closeConnection);
 	}
@@ -571,6 +586,7 @@ public final class SpotifyService {
 		playingPlaylist="";
 		pendingPlaylist.set(null);
 		browser.clear();
+		playlistCache.clear();
 		shuffle = false;
 		previousPress.reset();
 		synchronized (lyricsRequests) {

@@ -138,7 +138,9 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 SpotifyKeys.rebind(client,SpotifyKeys.Action.VOLUME_UP,InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_V));
                 check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_UP).equals("V"),"HUD label did not reflect rebind");
                 SpotifyKeys.rebind(client,SpotifyKeys.Action.VOLUME_UP,SpotifyKeys.Action.VOLUME_UP.mapping.getDefaultKey());
-                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_UP).equals("N+"),"HUD label did not restore");
+                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_UP).equals("+"),"HUD label did not restore");
+                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_DOWN).equals("-"),"Keypad minus has unwanted prefix");
+                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.LYRICS).equals("."),"Keypad decimal has unwanted prefix");
             });
             context.takeScreenshot("spotify-keybindings");
             context.setScreen(() -> null);
@@ -213,8 +215,17 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                           "Playlist controls not re-enabled after failure");
                 });
             }
-            clickButton(context,"‹ Playlists");
-
+            clickButton(context,"Voltar");
+            context.runOnClient(client->check(screenField(client.screen,"mode",null).toString().equals("SEARCH"),"Voltar did not restore playlist origin"));
+            var prior=context.computeOnClient(client->screenField(client.screen,"results",null));
+            clickButton(context,"Playlist");
+            context.runOnClient(client->check(screenField(client.screen,"mode",null).toString().equals("LIBRARY"),"Playlist tab did not open library"));
+            clickButton(context,"Voltar");
+            context.runOnClient(client->{
+                check(screenField(client.screen,"mode",null).toString().equals("SEARCH"),"Voltar did not restore search");
+                check(screenField(client.screen,"results",null).equals(prior),"Search results lost when returning from library");
+                check(((List<?>)screenField(client.screen,"libraryItems",null)).isEmpty(),"Library data was retained in hidden screen");
+            });
             clickButton(context,"X");
             context.waitForScreen(null);
 
@@ -224,19 +235,46 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(SpotifyKeys.Action.MINI.mapping);
             check(store.get().hudEnabled(), "HUD key did not restore HUD");
 
-            // Real render lifecycle through all nine format/size combinations.
+            // The earlier negative-path playlist checks intentionally cause offline failure toasts.
+            // Clear these fixture notifications before the visual checks so they cannot cover the HUD.
+            context.runOnClient(client->client.getToastManager().clear());
+            // Real render lifecycle through all twelve format/size combinations.
             for (var format : PlayerPreferences.Format.values()) for (var size : PlayerPreferences.Size.values()) {
                 context.runOnClient(client -> store.update(p -> p.withAppearance(format, size)));
                 context.waitTicks(2);
                 if (size == PlayerPreferences.Size.MEDIUM)
                     context.takeScreenshot("spotify-hud-" + format.name().toLowerCase(java.util.Locale.ROOT));
             }
+            context.runOnClient(client->store.update(p->p.withAppearance(PlayerPreferences.Format.CARD,PlayerPreferences.Size.LARGE)));
+            context.waitTicks(2);
             context.takeScreenshot("spotify-hud-card-large");
             context.getInput().pressKey(GLFW.GLFW_KEY_F1);
             context.runOnClient(client -> check(client.options.hideGui, "F1 did not hide the Minecraft HUD"));
             context.takeScreenshot("spotify-hud-hidden-f1");
             context.getInput().pressKey(GLFW.GLFW_KEY_F1);
             context.runOnClient(client -> check(!client.options.hideGui, "F1 did not restore the Minecraft HUD"));
+            context.runOnClient(client -> store.update(p -> p.withAppearance(PlayerPreferences.Format.SIMPLE, PlayerPreferences.Size.MEDIUM)));
+            context.getInput().pressKey(SpotifyKeys.Action.EDIT.mapping);
+            context.waitForScreen(HudEditorScreen.class);
+            var simplePlace=context.computeOnClient(client->PanelLayout.place(store.get().profile(),store.get().hudPosition(),client.screen.width,client.screen.height));
+            var simplePencil=simplePlace.template().edit();
+            cursor(context,simplePlace.x()+(simplePencil.x()+simplePencil.w()/2.0)*simplePlace.scale(),simplePlace.y()+(simplePencil.y()+simplePencil.h()/2.0)*simplePlace.scale());
+            context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+            context.waitForScreen(HudStudioScreen.class);
+            // The hidden controls are available to any preset; show one through its actual checkbox.
+            clickButton(context,"[ ]");
+            check(PanelLayout.template(store.get().profile()).visible(HudProfile.Element.ARTIST),"Simple preset could not add artist");
+            clickButton(context,"Título");
+            context.runOnClient(client->{
+                var inputs=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
+                inputs.get(0).setValue("#FFC864");
+            });
+            check(store.get().profile().colors().override(HudProfile.Element.TITLE,false)==0xFFFFC864,"Simple preset color did not persist");
+            context.takeScreenshot("spotify-simple-custom-editor");
+            clickButton(context,"Concluir");
+            context.waitForScreen(HudEditorScreen.class);
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+            context.waitForScreen(null);
             context.runOnClient(client -> store.update(p -> p.withAppearance(PlayerPreferences.Format.WIDE, PlayerPreferences.Size.MEDIUM)));
 
             context.getInput().pressKey(SpotifyKeys.Action.EDIT.mapping);
@@ -280,6 +318,10 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.takeScreenshot("spotify-inventory-resized");
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
+            // A real hotbar selection packet must reach the server before opening the next menu.
+            // Otherwise a delayed InventoryScreen close packet can close the newly opened chest
+            // on heavily loaded software-rendered runners, leaving only a client-side ghost menu.
+            acknowledgeHotbarInput(context,world);
             // An actual server-backed chest menu validates that overlay input never drops or moves
             // a carried stack, while clicks outside remain vanilla.
             context.runOnClient(client -> store.update(p -> p.withAppearance(PlayerPreferences.Format.COMPACT, PlayerPreferences.Size.SMALL)
@@ -294,11 +336,17 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.waitForScreen(ContainerScreen.class);
             testChestClicks(context, world);
             context.takeScreenshot("spotify-chest-miniplayer");
+            context.runOnClient(client->{
+                var cache=(PlaylistCache)field("playlistCache");
+                cache.put("library",LookupResult.success(java.util.List.of(new SearchItem("spotify:playlist:fixture","Fixture","",""))),System.nanoTime(),cache.epoch());
+                check(cache.get("library",System.nanoTime())!=null,"Cache setup failed");
+            });
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
         } finally {
             context.waitFor(client->SpotifyModClient.spotify().state().uri().isEmpty(),200);
             context.runOnClient(client -> {
+                check(((PlaylistCache)field("playlistCache")).get("library",System.nanoTime())==null,"World disconnect retained playlist metadata");
                 clearFixture();
                 store.update(p -> original);
                 SpotifyKeys.rebind(client, SpotifyKeys.Action.OPEN, SpotifyKeys.Action.OPEN.mapping.getDefaultKey());
@@ -325,16 +373,14 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
         context.waitForScreen(HudStudioScreen.class);
         var base=PanelLayout.template(store.get().profile()).box(HudProfile.Element.COVER);
-        clickButton(context,"[x] Capa");
+        clickButton(context,"[x]");
         check(!PanelLayout.template(store.get().profile()).visible(HudProfile.Element.COVER),"Checkbox did not hide cover");
-        clickButton(context,"[ ] Capa");
+        clickButton(context,"[ ]");
         check(PanelLayout.template(store.get().profile()).box(HudProfile.Element.COVER).equals(base),"Cover did not return to saved box");
         clickButton(context,"Cor: Menta");
         check(store.get().profile().palette()==HudProfile.Palette.VIOLET,"Palette did not update");
-        clickButton(context,"Cores RGB");
-        context.waitForScreen(HudColorsScreen.class);
-        // Cover was selected when restored; select title for a visible color preview.
-        clickButton(context,">");
+        // Direct selection in the element list exposes RGB inputs without leaving the editor.
+        clickButton(context,"Título");
         context.runOnClient(client->{
             var fields=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
             fields.get(0).setValue("#F25A42");fields.get(1).setValue("#163D64");
@@ -343,8 +389,18 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         check(colors.override(HudProfile.Element.TITLE,false)==0xFFF25A42,"Custom element foreground was not saved");
         check(colors.override(HudProfile.Element.TITLE,true)==0xFF163D64,"Custom element background was not saved");
         context.takeScreenshot("spotify-rgb-colors");
-        clickButton(context,"Concluir");
-        context.waitForScreen(HudStudioScreen.class);
+        clickButton(context,"Capa");
+        context.runOnClient(client->{
+            var fields=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
+            fields.get(0).setValue("#112233");
+        });
+        check(store.get().profile().colors().override(HudProfile.Element.COVER,false)==0xFF112233,"Inline selector did not change cover");
+        check(store.get().profile().colors().override(HudProfile.Element.TITLE,false)==0xFFF25A42,"Editing cover overwrote title color");
+        clickButton(context,"Título");
+        context.runOnClient(client->{
+            var fields=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
+            check(fields.get(0).getValue().equals("#F25A42"),"Inline editor did not restore selected color");
+        });
 
         var preview=context.computeOnClient(client->((HudStudioScreen)client.screen).preview());
         var title=preview.template().rect(HudProfile.Element.TITLE);
@@ -361,7 +417,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         cursor(context,rx-20,ry-2);context.waitTicks(2);context.getInput().releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
         check(PanelLayout.template(store.get().profile()).box(HudProfile.Element.TITLE).w()<moved.w(),"Element resize did not persist");
         context.takeScreenshot("spotify-custom-editor");
-        clickButton(context,"Perfis / JSON");
+        clickButton(context,"Perfis");
         context.waitForScreen(HudProfilesScreen.class);
         clickButton(context,"Novo perfil");
         check(store.get().hudProfiles().profiles().size()==2,"New profile not created");
@@ -400,6 +456,25 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.runOnClient(client->store.update(p->original));
     }
 
+    private static void acknowledgeHotbarInput(ClientGameTestContext context,TestSingleplayerContext world) {
+        int serverSlot=world.getServer().computeOnServer(server->server.getPlayerList().getPlayers().getFirst().getInventory().getSelectedSlot());
+        int clientSlot=context.computeOnClient(client->client.player.getInventory().getSelectedSlot());
+        int target=(serverSlot+1)%9;
+        if(target==clientSlot)target=(target+1)%9;
+        final int expected=target;
+        context.getInput().pressKey(GLFW.GLFW_KEY_1+expected);
+        context.waitFor(client->client.player.getInventory().getSelectedSlot()==expected,200);
+        long deadline=System.nanoTime()+35_000_000_000L;
+        int actual;
+        do {
+            actual=world.getServer().computeOnServer(server->server.getPlayerList().getPlayers().getFirst().getInventory().getSelectedSlot());
+            if(actual==expected)return;
+            context.waitTicks(2);
+            try{Thread.sleep(20);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new AssertionError(ex);}
+        }while(System.nanoTime()<deadline);
+        throw new AssertionError("Hotbar packet not acknowledged: expected "+expected+", got "+actual);
+    }
+
     private static void testChestClicks(ClientGameTestContext context, TestSingleplayerContext world) {
         double[] slots = context.computeOnClient(client -> {
             var screen = (ContainerScreen) client.screen;
@@ -418,6 +493,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 client.screen.width, client.screen.height));
         check(!place.contains(slots[0], slots[1]) && !place.contains(slots[2], slots[3]), "Chest slots must be outside fixture panel");
         context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().slots.getFirst().getItem().getCount() == 3, 200);
+        waitForServerChest(context,world,0,3,0,"Chest fixture was not acknowledged before pickup");
         cursor(context, slots[0], slots[1]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
         context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().getCarried().getCount() == 3, 200);
@@ -446,17 +522,18 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                                            int carried,int slot0,int slot1,String message) {
         long deadline=System.nanoTime()+35_000_000_000L;
         List<Integer> actual=List.of();
+        int expectedMenu=context.computeOnClient(client->((ContainerScreen)client.screen).getMenu().containerId);
         do {
             actual=world.getServer().computeOnServer(server->{
                 var menu=server.getPlayerList().getPlayers().getFirst().containerMenu;
-                return List.of(menu.getCarried().getCount(),menu.slots.getFirst().getItem().getCount(),menu.slots.get(1).getItem().getCount());
+                return List.of(menu.containerId,menu.getCarried().getCount(),menu.slots.getFirst().getItem().getCount(),menu.slots.get(1).getItem().getCount());
             });
-            if(actual.equals(List.of(carried,slot0,slot1)))return;
+            if(actual.equals(List.of(expectedMenu,carried,slot0,slot1)))return;
             context.waitTicks(2);
             // Yield the test driver so the server's real-time packet/tick loop gets a turn.
             try{Thread.sleep(20);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new AssertionError(ex);}
         }while(System.nanoTime()<deadline);
-        throw new AssertionError(message+": expected "+List.of(carried,slot0,slot1)+", got "+actual);
+        throw new AssertionError(message+": expected menu/carried/slot0/slot1 "+List.of(expectedMenu,carried,slot0,slot1)+", got "+actual);
     }
 
     private static void clickButton(ClientGameTestContext context, String label) {

@@ -143,7 +143,7 @@ public final class SpotifyKeys {
         String key=action.mapping.saveString();
         if(key.startsWith("key.keyboard.keypad.")) {
             String suffix=key.substring("key.keyboard.keypad.".length());
-            return "N"+switch(suffix) { case "add"->"+";case "subtract"->"-";case "decimal"->".";case "enter"->"↵";default->suffix; };
+            return switch(suffix) { case "add"->"+";case "subtract"->"-";case "decimal"->".";case "divide"->"/";case "multiply"->"*";case "equal"->"=";case "enter"->"↵";default->"N"+suffix; };
         }
         if(key.startsWith("key.mouse.")) return "M"+key.substring("key.mouse.".length());
         return action.mapping.getTranslatedKeyMessage().getString();

@@ -17,6 +17,7 @@ import java.nio.file.StandardCopyOption;
 /** Atomic JSON persistence. Only preferences are serialized; never account credentials. */
 final class ConfigFile {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Gson COMPACT = new Gson();
     private static final long MAX_BYTES = 256 * 1024;
 
     static PlayerPreferences read(Path path) throws IOException {
@@ -76,7 +77,10 @@ final class ConfigFile {
         Files.createDirectories(directory);
         Path temp = Files.createTempFile(directory, "spotify-settings-", ".tmp");
         try {
-            Files.writeString(temp, GSON.toJson(preferences) + System.lineSeparator(), StandardCharsets.UTF_8);
+            String json=GSON.toJson(preferences)+System.lineSeparator();
+            if(json.getBytes(StandardCharsets.UTF_8).length>MAX_BYTES)json=COMPACT.toJson(preferences)+System.lineSeparator();
+            if(json.getBytes(StandardCharsets.UTF_8).length>MAX_BYTES)throw new IOException("Spotify config is too large");
+            Files.writeString(temp,json,StandardCharsets.UTF_8);
             try { Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
             catch (AtomicMoveNotSupportedException e) { Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING); }
         } finally { Files.deleteIfExists(temp); }
