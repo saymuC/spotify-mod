@@ -52,6 +52,12 @@ public final class SpotifyService {
 	 * Covers download on their own thread. A playlist queues dozens of them, and putting that queue
 	 * on the playback worker would stall play/pause for seconds right after opening a playlist.
 	 */
+	private final ExecutorService currentCoverWorker = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "spotify-now-playing-cover");
+		t.setDaemon(true);
+		return t;
+	});
+
 	private final ExecutorService imageWorker = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "spotify-images");
 		t.setDaemon(true);
@@ -147,7 +153,6 @@ public final class SpotifyService {
 				state.updateAndGet(s -> s.withPosition(position));
 			}
 		}
-		ensureCover();
 	}
 
 	/** The position the UI shows, which is smoother than what librespot reports. */
@@ -173,39 +178,38 @@ public final class SpotifyService {
 	}
 
 	/**
-	 * Fetches the current track's cover once, on the worker, and registers it as a texture on the
-	 * render thread. Skips URIs already cached and the one currently in flight.
+	 * Only called when a visible player needs an image. Uses a separate worker so a slow
+	 * Spotify CDN request/JPEG decode never blocks volume or track shortcuts.
+	 * One current-cover request can be in flight; a newer track is picked up after completion.
 	 */
-	private void ensureCover() {
+	void ensureCover() {
 		PlaybackState snapshot = state.get();
 		String uri = snapshot.uri();
-		// librespot only answers with the cover once the track's metadata has arrived; asking before
-		// that returns null and would be remembered as "this track has no cover" forever.
-		if (uri.isEmpty() || snapshot.coverId().isEmpty()
-				|| CoverTextures.has(uri) || uri.equals(pendingCover)) return;
+		String cover = snapshot.coverId();
+		if (uri.isEmpty() || cover.isEmpty() || CoverTextures.has(uri) || !pendingCover.isEmpty()) return;
 		pendingCover = uri;
-		submit(() -> {
-			Player p = player;
-			byte[] bytes = null;
-			if (p != null && uri.equals(state.get().uri())) {
-				try {
-					// Re-encode off the render thread, like the list thumbnails.
-					bytes = CoverTextures.toPng(p.currentCoverImage());
-				} catch (Exception ex) { // RuntimeException too: pendingCover must never get stuck
-					SpotifyMod.LOGGER.warn("Could not fetch Spotify cover for {}", uri, ex);
-				}
-			}
-			byte[] result = bytes;
+		currentCoverWorker.execute(() -> {
+			byte[] result = downloadImage("https://i.scdn.co/image/" + cover);
 			Minecraft.getInstance().execute(() -> {
-				// Drop the bytes if the track moved on while we fetched; the next tick re-requests.
 				try {
-					if (uri.equals(state.get().uri())) CoverTextures.put(uri, result);
+					PlaybackState current = state.get();
+					if (uri.equals(current.uri()) && cover.equals(current.coverId())) CoverTextures.put(uri, result);
 				} finally {
-					if (uri.equals(pendingCover)) pendingCover = "";
+					pendingCover = "";
 				}
 			});
+		});
+	}
+
+	private byte[] downloadImage(String url) {
+		try (Response response = httpClient.newCall(new Request.Builder().url(url).build()).execute()) {
+			ResponseBody body = response.body();
+			if (!response.isSuccessful() || body == null || body.contentLength() > CoverTextures.MAX_COVER_BYTES) return null;
+			return CoverTextures.toPng(CoverTextures.readBounded(body.byteStream(), CoverTextures.MAX_COVER_BYTES));
+		} catch (Exception ex) {
+			SpotifyMod.LOGGER.warn("Could not fetch Spotify artwork", ex);
 			return null;
-		}, null);
+		}
 	}
 
 	/** Requests lyrics with a bounded retry after transient failures. */
@@ -340,8 +344,8 @@ public final class SpotifyService {
 
 	/**
 	 * A playlist's tracks, delivered on the render thread. The playlist itself comes back as proto
-	 * carrying nothing but item URIs, so names, artists and covers are fetched for all of them in a
-	 * single batched extended-metadata call. Anything that is not a track (an episode, a local
+	 * carrying item URIs, so names, artists and covers are fetched in bounded
+	 * extended-metadata batches. Anything that is not a track (an episode, a local
 	 * file) is skipped, and the playlist's own order is kept, duplicate tracks included.
 	 */
 	public void playlistTracks(String playlistUri, Consumer<LookupResult<SearchItem>> onResult) {
@@ -356,15 +360,7 @@ public final class SpotifyService {
 	public void loadImage(String url) {
 		if (url == null || url.isBlank() || CoverTextures.has(url) || pendingImages.size() >= MAX_PENDING_IMAGES || !pendingImages.add(url)) return;
 		imageWorker.execute(() -> {
-			byte[] png = null;
-			try (Response resp = httpClient.newCall(new Request.Builder().url(url).build()).execute()) {
-				// The JPEG -> PNG re-encode happens here, off the render thread.
-				if (resp.isSuccessful() && resp.body() != null)
-					png = CoverTextures.toPng(resp.body().bytes());
-			} catch (Exception ex) {
-				SpotifyMod.LOGGER.warn("Could not fetch image {}", url, ex);
-			}
-			byte[] result = png;
+			byte[] result = downloadImage(url);
 			Minecraft.getInstance().execute(() -> {
 				try {
 					CoverTextures.put(url, result);
@@ -405,8 +401,12 @@ public final class SpotifyService {
 		submit(() -> {
 			Player p = player;
 			if (canControlTrack(p)) {
-				if (previousPress.press(state.get().uri(), pressedAt) == PreviousPress.Action.PREVIOUS) p.previous();
-				else p.seek(0);
+				if (previousPress.press(state.get().uri(), pressedAt) == PreviousPress.Action.PREVIOUS) {
+					// librespot itself restarts instead of skipping back when position >= 3s.
+					// Re-anchor even if this second command sat in the worker queue.
+					p.seek(0);
+					p.previous();
+				} else p.seek(0);
 			} else previousPress.reset();
 			return null;
 		}, null);

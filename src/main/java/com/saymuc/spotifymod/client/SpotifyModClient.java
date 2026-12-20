@@ -19,6 +19,7 @@ import net.minecraft.network.chat.Component;
 public class SpotifyModClient implements ClientModInitializer {
 	private static SpotifyService spotify;
 	private static PreferencesStore preferences;
+	private static boolean reconnecting; // client thread only
 
 	@Override
 	public void onInitializeClient() {
@@ -34,6 +35,7 @@ public class SpotifyModClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			spotify.tick();
 			SpotifyKeys.tick(client, spotify, preferences);
+			if (MiniPlayers.needsCover(client, spotify, preferences.get())) spotify.ensureCover();
 			if (MiniPlayers.needsLyrics(client, spotify, preferences.get())) spotify.ensureLyrics();
 		});
 	}
@@ -151,7 +153,10 @@ public class SpotifyModClient implements ClientModInitializer {
 
 	/** Explicit reconnect from settings, without deleting credentials. */
 	static void reconnectFromSettings(net.minecraft.client.gui.screens.Screen parent) {
+		if (reconnecting) return;
+		reconnecting = true;
 		spotify.reconnect(url -> Minecraft.getInstance().setScreen(new SpotifyLoginScreen(url)), ex -> {
+			reconnecting = false;
 			Minecraft mc = Minecraft.getInstance();
 			if (mc.screen instanceof SpotifyLoginScreen) mc.setScreen(parent);
 			if (ex != null) {

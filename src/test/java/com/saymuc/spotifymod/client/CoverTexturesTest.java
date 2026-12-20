@@ -53,9 +53,38 @@ class CoverTexturesTest {
 		assertNull(CoverTextures.get("spotify:track:never-seen"));
 	}
 
+	@Test
+	void largeCoversAreBoundedBeforeGpuUpload() throws IOException {
+		for (String format : new String[]{"png", "jpg"}) {
+			byte[] source = imageBytes(format, 1080, 540);
+			byte[] png = CoverTextures.toPng(source);
+			assertNotNull(png);
+			BufferedImage result = ImageIO.read(new ByteArrayInputStream(png));
+			assertTrue(result.getWidth() <= CoverTextures.MAX_TEXTURE_EDGE);
+			assertTrue(result.getHeight() <= CoverTextures.MAX_TEXTURE_EDGE);
+			assertEquals(2.0, (double) result.getWidth() / result.getHeight(), 0.01);
+		}
+	}
+
+	@Test
+	void excessiveImageDimensionsAreRejected() throws IOException {
+		assertNull(CoverTextures.toPng(imageBytes("png", 4097, 1)));
+		assertNull(CoverTextures.toPng(new byte[CoverTextures.MAX_COVER_BYTES + 1]));
+	}
+
+	@Test
+	void streamsWithoutContentLengthAreBounded() throws IOException {
+		assertEquals(3, CoverTextures.readBounded(new ByteArrayInputStream(new byte[3]), 3).length);
+		assertNull(CoverTextures.readBounded(new ByteArrayInputStream(new byte[4]), 3));
+		assertEquals(2, CoverTextures.readBounded(new ByteArrayInputStream(new byte[2]), 3).length);
+	}
+
 	/** A tiny valid image in the given format, written with the JDK's own encoders. */
 	private static byte[] imageBytes(String format) throws IOException {
-		BufferedImage image = new BufferedImage(2, 3, BufferedImage.TYPE_INT_RGB);
+		return imageBytes(format, 2, 3);
+	}
+	private static byte[] imageBytes(String format, int width, int height) throws IOException {
+		BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		assertTrue(ImageIO.write(image, format, out), "no " + format + " writer available");
 		return out.toByteArray();

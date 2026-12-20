@@ -43,12 +43,13 @@ final class MiniPlayers {
             });
             ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
                 if (!visible(client, s, spotify, store.get())) return true;
-                // Never intercept a slot placement while the cursor carries a vanilla item.
-                if (s instanceof AbstractContainerScreen<?> container && !container.getMenu().getCarried().isEmpty()) return true;
+                // Overlay presses are never forwarded into slots or the outside-inventory drop area.
+                // When carrying an item, keep the grip draggable but disable transport controls.
+                boolean carrying = s instanceof AbstractContainerScreen<?> container && !container.getMenu().getCarried().isEmpty();
                 var prefs = store.get();
                 var placement = place(prefs, editor, pointer, s);
                 if (!pointer.press(placement, event.x(), event.y(), event.button(), position(prefs, editor))) return true;
-                if (event.button() == 0) perform(placement, event.x(), event.y(), spotify, store);
+                if (event.button() == 0 && !carrying) perform(placement, event.x(), event.y(), spotify, store);
                 return false;
             });
             ScreenMouseEvents.allowMouseDrag(screen).register((s, event, dx, dy) ->
@@ -80,10 +81,13 @@ final class MiniPlayers {
         }
     }
 
+    static boolean needsCover(Minecraft client, SpotifyService spotify, PlayerPreferences prefs) {
+        return client.screen instanceof SpotifyScreen || hudVisible(client, spotify, prefs)
+                || client.screen != null && visible(client, client.screen, spotify, prefs);
+    }
+
     static boolean needsLyrics(Minecraft client, SpotifyService spotify, PlayerPreferences prefs) {
-        return client.screen instanceof SpotifyScreen || prefs.lyricsEnabled()
-                && (hudVisible(client, spotify, prefs)
-                || client.screen != null && visible(client, client.screen, spotify, prefs));
+        return client.screen instanceof SpotifyScreen || prefs.lyricsEnabled() && needsCover(client, spotify, prefs);
     }
 
     private static boolean hudVisible(Minecraft client, SpotifyService spotify, PlayerPreferences prefs) {

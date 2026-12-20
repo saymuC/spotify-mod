@@ -15,7 +15,7 @@ sizes and three placements, hit testing, progress seeking, drag capture and
 clamping, key-repeat suppression, previous double-tap timing and immutable
 preferences. It also exercises 120,000 layout calculations. JUnit additionally
 tests atomic configuration persistence, malformed fields, burst saves and
-logarithmic lyric lookup. A 5-second JUnit budget catches gross CPU layout
+logarithmic lyric lookup, bounded cover response bytes and texture dimensions. A 5-second JUnit budget catches gross CPU layout
 regressions; the printed benchmark is not a Minecraft FPS measurement.
 
 ## Runtime acceptance (requires Minecraft 1.21.11, Fabric API and a Premium account)
@@ -48,7 +48,7 @@ Keep credentials and tokens out of screenshots and logs.
 | Transport | Test pause/resume, next, a single previous press (restart), double press within 400ms (previous), slower separate presses, and rapid volume presses at 0/100% |
 | No playback/connection | Open HUD editor and inventory before/after disconnect; no crash or unsolicited authentication |
 | World screens | Inventory, creative inventory, crafting, chest, furnace, villager, horse, anvil, book and sign; verify overlay position, lyrics, controls and clicks outside its bounds |
-| Container safety | Drag inside overlay and release outside; begin a slot drag outside and release inside; place a carried item; no phantom stack actions |
+| Container safety | Drag inside overlay and release outside; begin a slot drag outside and release inside; click the overlay while carrying an item (must not drop/move it), then place it outside the panel; no phantom stack actions |
 | Config | Edit name/quality and reconnect; verify device name in Spotify Connect, valid audio, preference persistence; test missing/corrupt config using a clean profile |
 | Performance | With a real track compare baseline/HUD/overlay FPS and frame time using F3, after warmup and across GUI scales; inspect GC/heap/VRAM and frame spikes while dragging or switching tracks |
 | Multi-hour session | Monitor heap, GPU usage, FPS, sound and disconnect/reconnect behavior |
@@ -61,8 +61,10 @@ actually hears audio and verifies the interactions in Minecraft.
 
 `./gradlew runClientGameTest` (JDK 25+, graphics display; Linux CI uses Xvfb)
 launches a real client and a temporary singleplayer world. The test mod injects
-an offline playback snapshot, exercises native key input, in-mod rebinds,
-both-way key mapping visibility, all format/size combinations, and real
-pointer drags in the HUD editor and inventory with a window resize.
+an offline playback snapshot, generated cover texture and synchronized lyric
+fixture, exercises native key input, settings edits and in-mod rebinds,
+both-way key mapping visibility, all format/size combinations, F1 hiding,
+real pointer drags in the HUD editor and inventory with a window resize,
+and a server-backed chest's actual slot/pointer safety.
 Screenshots and logs are uploaded. No Spotify credentials are used; audio,
 live Spotify interactions and render FPS still require the runtime checklist.

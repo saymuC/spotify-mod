@@ -7,10 +7,13 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
@@ -22,6 +25,9 @@ import java.time.Duration;
 public final class CoverTextures {
 	/** How many decoded covers may stay on the GPU at once. */
 	private static final int MAX_COVERS = 128;
+	static final int MAX_COVER_BYTES = 8 * 1024 * 1024;
+	static final int MAX_TEXTURE_EDGE = 384;
+	private static final int MAX_SOURCE_EDGE = 4096;
 
 	private static final CoverCache<String, Identifier> CACHE = new CoverCache<>(
             MAX_COVERS, Duration.ofSeconds(30).toNanos(), System::nanoTime,
@@ -59,22 +65,39 @@ public final class CoverTextures {
 		}
 	}
 
+	/** Bounded input, including HTTP responses without a Content-Length header. */
+	static byte[] readBounded(InputStream input, int limit) throws IOException {
+		byte[] raw = input.readNBytes(limit + 1);
+		return raw.length > limit ? null : raw;
+	}
+
 	/**
-	 * Spotify serves covers as JPEG, which {@link NativeImage#read} does not understand, so anything
-	 * that is not already PNG is re-encoded. This is the slow part (tens of ms per cover), and it is
-	 * pure CPU with no GL, so it runs on the download thread: decoding a whole playlist of covers on
-	 * the render thread stalls the game for seconds. Returns {@code null} if the bytes are unusable.
+	 * Preflights dimensions, then downsamples on the download thread before texture registration.
+	 * A 384px edge is enough for the largest panel and bounds the cache's raw RGBA pixels to
+	 * about 72 MiB for 128 square covers (excluding driver overhead). Small PNGs pass through.
 	 */
 	public static byte[] toPng(byte[] bytes) {
 		if (bytes == null || bytes.length == 0) return bytes;
-		if (bytes.length > 8 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N'
-				&& bytes[3] == 'G') return bytes;
-		try {
-			BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
-			if (image == null) return null;
-			ByteArrayOutputStream png = new ByteArrayOutputStream();
-			return ImageIO.write(image, "png", png) ? png.toByteArray() : null;
-		} catch (IOException notAnImage) {
+		if (bytes.length > MAX_COVER_BYTES) return null;
+		try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+			var readers = ImageIO.getImageReaders(input);
+			if (!readers.hasNext()) return null;
+			ImageReader reader = readers.next();
+			try {
+				reader.setInput(input, true, true);
+				int width = reader.getWidth(0), height = reader.getHeight(0);
+				int edge = Math.max(width, height);
+				if (width <= 0 || height <= 0 || edge > MAX_SOURCE_EDGE) return null;
+				if (edge <= MAX_TEXTURE_EDGE && reader.getFormatName().equalsIgnoreCase("png")) return bytes;
+				int step = Math.max(1, (edge + MAX_TEXTURE_EDGE - 1) / MAX_TEXTURE_EDGE);
+				var params = reader.getDefaultReadParam();
+				params.setSourceSubsampling(step, step, 0, 0);
+				BufferedImage image = reader.read(0, params);
+				if (image == null) return null;
+				ByteArrayOutputStream png = new ByteArrayOutputStream();
+				return ImageIO.write(image, "png", png) ? png.toByteArray() : null;
+			} finally { reader.dispose(); }
+		} catch (IOException | RuntimeException notAnImage) {
 			return null;
 		}
 	}

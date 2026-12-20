@@ -49,7 +49,7 @@ again.
 
 The HUD appears while a track is active, honors Minecraft's hide-HUD setting (F1),
 and uses three layouts (compact, wide strip, card) and three sizes (small, medium,
-large). The same panel is available in world-interaction screens, including
+large), with compact/small as the unobtrusive default. The same panel is available in world-interaction screens, including
 inventory, chests, crafting menus, signs and books. Drag its top handle to move
 it; controls inside the panel do not click through to inventory slots. The
 full Spotify screen remains fixed.
@@ -62,7 +62,7 @@ native key mappings, persisted by Minecraft in `options.txt`.
 |---|---|
 | O | Open full Spotify UI |
 | M | Toggle mini-player HUD |
-| Numpad Enter | Move HUD (drag handle; Esc to return) |
+| Numpad Enter | Move HUD (drag handle; R resets; Esc to return) |
 | Numpad 6 | Next |
 | Numpad 4 | Restart track; double press within 400 ms = previous |
 | Numpad 5 | Pause / resume |
@@ -80,8 +80,8 @@ Preferences are stored in `config/spotify-mod/config.json`, for example:
   "hudEnabled": true,
   "screenPlayerEnabled": true,
   "lyricsEnabled": true,
-  "format": "WIDE",
-  "size": "MEDIUM",
+  "format": "COMPACT",
+  "size": "SMALL",
   "hudPosition": {"x": 1.0, "y": 0.0},
   "screenPosition": {"x": 0.0, "y": 0.0}
 }

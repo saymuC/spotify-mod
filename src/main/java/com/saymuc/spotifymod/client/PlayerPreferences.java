@@ -20,13 +20,13 @@ record PlayerPreferences(String deviceName, Quality audioQuality, boolean hudEna
     }
 
     static final PlayerPreferences DEFAULT = new PlayerPreferences(DEFAULT_DEVICE, Quality.NORMAL,
-            true, true, true, Format.WIDE, Size.MEDIUM, new Position(1, 0), new Position(0, 0));
+            true, true, true, Format.COMPACT, Size.SMALL, new Position(1, 0), new Position(0, 0));
 
     PlayerPreferences {
         deviceName = cleanDeviceName(deviceName);
         if (audioQuality == null) audioQuality = Quality.NORMAL;
-        if (format == null) format = Format.WIDE;
-        if (size == null) size = Size.MEDIUM;
+        if (format == null) format = Format.COMPACT;
+        if (size == null) size = Size.SMALL;
         if (hudPosition == null) hudPosition = new Position(1, 0);
         if (screenPosition == null) screenPosition = new Position(0, 0);
     }

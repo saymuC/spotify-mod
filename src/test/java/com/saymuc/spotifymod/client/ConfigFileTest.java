@@ -45,7 +45,7 @@ class ConfigFileTest {
         assertFalse(p.hudEnabled());
         assertTrue(p.screenPlayerEnabled());
         assertEquals(PlayerPreferences.Format.CARD, p.format());
-        assertEquals(PlayerPreferences.Size.MEDIUM, p.size());
+        assertEquals(PlayerPreferences.DEFAULT.size(), p.size());
         assertEquals(new PlayerPreferences.Position(1, 0), p.hudPosition());
         assertEquals(new PlayerPreferences.Position(0, .5), p.screenPosition());
     }

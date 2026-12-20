@@ -49,7 +49,9 @@ final class MiniPlayerPanel {
             }
 
             String track = state.title().isBlank() ? (spotify.isConnected() ? "Nada tocando" : "Spotify desconectado") : state.title();
-            String performer = state.artist().isBlank() ? (preview ? "Prévia do miniplayer" : "Abra O para conectar") : state.artist();
+            String performer = state.artist().isBlank()
+                    ? (preview ? "Prévia do miniplayer" : "Abra " + SpotifyKeys.Action.OPEN.mapping.getTranslatedKeyMessage().getString())
+                    : state.artist();
             int textWidth = w - geometry.textX() - 8;
             g.drawString(font, title.fit(font, track, textWidth), geometry.textX(), geometry.titleY(), TEXT, false);
             g.drawString(font, artist.fit(font, performer, textWidth), geometry.textX(), geometry.artistY(), MUTED, false);

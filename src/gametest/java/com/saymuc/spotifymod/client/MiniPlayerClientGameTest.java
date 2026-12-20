@@ -7,10 +7,22 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.Arrays;
+import java.util.List;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import javax.imageio.ImageIO;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Runs in an actual Minecraft client/world, with a synthetic local track (no Spotify account/network). */
@@ -34,11 +46,28 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
             context.waitForScreen(SpotifyScreen.class);
             context.takeScreenshot("spotify-full-screen");
-            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
-            context.waitForScreen(null);
+            clickButton(context, "Configurações");
+            context.waitForScreen(SpotifySettingsScreen.class);
+
+            // Exercise the actual settings input and button before navigating to the binding editor.
+            double[] edit = context.computeOnClient(client -> {
+                EditBox box = client.screen.children().stream().filter(EditBox.class::isInstance)
+                        .map(EditBox.class::cast).findFirst().orElseThrow();
+                return new double[]{box.getX() + box.getWidth() / 2.0, box.getY() + box.getHeight() / 2.0};
+            });
+            cursor(context, edit[0], edit[1]);
+            context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+            context.getInput().holdControl();
+            context.getInput().pressKey(GLFW.GLFW_KEY_A);
+            context.getInput().releaseControl();
+            context.getInput().typeChars("Fixture device");
+            clickButton(context, "Qualidade: Normal");
+            check(store.get().audioQuality() == PlayerPreferences.Quality.HIGH, "Quality button did not update preference");
+            check(store.get().deviceName().equals("Fixture device"), "Device edit did not update preference");
+            context.takeScreenshot("spotify-settings");
 
             // Edit the actual mapping via a real click + key press in the dedicated UI.
-            context.setScreen(() -> new SpotifyKeybindScreen(null));
+            clickButton(context, "Atalhos / teclas");
             context.waitForScreen(SpotifyKeybindScreen.class);
             double[] button = context.computeOnClient(client -> {
                 Button first = client.screen.children().stream().filter(Button.class::isInstance)
@@ -66,7 +95,10 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.takeScreenshot("spotify-keybindings");
             context.setScreen(() -> null);
             context.waitForScreen(null);
-            context.runOnClient(client -> installFixture());
+            context.runOnClient(client -> {
+                installFixture();
+                store.update(p -> p.withLyrics(true));
+            });
 
             context.getInput().pressKey(SpotifyKeys.Action.MINI.mapping);
             check(!store.get().hudEnabled(), "HUD key did not turn off HUD");
@@ -77,12 +109,22 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             for (var format : PlayerPreferences.Format.values()) for (var size : PlayerPreferences.Size.values()) {
                 context.runOnClient(client -> store.update(p -> p.withAppearance(format, size)));
                 context.waitTicks(2);
+                if (size == PlayerPreferences.Size.MEDIUM)
+                    context.takeScreenshot("spotify-hud-" + format.name().toLowerCase(java.util.Locale.ROOT));
             }
             context.takeScreenshot("spotify-hud-card-large");
+            context.getInput().pressKey(GLFW.GLFW_KEY_F1);
+            context.runOnClient(client -> check(client.options.hideGui, "F1 did not hide the Minecraft HUD"));
+            context.takeScreenshot("spotify-hud-hidden-f1");
+            context.getInput().pressKey(GLFW.GLFW_KEY_F1);
+            context.runOnClient(client -> check(!client.options.hideGui, "F1 did not restore the Minecraft HUD"));
             context.runOnClient(client -> store.update(p -> p.withAppearance(PlayerPreferences.Format.WIDE, PlayerPreferences.Size.MEDIUM)));
 
             context.getInput().pressKey(SpotifyKeys.Action.EDIT.mapping);
             context.waitForScreen(HudEditorScreen.class);
+            dragPanel(context, true, .12, .72);
+            context.getInput().pressKey(GLFW.GLFW_KEY_R);
+            check(store.get().hudPosition().equals(PlayerPreferences.DEFAULT.hudPosition()), "Reset hotkey did not restore HUD origin");
             dragPanel(context, true, .12, .72);
             context.takeScreenshot("spotify-hud-position");
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
@@ -92,12 +134,33 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(options -> options.keyInventory);
             context.waitFor(client -> client.screen instanceof AbstractContainerScreen<?>, 120);
             dragPanel(context, false, .72, .68);
+            clickLyrics(context, false);
+            check(!store.get().lyricsEnabled(), "Inventory lyric button did not toggle");
+            clickLyrics(context, false);
+            check(store.get().lyricsEnabled(), "Inventory lyric button did not restore lyrics");
             context.takeScreenshot("spotify-inventory-miniplayer");
             context.getInput().resizeWindow(854, 480);
             context.waitTicks(5);
             dragPanel(context, false, .2, .2);
             context.takeScreenshot("spotify-inventory-resized");
-            context.setScreen(() -> null);
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+            context.waitForScreen(null);
+            // An actual server-backed chest menu validates that overlay input never drops or moves
+            // a carried stack, while clicks outside remain vanilla.
+            context.runOnClient(client -> store.update(p -> p.withAppearance(PlayerPreferences.Format.COMPACT, PlayerPreferences.Size.SMALL)
+                    .withPosition(false, new PlayerPreferences.Position(1, 0))));
+            world.getServer().runOnServer(server -> {
+                var chest = new SimpleContainer(27);
+                chest.setItem(0, new ItemStack(Items.STONE, 3));
+                server.getPlayerList().getPlayers().getFirst().openMenu(new SimpleMenuProvider(
+                        (id, inventory, player) -> ChestMenu.threeRows(id, inventory, chest),
+                        Component.literal("Fixture chest")));
+            });
+            context.waitForScreen(ContainerScreen.class);
+            testChestClicks(context);
+            context.takeScreenshot("spotify-chest-miniplayer");
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+            context.waitForScreen(null);
         } finally {
             context.runOnClient(client -> {
                 clearFixture();
@@ -105,6 +168,55 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 SpotifyKeys.rebind(client, SpotifyKeys.Action.OPEN, SpotifyKeys.Action.OPEN.mapping.getDefaultKey());
             });
         }
+    }
+
+    private static void testChestClicks(ClientGameTestContext context) {
+        double[] slot = context.computeOnClient(client -> {
+            var screen = (ContainerScreen) client.screen;
+            var first = screen.getMenu().slots.getFirst();
+            try {
+                var left = AbstractContainerScreen.class.getDeclaredField("leftPos");
+                var top = AbstractContainerScreen.class.getDeclaredField("topPos");
+                left.setAccessible(true); top.setAccessible(true);
+                return new double[]{left.getInt(screen) + first.x + 8.0, top.getInt(screen) + first.y + 8.0};
+            } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+        });
+        var p = SpotifyModClient.preferences().get();
+        var place = context.computeOnClient(client -> PanelLayout.place(p.format(), p.size(), p.screenPosition(),
+                client.screen.width, client.screen.height));
+        check(!place.contains(slot[0], slot[1]), "Chest slot must be outside fixture panel");
+        cursor(context, slot[0], slot[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().getCarried().getCount() == 3, 100);
+        clickLyrics(context, false);
+        context.runOnClient(client -> check(((ContainerScreen) client.screen).getMenu().getCarried().getCount() == 3,
+                "Overlay click passed through and moved/dropped a carried stack"));
+        check(SpotifyModClient.preferences().get().lyricsEnabled(), "Transport activated while carrying an item");
+        cursor(context, slot[0], slot[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().getCarried().isEmpty(), 100);
+        context.runOnClient(client -> check(((ContainerScreen) client.screen).getMenu().slots.getFirst().getItem().getCount() == 3,
+                "Vanilla chest slot was not restored"));
+    }
+
+    private static void clickButton(ClientGameTestContext context, String label) {
+        double[] pos = context.computeOnClient(client -> {
+            Button button = client.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                    .filter(b -> b.getMessage().getString().equals(label)).findFirst().orElseThrow();
+            return new double[]{button.getX() + button.getWidth() / 2.0, button.getY() + button.getHeight() / 2.0};
+        });
+        cursor(context, pos[0], pos[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+    }
+
+    private static void clickLyrics(ClientGameTestContext context, boolean hud) {
+        var p = SpotifyModClient.preferences().get();
+        var place = context.computeOnClient(client -> PanelLayout.place(p.format(), p.size(),
+                hud ? p.hudPosition() : p.screenPosition(), client.screen.width, client.screen.height));
+        var button = place.template().control(5);
+        cursor(context, place.x() + (button.x() + button.w() / 2.0) * place.scale(),
+                place.y() + (button.y() + button.h() / 2.0) * place.scale());
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
     }
 
     private static void dragPanel(ClientGameTestContext context, boolean hud, double x, double y) {
@@ -138,20 +250,53 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.waitTick();
     }
 
+    private static final String URI = "spotify:track:fixture";
+
     private static void installFixture() {
-        state().set(PlaybackState.EMPTY.withTrack("spotify:track:fixture", "Fixture track", "Offline artist",
-                "Test album", 180000, "").withPosition(42000).withPlaying(true).withVolume(35));
+        state().set(PlaybackState.EMPTY.withTrack(URI, "Fixture track", "Offline artist",
+                "Test album", 180000, "fixture").withPosition(42000).withPlaying(true).withVolume(35));
+        ((Playhead) field("playhead")).anchor(42000, System.nanoTime());
+        // Fill the actual texture cache with a generated, non-musical cover; no remote fetch.
+        try {
+            BufferedImage cover = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+            for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) {
+                int color = ((40 + x * 2) << 16) | ((80 + y * 2) << 8) | (120 + (x + y) / 4);
+                cover.setRGB(x, y, color);
+            }
+            ByteArrayOutputStream png = new ByteArrayOutputStream();
+            ImageIO.write(cover, "png", png);
+            CoverTextures.put(URI, png.toByteArray());
+            check(CoverTextures.get(URI) != null, "Fixture cover did not register as a texture");
+        } catch (Exception e) { throw new AssertionError(e); }
+
+        // Prime the same request state production uses, so rendering synchronized test lyrics
+        // does not contact LRCLIB.
+        LyricsRequests requests = (LyricsRequests) field("lyricsRequests");
+        long now = System.nanoTime();
+        var ticket = requests.begin(URI, now);
+        check(ticket != null && requests.complete(ticket, false, now), "Could not seed lyrics fixture");
+        lyrics().set(new Lyrics(URI, false, List.of(new Lyrics.Line(0, "First fixture line"),
+                new Lyrics.Line(40000, "Synchronized test lyric"), new Lyrics.Line(80000, "Next fixture line"))));
     }
 
-    private static void clearFixture() { state().set(PlaybackState.EMPTY); }
+    private static void clearFixture() {
+        state().set(PlaybackState.EMPTY);
+        lyrics().set(Lyrics.NONE);
+        ((LyricsRequests) field("lyricsRequests")).reset();
+        ((Playhead) field("playhead")).reset();
+    }
 
     @SuppressWarnings("unchecked")
-    private static AtomicReference<PlaybackState> state() {
+    private static AtomicReference<PlaybackState> state() { return (AtomicReference<PlaybackState>) field("state"); }
+    @SuppressWarnings("unchecked")
+    private static AtomicReference<Lyrics> lyrics() { return (AtomicReference<Lyrics>) field("lyrics"); }
+
+    private static Object field(String name) {
         try {
             // Test-only injection, so production code has no test backdoor and no credentials.
-            var field = SpotifyService.class.getDeclaredField("state");
+            var field = SpotifyService.class.getDeclaredField(name);
             field.setAccessible(true);
-            return (AtomicReference<PlaybackState>) field.get(SpotifyModClient.spotify());
+            return field.get(SpotifyModClient.spotify());
         } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
     }
 
