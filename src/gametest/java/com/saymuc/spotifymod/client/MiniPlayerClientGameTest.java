@@ -174,7 +174,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                         Component.literal("Fixture chest")));
             });
             context.waitForScreen(ContainerScreen.class);
-            testChestClicks(context);
+            testChestClicks(context, world);
             context.takeScreenshot("spotify-chest-miniplayer");
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
@@ -187,33 +187,50 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         }
     }
 
-    private static void testChestClicks(ClientGameTestContext context) {
-        double[] slot = context.computeOnClient(client -> {
+    private static void testChestClicks(ClientGameTestContext context, TestSingleplayerContext world) {
+        double[] slots = context.computeOnClient(client -> {
             var screen = (ContainerScreen) client.screen;
             var first = screen.getMenu().slots.getFirst();
+            var second = screen.getMenu().slots.get(1);
             try {
                 var left = AbstractContainerScreen.class.getDeclaredField("leftPos");
                 var top = AbstractContainerScreen.class.getDeclaredField("topPos");
                 left.setAccessible(true); top.setAccessible(true);
-                return new double[]{left.getInt(screen) + first.x + 8.0, top.getInt(screen) + first.y + 8.0};
+                return new double[]{left.getInt(screen) + first.x + 8.0, top.getInt(screen) + first.y + 8.0,
+                        left.getInt(screen) + second.x + 8.0, top.getInt(screen) + second.y + 8.0};
             } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
         });
         var p = SpotifyModClient.preferences().get();
         var place = context.computeOnClient(client -> PanelLayout.place(p.format(), p.size(), p.screenPosition(),
                 client.screen.width, client.screen.height));
-        check(!place.contains(slot[0], slot[1]), "Chest slot must be outside fixture panel");
-        cursor(context, slot[0], slot[1]);
+        check(!place.contains(slots[0], slots[1]) && !place.contains(slots[2], slots[3]), "Chest slots must be outside fixture panel");
+        context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().slots.getFirst().getItem().getCount() == 3, 200);
+        cursor(context, slots[0], slots[1]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
-        context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().getCarried().getCount() == 3, 100);
+        context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().getCarried().getCount() == 3, 200);
         clickLyrics(context, false);
         context.runOnClient(client -> check(((ContainerScreen) client.screen).getMenu().getCarried().getCount() == 3,
                 "Overlay click passed through and moved/dropped a carried stack"));
         check(SpotifyModClient.preferences().get().lyricsEnabled(), "Transport activated while carrying an item");
-        cursor(context, slot[0], slot[1]);
+        context.takeScreenshot("spotify-chest-carrying");
+        // Use a different empty slot: clicking the same slot immediately is vanilla's
+        // double-click collect gesture, not a deterministic place-item operation.
+        cursor(context, slots[2], slots[3]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
-        context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().getCarried().isEmpty(), 100);
-        context.runOnClient(client -> check(((ContainerScreen) client.screen).getMenu().slots.getFirst().getItem().getCount() == 3,
-                "Vanilla chest slot was not restored"));
+        context.waitFor(client -> {
+            var menu = ((ContainerScreen) client.screen).getMenu();
+            return menu.getCarried().isEmpty() && menu.slots.get(1).getItem().getCount() == 3;
+        }, 200);
+        boolean serverPreserved = false;
+        for (int tick = 0; tick < 200 && !serverPreserved; tick++) {
+            serverPreserved = world.getServer().computeOnServer(server -> {
+                var menu = server.getPlayerList().getPlayers().getFirst().containerMenu;
+                return menu.getCarried().isEmpty() && menu.slots.getFirst().getItem().isEmpty()
+                        && menu.slots.get(1).getItem().getCount() == 3;
+            });
+            if (!serverPreserved) context.waitTick();
+        }
+        check(serverPreserved, "Authoritative server did not preserve all three items");
     }
 
     private static void clickButton(ClientGameTestContext context, String label) {
