@@ -55,6 +55,8 @@ public class SpotifyScreen extends Screen {
 	/** The whole library Spotify returned; {@link #filterText} narrows it down into {@link #results}. */
 	private List<SearchItem> libraryItems = List.of();
 	private LookupResult.Status libraryStatus = LookupResult.Status.SUCCESS;
+	private boolean libraryLoading;
+	private boolean connectedWidgets;
 	private String status = "";
 
 	private Mode mode = Mode.SEARCH;
@@ -96,7 +98,23 @@ public class SpotifyScreen extends Screen {
 		lyricsTop = PANEL_TOP + 8;
 		lyricsBottom = PANEL_TOP + PANEL_H - 26;
 
-		if (!spotify.isConnected()) {
+		boolean connected = spotify.isConnected();
+		if (connectedWidgets != connected) {
+			// Also reset when an asynchronous connection transition coincides with a resize.
+			request++;
+			mode = Mode.SEARCH;
+			openName = openImage = searchText = filterText = status = "";
+			results = libraryItems = List.of();
+			libraryLoading = false;
+		}
+		connectedWidgets = connected;
+		searchBox = null;
+		filterBox = null;
+		list = null;
+		seekSlider = null;
+		playPauseButton = null;
+		shuffleButton = null;
+		if (!connectedWidgets) {
 			this.addRenderableWidget(Button.builder(Component.literal("Conectar ao Spotify"),
 							b -> SpotifyModClient.connectFromUi())
 					.bounds(this.width / 2 - 100, PANEL_TOP + PANEL_H / 2 + 20, 200, 20).build());
@@ -123,10 +141,6 @@ public class SpotifyScreen extends Screen {
 		// it cannot end up sitting on top of the shuffle button, and it costs no vertical space.
 		this.addRenderableWidget(tab());
 
-		// Widgets are rebuilt on every init, so drop the stale reference a previous mode left behind:
-		// a removed EditBox keeps reporting isFocused(), which would let Enter search from the library.
-		searchBox = null;
-		filterBox = null;
 		if (mode == Mode.SEARCH) {
 			searchBox = new EditBox(this.font, left, searchY, right - left - 64, 20, Component.literal("Buscar"));
 			searchBox.setMaxLength(200);
@@ -234,10 +248,12 @@ public class SpotifyScreen extends Screen {
 	private void loadLibrary() {
 		libraryItems = List.of();
 		libraryStatus = LookupResult.Status.SUCCESS;
+		libraryLoading = true;
 		status = "Carregando suas playlists...";
 		int id = ++request;
 		spotify.library(result -> {
 			if (id != request) return;
+			libraryLoading = false;
 			libraryItems = result.items();
 			libraryStatus = result.status();
 			applyFilter();
@@ -253,10 +269,7 @@ public class SpotifyScreen extends Screen {
 				.filter(item -> item.title().toLowerCase(Locale.ROOT).contains(query)).toList();
 		results = shown;
 		if (list != null) list.setResults(shown);
-		if (libraryStatus == LookupResult.Status.FAILED) status = "Falha ao carregar biblioteca.";
-		else if (libraryStatus == LookupResult.Status.PARTIAL) status = "Biblioteca parcial. Algumas playlists falharam.";
-		else if (!shown.isEmpty()) status = "";
-		else status = libraryItems.isEmpty() ? "Nenhuma playlist encontrada." : "Nenhuma playlist com esse nome.";
+		status = LibraryView.status(libraryLoading, libraryStatus, libraryItems.isEmpty(), shown.isEmpty());
 	}
 
 	private void openPlaylist(SearchItem playlist) {
@@ -278,6 +291,8 @@ public class SpotifyScreen extends Screen {
 				case SUCCESS -> results.isEmpty() ? "Playlist vazia." : "";
 			};
 			if (list != null) list.setResults(results);
+			if (result.status() == LookupResult.Status.PARTIAL)
+				SpotifyModClient.showToast(Component.literal(status));
 		});
 	}
 
@@ -294,7 +309,8 @@ public class SpotifyScreen extends Screen {
 		// playlist at that point — librespot's Player.load has no start-at-track overload.
 		spotify.play(item.uri(), ex -> {
 			if (ex == null) SpotifyModClient.showToast(Component.literal("Carregando: " + item.title()));
-			else SpotifyModClient.showToast(Component.literal("Falha ao iniciar reprodução.").withStyle(ChatFormatting.RED));
+			else SpotifyModClient.showToast(Component.literal(ex.getMessage() == null ? "Falha ao iniciar reprodução."
+					: ex.getMessage()).withStyle(ChatFormatting.RED));
 		});
 	}
 
@@ -314,7 +330,9 @@ public class SpotifyScreen extends Screen {
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-		if (!spotify.isConnected()) {
+		// Login/disconnect can finish while this screen is open.
+		if (connectedWidgets != spotify.isConnected()) rebuildWidgets();
+		if (!connectedWidgets) {
 			graphics.fill(left, PANEL_TOP, right, PANEL_TOP + PANEL_H, 0x90000000);
 			graphics.drawCenteredString(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
 			graphics.drawCenteredString(this.font,
@@ -376,7 +394,7 @@ public class SpotifyScreen extends Screen {
 		int middle = (lyricsTop + lyricsBottom) / 2;
 		if (lyrics.lines().isEmpty()) {
 			if (!lyrics.searching())
-				graphics.drawCenteredString(this.font, Component.literal("Sem letra"),
+				graphics.drawCenteredString(this.font, Component.literal(lyrics.failed() ? "Falha ao buscar letra" : "Sem letra"),
 						lyricsX + lyricsW / 2, middle - 4, 0x66A0A0A0);
 			return;
 		}

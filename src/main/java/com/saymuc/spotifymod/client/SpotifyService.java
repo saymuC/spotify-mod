@@ -78,8 +78,9 @@ public final class SpotifyService {
 	private String pendingCover = "";
 	/** Synced lyrics of the current track; the worker writes it, the UI reads it. */
 	private final AtomicReference<Lyrics> lyrics = new AtomicReference<>(Lyrics.NONE);
-	/** The track the lyrics were last requested for, so the lookup runs once per track. */
-	private volatile String lyricsUri = "";
+	/** Tracks in-flight lyric requests and bounded retries. */
+	private final LyricsRequests lyricsRequests = new LyricsRequests();
+	private final PlaybackLoadGate loadGate = new PlaybackLoadGate();
 	private volatile Session session;
 	private volatile Player player;
 	private volatile String displayName;
@@ -198,28 +199,33 @@ public final class SpotifyService {
 		}, null);
 	}
 
-	/**
-	 * Looks up the current track's synced lyrics once per track, on the worker. Called from the UI
-	 * every frame: it costs a string comparison until the track changes.
-	 */
+	/** Requests lyrics with a bounded retry after transient failures. */
 	public void ensureLyrics() {
-		PlaybackState snapshot = state.get();
-		String uri = snapshot.uri();
-		// LRCLIB is searched by name, so wait until the track metadata is in.
-		if (uri.isEmpty() || uri.equals(lyricsUri)
-				|| snapshot.title().isEmpty() || snapshot.artist().isEmpty()) return;
-		lyricsUri = uri;
-		lyrics.set(Lyrics.NONE.withUri(uri));
-		String artist = snapshot.artist();
-		String title = snapshot.title();
-		long duration = snapshot.durationMs();
-		http.execute(() -> {
-			Lyrics fetched = Lyrics.fetch(uri, artist, title, duration);
-			// Two lookups can now run together; drop one that a newer track has overtaken.
-			Minecraft.getInstance().execute(() -> {
-				if (uri.equals(lyricsUri) && uri.equals(state.get().uri())) lyrics.set(fetched);
+		synchronized (lyricsRequests) {
+			PlaybackState snapshot = state.get();
+			String uri = snapshot.uri();
+			if (uri.isEmpty()) {
+				lyricsRequests.reset();
+				lyrics.set(Lyrics.NONE);
+				return;
+			}
+			// Wait for metadata before sending the request.
+			if (snapshot.title().isEmpty() || snapshot.artist().isEmpty()) return;
+			var ticket = lyricsRequests.begin(uri, System.nanoTime());
+			if (ticket == null) return;
+			lyrics.set(Lyrics.NONE.withUri(uri));
+			http.execute(() -> {
+				Lyrics fetched = Lyrics.fetch(uri, snapshot.artist(), snapshot.title(), snapshot.durationMs());
+				Minecraft.getInstance().execute(() -> {
+					synchronized (lyricsRequests) {
+						if (lyricsRequests.complete(ticket, fetched.failed(), System.nanoTime())) {
+							if (uri.equals(state.get().uri())) lyrics.set(fetched);
+							else lyricsRequests.reset();
+						}
+					}
+				});
 			});
-		});
+		}
 	}
 
 	/** The lyrics of the current track (or of the previous one, briefly). Render thread only. */
@@ -252,15 +258,20 @@ public final class SpotifyService {
 		submit(() -> {
 			Player p = readyPlayer();
 			String uri = toUri(input);
-			// A load clears librespot's track list on its queue thread; starting a second one while
-			// the first is still loading makes it read an empty list and crash. Wait for it to settle.
-			awaitIdleLoad();
-			beginLoad();
+			// Never wait on the playback worker or overlap a stuck librespot load.
+			switch (loadGate.tryBegin(System.nanoTime())) {
+				case BUSY -> throw new IllegalStateException("A reprodução anterior ainda está carregando. Tente novamente.");
+				case STALLED -> {
+					closeConnection();
+					throw new IllegalStateException("Carregamento travado. Spotify desconectado; conecte novamente.");
+				}
+				case STARTED -> { }
+			}
 			// Keep the user's shuffle choice when starting something new.
 			try {
 				p.load(uri, true, shuffle);
 			} catch (RuntimeException ex) {
-				endLoad();
+				loadGate.end();
 				throw ex;
 			}
 			return null;
@@ -426,11 +437,13 @@ public final class SpotifyService {
 		displayName = null;
 		browser.clear();
 		shuffle = false;
-		lyricsUri = "";
-		lyrics.set(Lyrics.NONE);
+		synchronized (lyricsRequests) {
+			state.set(PlaybackState.EMPTY);
+			lyricsRequests.reset();
+			lyrics.set(Lyrics.NONE);
+		}
 		synchronized (playhead) { playhead.reset(); }
-		endLoad();
-		state.set(PlaybackState.EMPTY);
+		loadGate.end();
 		try {
 			if (oldPlayer != null) oldPlayer.close();
 		} catch (Exception ex) {
@@ -562,7 +575,7 @@ public final class SpotifyService {
 
 		// The device is announced a moment after the session connects; until then the player
 		// isn't ready and loading a context would throw. We don't block here (that delays the
-		// login feedback); play() waits for readiness itself before loading.
+		// login feedback); play() checks readiness itself before loading.
 		if (player.isReady()) SpotifyMod.LOGGER.info("Spotify session ready as {}", displayName);
 		else SpotifyMod.LOGGER.info("Spotify session connected as {}, waiting for the device", displayName);
 	}
@@ -621,7 +634,7 @@ public final class SpotifyService {
 			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));
 			anchorPlayhead(state.get().positionMs());
-			endLoad();
+			loadGate.end();
 		}
 
 		@Override
@@ -644,7 +657,7 @@ public final class SpotifyService {
 			SpotifyMod.LOGGER.warn("Spotify playback failed", ex);
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));
 			anchorPlayhead(state.get().positionMs());
-			endLoad();
+			loadGate.end();
 		}
 
 		@Override
@@ -678,7 +691,7 @@ public final class SpotifyService {
 			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));
 			// A failed load panics the player without firing playbackFailed, so release the gate here too.
-			endLoad();
+			loadGate.end();
 		}
 
 		@Override
@@ -691,7 +704,7 @@ public final class SpotifyService {
 		public void onFinishedLoading(Player player) {
 			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withBuffering(false));
-			endLoad();
+			loadGate.end();
 		}
 	}
 
@@ -761,41 +774,13 @@ public final class SpotifyService {
 
 	/**
 	 * The device only becomes ready once Spotify pushes our connection id over the dealer; calling
-	 * {@code load} before that makes librespot throw on its own queue thread. Wait briefly instead.
+	 * {@code load} before that makes librespot throw on its own queue thread. Fail promptly instead.
 	 */
 	private Player readyPlayer() throws Exception {
 		Player p = player();
-		for (int i = 0; i < 100 && !p.isReady(); i++) Thread.sleep(100);
 		if (!p.isReady())
 			throw new IllegalStateException("Spotify ainda não está pronto, tente novamente em alguns segundos.");
 		return p;
 	}
 
-	/** True from the moment a context load starts until it finishes (or fails). */
-	private boolean loadingContext;
-
-	/**
-	 * Blocks until the previous context load has finished. Two overlapping loads make librespot
-	 * clear its track list while the first load's queue thread is still reading it, crashing with
-	 * {@code IndexOutOfBoundsException} in {@code StateWrapper.getCurrentTrack}. Gives up after a
-	 * while so a stuck load can't wedge playback forever.
-	 */
-	private synchronized void awaitIdleLoad() throws InterruptedException {
-		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
-		while (loadingContext) {
-			long remaining = deadline - System.nanoTime();
-			if (remaining <= 0) throw new IllegalStateException(
-					"A reprodução anterior ainda está carregando. Tente novamente.");
-			java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(this, remaining);
-		}
-	}
-
-	private synchronized void beginLoad() {
-		loadingContext = true;
-	}
-
-	private synchronized void endLoad() {
-		loadingContext = false;
-		notifyAll();
-	}
 }

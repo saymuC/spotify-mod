@@ -23,6 +23,11 @@ Keep credentials and tokens out of screenshots and logs.
 | Rapid track changes | No crash or old metadata/lyrics replacing the new track |
 | Search while playing | Play/pause remains responsive while searching; offline search shows a failure, not empty results |
 | Library | Private/public saved playlists are visible, filter works, and tracks preserve playlist order |
+| Login while UI is open | Open before automatic login finishes; playback controls appear without reopening the screen |
+| Rapid loads / timeout | Repeated play requests return promptly; if a load stays stuck, retry and reconnect without restarting Minecraft |
+| Filter while loading | The loading indicator remains visible until the library response arrives |
+| Large library and playlist | Verify more than 120 rows, including folders and duplicates, and compare against the Spotify app; interrupted pages are marked partial |
+| Temporary lyrics failure | A failed request is not reported as missing lyrics; after 20 seconds the current track is retried once |
 | Long playlist | Scroll through over 128 distinct covers and return to the first row; old covers reload |
 | Temporary image failure | Restore the network and wait for retry; cover can load again |
 | Mode switching | Start a slow library request, switch to search before completion; no stale rows |

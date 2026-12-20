@@ -110,6 +110,82 @@ public final class CoreBehaviorChecks {
         equal(List.of("abc", "def", "gh"), TextWrap.wrap("abcdef gh", 3, String::length));
     }
 
+    static void playbackLoadGate() {
+        PlaybackLoadGate gate = new PlaybackLoadGate();
+        equal(PlaybackLoadGate.Decision.STARTED, gate.tryBegin(0));
+        equal(PlaybackLoadGate.Decision.BUSY, gate.tryBegin(14999 * MS));
+        equal(PlaybackLoadGate.Decision.STALLED, gate.tryBegin(15000 * MS));
+        equal(PlaybackLoadGate.Decision.STALLED, gate.tryBegin(30000 * MS));
+        gate.end();
+        equal(PlaybackLoadGate.Decision.STARTED, gate.tryBegin(30000 * MS));
+    }
+
+    static void lyricsRetryAndStaleResponses() {
+        LyricsRequests requests = new LyricsRequests();
+        var a = requests.begin("A", 0);
+        equal(null, requests.begin("A", 100 * MS));
+        equal(true, requests.complete(a, true, 500 * MS));
+        equal(null, requests.begin("A", 20499 * MS));
+        var retry = requests.begin("A", 20500 * MS);
+        equal(true, retry != null);
+        equal(true, requests.complete(retry, true, 21000 * MS));
+        equal(null, requests.begin("A", 60000 * MS));
+        var b = requests.begin("B", 60000 * MS);
+        var newA = requests.begin("A", 60000 * MS);
+        equal(false, requests.complete(b, false, 60000 * MS));
+        equal(false, requests.complete(a, false, 60000 * MS));
+        equal(true, requests.complete(newA, false, 60000 * MS));
+        equal(null, requests.begin("A", 120000 * MS));
+        requests.reset();
+        equal(true, requests.begin("A", 120000 * MS) != null);
+    }
+
+    static void libraryLoadingStatus() {
+        equal("Carregando suas playlists...", LibraryView.status(true, LookupResult.Status.SUCCESS, true, true));
+        equal("Nenhuma playlist encontrada.", LibraryView.status(false, LookupResult.Status.SUCCESS, true, true));
+        equal("Nenhuma playlist com esse nome.", LibraryView.status(false, LookupResult.Status.SUCCESS, false, true));
+        equal("", LibraryView.status(false, LookupResult.Status.SUCCESS, false, false));
+        equal("Falha ao carregar biblioteca.", LibraryView.status(false, LookupResult.Status.FAILED, true, true));
+    }
+
+    static void paginationAndBatches() {
+        try {
+            List<Integer> offsets = new ArrayList<>();
+            var result = PlaylistPages.read(offset -> {
+                offsets.add(offset);
+                return offset == 0
+                        ? new PlaylistPages.Page(0, true, "rev", List.of("track:a", "folder", "track:b"))
+                        : new PlaylistPages.Page(3, false, "rev", List.of("track:a", "track:c"));
+            }, "track:");
+            equal(List.of(0, 3), offsets);
+            equal(List.of("track:a", "track:b", "track:a", "track:c"), result.items());
+            equal(LookupResult.Status.SUCCESS, result.status());
+            var repeated = PlaylistPages.read(offset -> new PlaylistPages.Page(0, true, "rev", List.of("track:a")), "track:");
+            equal(LookupResult.Status.PARTIAL, repeated.status());
+            equal(List.of("track:a"), repeated.items());
+            var broken = PlaylistPages.read(offset -> {
+                if (offset > 0) throw new java.io.IOException("temporary outage");
+                return new PlaylistPages.Page(0, true, "rev", List.of("track:a"));
+            }, "track:");
+            equal(LookupResult.Status.PARTIAL, broken.status());
+            equal(List.of("track:a"), broken.items());
+            var changed = PlaylistPages.read(offset -> new PlaylistPages.Page(offset, true, "" + offset, List.of("track:a")), "track:");
+            equal(LookupResult.Status.PARTIAL, changed.status());
+            equal(List.of("track:a"), changed.items());
+            var empty = PlaylistPages.read(offset -> new PlaylistPages.Page(offset, true, "rev", List.of()), "track:");
+            equal(LookupResult.Status.PARTIAL, empty.status());
+            List<String> uris = new ArrayList<>();
+            for (int i = 0; i < 201; i++) uris.add("track:" + i);
+            uris.add("track:0");
+            uris.add("");
+            var batches = PlaylistPages.batches(uris);
+            equal(List.of(100, 100, 1), batches.stream().map(List::size).toList());
+            equal("track:200", batches.get(2).get(0));
+        } catch (Exception ex) {
+            throw new AssertionError(ex);
+        }
+    }
+
     public static void main(String[] args) {
         evictionAndReload();
         failuresExpireAndStayBounded();
@@ -117,6 +193,10 @@ public final class CoreBehaviorChecks {
         shareLinks();
         clockBehavior();
         stateAndWrapping();
-        System.out.println("PASS: 6 dependency-free behavioral scenarios");
+        playbackLoadGate();
+        lyricsRetryAndStaleResponses();
+        libraryLoadingStatus();
+        paginationAndBatches();
+        System.out.println("PASS: 10 dependency-free behavioral scenarios");
     }
 }

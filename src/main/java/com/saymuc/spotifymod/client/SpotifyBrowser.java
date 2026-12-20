@@ -45,7 +45,8 @@ final class SpotifyBrowser {
 		// standing in for a playlist with no cover of its own ("" when it has one, or has no tracks).
 		List<String> owners = new ArrayList<>();
 		List<String> fallbacks = new ArrayList<>();
-		List<String> playlistUris = rootlistPlaylists(active);
+		var root = rootlistPlaylists(active);
+		List<String> playlistUris = root.items();
 		for (String uri : playlistUris) {
 			try {
 				Playlist4ApiProto.SelectedListContent playlist =
@@ -62,9 +63,9 @@ final class SpotifyBrowser {
 		}
 		if (!playlistUris.isEmpty() && items.isEmpty()) return LookupResult.failure();
 		addOwnerNames(active, items, owners);
-		boolean partial = items.size() != playlistUris.size();
+		boolean partial = root.status() != LookupResult.Status.SUCCESS || items.size() != playlistUris.size();
 		try {
-			addFallbackCovers(active, items, fallbacks);
+			if (!addFallbackCovers(active, items, fallbacks)) partial = true;
 		} catch (Exception ex) {
 			SpotifyMod.LOGGER.warn("Could not load fallback covers", ex);
 			partial = true;
@@ -117,10 +118,10 @@ final class SpotifyBrowser {
 	/**
 	 * A Spotify-generated playlist (a daylist, DJ, "top songs"...) carries no cover picture, and no
 	 * internal endpoint serves one. Spotify itself falls back to the first track's album art, so we
-	 * do too, giving every library row an image. All the cover lookups are one batched call.
+	 * do too, giving every library row an image. Cover lookups are grouped into bounded batches.
 	 */
-	private void addFallbackCovers(Session active, List<SearchItem> items, List<String> fallbacks) throws Exception {
-		if (fallbacks.stream().allMatch(String::isEmpty)) return;
+	private boolean addFallbackCovers(Session active, List<SearchItem> items, List<String> fallbacks) throws Exception {
+		if (fallbacks.stream().allMatch(String::isEmpty)) return true;
 		Map<String, Metadata.Track> tracks = tracksMetadata(active, fallbacks);
 		for (int i = 0; i < items.size(); i++) {
 			SearchItem item = items.get(i);
@@ -129,77 +130,79 @@ final class SpotifyBrowser {
 				items.set(i, new SearchItem(item.uri(), item.title(), item.subtitle(),
 						coverUrl(track.getAlbum().getCoverGroup())));
 		}
+		return fallbacks.stream().allMatch(uri -> uri.isEmpty() || tracks.containsKey(uri));
 	}
 
 	/** The playlist URIs of the account's rootlist, in the user's own order. */
-	private List<String> rootlistPlaylists(Session active) throws Exception {
-		List<String> uris = new ArrayList<>();
-		try (Response resp = active.api().send("GET",
-				"/playlist/v2/user/" + active.username() + "/rootlist", Headers.of(), null, 15000)) {
+	private LookupResult<String> rootlistPlaylists(Session active) throws Exception {
+		return PlaylistPages.read(offset -> readPage(active,
+				"/playlist/v2/user/" + active.username() + "/rootlist", offset), "spotify:playlist:");
+	}
+
+	private PlaylistPages.Page readPage(Session active, String endpoint, int offset) throws Exception {
+		// ApiClient.send's last argument is retry count, NOT timeout.
+		try (Response resp = active.api().send("GET", endpoint
+				+ "?from=" + offset + "&length=" + PlaylistPages.PAGE_SIZE, Headers.of(), null)) {
 			ResponseBody body = resp.body();
 			if (!resp.isSuccessful() || body == null)
-				throw new IOException("Spotify rootlist answered HTTP " + resp.code());
-			Playlist4ApiProto.SelectedListContent rootlist =
-					Playlist4ApiProto.SelectedListContent.parseFrom(body.byteStream());
-			for (Playlist4ApiProto.Item item : rootlist.getContents().getItemsList())
-				// Folders and "start" entries live in the rootlist too; only playlists can be opened.
-				if (item.getUri().startsWith("spotify:playlist:")) uris.add(item.getUri());
+				throw new IOException("Spotify playlist answered HTTP " + resp.code());
+			var data = Playlist4ApiProto.SelectedListContent.parseFrom(body.byteStream());
+			if (!data.hasContents()) throw new IOException("Spotify playlist has no contents");
+			var contents = data.getContents();
+			return new PlaylistPages.Page(contents.getPos(), contents.getTruncated(),
+					hexRevision(data), contents.getItemsList().stream().map(Playlist4ApiProto.Item::getUri).toList());
 		}
-		return uris;
+	}
+
+	private static String hexRevision(Playlist4ApiProto.SelectedListContent data) {
+		return SpotifyService.hex(data.getRevision().toByteArray());
 	}
 
 	LookupResult<SearchItem> playlistTracks(Session active, String playlistUri) throws Exception {
-		Playlist4ApiProto.SelectedListContent list =
-				active.api().getPlaylist(PlaylistId.fromUri(playlistUri));
+		var pages = PlaylistPages.read(offset -> readPage(active,
+				"/playlist/v2/playlist/" + PlaylistId.fromUri(playlistUri).id(), offset), "spotify:track:");
+		List<String> uris = pages.items();
+		if (uris.isEmpty()) return new LookupResult<>(List.of(), pages.status());
 
-		List<String> uris = new ArrayList<>();
-		for (Playlist4ApiProto.Item item : list.getContents().getItemsList())
-			if (item.getUri().startsWith("spotify:track:")) uris.add(item.getUri());
-		if (uris.isEmpty()) return LookupResult.success(List.of());
-
-		// Re-read in playlist order: the response order is not guaranteed, and a playlist may
-		// legitimately contain the same track twice.
+		// Re-read in playlist order: a playlist may legitimately contain the same track twice.
 		Map<String, Metadata.Track> tracks = tracksMetadata(active, uris);
 		List<SearchItem> items = new ArrayList<>();
 		for (String uri : uris) {
 			Metadata.Track track = tracks.get(uri);
 			if (track != null)
-				items.add(new SearchItem(uri, track.getName(), artists(track),
-						coverUrl(track.getAlbum().getCoverGroup())));
+				items.add(new SearchItem(uri, track.getName(), artists(track), coverUrl(track.getAlbum().getCoverGroup())));
 		}
 		if (items.isEmpty()) return LookupResult.failure();
-		return new LookupResult<>(items, items.size() == uris.size()
+		return new LookupResult<>(items, pages.status() == LookupResult.Status.SUCCESS && items.size() == uris.size()
 				? LookupResult.Status.SUCCESS : LookupResult.Status.PARTIAL);
 	}
 
-	/** Track metadata (TRACK_V4) for the given URIs in a single batched call, keyed by URI. */
-	private Map<String, Metadata.Track> tracksMetadata(Session active, List<String> trackUris) throws Exception {
+	/** Bounded metadata calls; a failed batch must not discard successful batches. */
+	private Map<String, Metadata.Track> tracksMetadata(Session active, List<String> trackUris) {
 		Map<String, Metadata.Track> tracks = new HashMap<>();
-		ExtendedMetadata.BatchedEntityRequest.Builder request =
-				ExtendedMetadata.BatchedEntityRequest.newBuilder();
-		boolean any = false;
-		for (String uri : trackUris) {
-			if (uri.isEmpty()) continue;
-			any = true;
-			request.addEntityRequest(ExtendedMetadata.EntityRequest.newBuilder()
-					.setEntityUri(uri)
-					.addQuery(ExtendedMetadata.ExtensionQuery.newBuilder()
-							.setExtensionKind(ExtensionKindOuterClass.ExtensionKind.TRACK_V4).build())
-					.build());
-		}
-		if (!any) return tracks;
-
-		ExtendedMetadata.BatchedExtensionResponse response =
-				active.api().getExtendedMetadata(request.build());
-		for (ExtendedMetadata.EntityExtensionDataArray array : response.getExtendedMetadataList())
-			for (EntityExtensionDataOuterClass.EntityExtensionData data : array.getExtensionDataList()) {
-				if (!data.hasExtensionData()) continue;
-				try {
-					tracks.put(data.getEntityUri(), Metadata.Track.parseFrom(data.getExtensionData().getValue()));
-				} catch (Exception ex) {
-					// one unreadable entry must not drop the rest
-				}
+		for (List<String> batch : PlaylistPages.batches(trackUris)) {
+			try {
+				var request = ExtendedMetadata.BatchedEntityRequest.newBuilder();
+				for (String uri : batch)
+					request.addEntityRequest(ExtendedMetadata.EntityRequest.newBuilder()
+							.setEntityUri(uri)
+							.addQuery(ExtendedMetadata.ExtensionQuery.newBuilder()
+									.setExtensionKind(ExtensionKindOuterClass.ExtensionKind.TRACK_V4).build())
+							.build());
+				var response = active.api().getExtendedMetadata(request.build());
+				for (var array : response.getExtendedMetadataList())
+					for (var data : array.getExtensionDataList()) {
+						if (!data.hasExtensionData() || !batch.contains(data.getEntityUri())) continue;
+						try {
+							tracks.put(data.getEntityUri(), Metadata.Track.parseFrom(data.getExtensionData().getValue()));
+						} catch (Exception ex) {
+							// One unreadable entry must not drop the rest.
+						}
+					}
+			} catch (Exception ex) {
+				SpotifyMod.LOGGER.warn("Could not load Spotify metadata batch", ex);
 			}
+		}
 		return tracks;
 	}
 

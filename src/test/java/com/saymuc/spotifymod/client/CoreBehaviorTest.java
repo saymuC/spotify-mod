@@ -9,4 +9,8 @@ class CoreBehaviorTest {
     @Test void shareLinks() { CoreBehaviorChecks.shareLinks(); }
     @Test void clockBehavior() { CoreBehaviorChecks.clockBehavior(); }
     @Test void stateAndWrapping() { CoreBehaviorChecks.stateAndWrapping(); }
+    @Test void playbackLoadGate() { CoreBehaviorChecks.playbackLoadGate(); }
+    @Test void lyricsRetryAndStaleResponses() { CoreBehaviorChecks.lyricsRetryAndStaleResponses(); }
+    @Test void libraryLoadingStatus() { CoreBehaviorChecks.libraryLoadingStatus(); }
+    @Test void paginationAndBatches() { CoreBehaviorChecks.paginationAndBatches(); }
 }
