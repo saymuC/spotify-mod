@@ -235,6 +235,9 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(SpotifyKeys.Action.MINI.mapping);
             check(store.get().hudEnabled(), "HUD key did not restore HUD");
 
+            // The earlier negative-path playlist checks intentionally cause offline failure toasts.
+            // Clear these fixture notifications before the visual checks so they cannot cover the HUD.
+            context.runOnClient(client->client.getToastManager().clear());
             // Real render lifecycle through all twelve format/size combinations.
             for (var format : PlayerPreferences.Format.values()) for (var size : PlayerPreferences.Size.values()) {
                 context.runOnClient(client -> store.update(p -> p.withAppearance(format, size)));
@@ -315,6 +318,10 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.takeScreenshot("spotify-inventory-resized");
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
+            // A real hotbar selection packet must reach the server before opening the next menu.
+            // Otherwise a delayed InventoryScreen close packet can close the newly opened chest
+            // on heavily loaded software-rendered runners, leaving only a client-side ghost menu.
+            acknowledgeHotbarInput(context,world);
             // An actual server-backed chest menu validates that overlay input never drops or moves
             // a carried stack, while clicks outside remain vanilla.
             context.runOnClient(client -> store.update(p -> p.withAppearance(PlayerPreferences.Format.COMPACT, PlayerPreferences.Size.SMALL)
@@ -449,6 +456,25 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.runOnClient(client->store.update(p->original));
     }
 
+    private static void acknowledgeHotbarInput(ClientGameTestContext context,TestSingleplayerContext world) {
+        int serverSlot=world.getServer().computeOnServer(server->server.getPlayerList().getPlayers().getFirst().getInventory().getSelectedSlot());
+        int clientSlot=context.computeOnClient(client->client.player.getInventory().getSelectedSlot());
+        int target=(serverSlot+1)%9;
+        if(target==clientSlot)target=(target+1)%9;
+        final int expected=target;
+        context.getInput().pressKey(GLFW.GLFW_KEY_1+expected);
+        context.waitFor(client->client.player.getInventory().getSelectedSlot()==expected,200);
+        long deadline=System.nanoTime()+35_000_000_000L;
+        int actual;
+        do {
+            actual=world.getServer().computeOnServer(server->server.getPlayerList().getPlayers().getFirst().getInventory().getSelectedSlot());
+            if(actual==expected)return;
+            context.waitTicks(2);
+            try{Thread.sleep(20);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new AssertionError(ex);}
+        }while(System.nanoTime()<deadline);
+        throw new AssertionError("Hotbar packet not acknowledged: expected "+expected+", got "+actual);
+    }
+
     private static void testChestClicks(ClientGameTestContext context, TestSingleplayerContext world) {
         double[] slots = context.computeOnClient(client -> {
             var screen = (ContainerScreen) client.screen;
@@ -467,6 +493,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 client.screen.width, client.screen.height));
         check(!place.contains(slots[0], slots[1]) && !place.contains(slots[2], slots[3]), "Chest slots must be outside fixture panel");
         context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().slots.getFirst().getItem().getCount() == 3, 200);
+        waitForServerChest(context,world,0,3,0,"Chest fixture was not acknowledged before pickup");
         cursor(context, slots[0], slots[1]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
         context.waitFor(client -> ((ContainerScreen) client.screen).getMenu().getCarried().getCount() == 3, 200);
@@ -495,17 +522,18 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                                            int carried,int slot0,int slot1,String message) {
         long deadline=System.nanoTime()+35_000_000_000L;
         List<Integer> actual=List.of();
+        int expectedMenu=context.computeOnClient(client->((ContainerScreen)client.screen).getMenu().containerId);
         do {
             actual=world.getServer().computeOnServer(server->{
                 var menu=server.getPlayerList().getPlayers().getFirst().containerMenu;
-                return List.of(menu.getCarried().getCount(),menu.slots.getFirst().getItem().getCount(),menu.slots.get(1).getItem().getCount());
+                return List.of(menu.containerId,menu.getCarried().getCount(),menu.slots.getFirst().getItem().getCount(),menu.slots.get(1).getItem().getCount());
             });
-            if(actual.equals(List.of(carried,slot0,slot1)))return;
+            if(actual.equals(List.of(expectedMenu,carried,slot0,slot1)))return;
             context.waitTicks(2);
             // Yield the test driver so the server's real-time packet/tick loop gets a turn.
             try{Thread.sleep(20);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new AssertionError(ex);}
         }while(System.nanoTime()<deadline);
-        throw new AssertionError(message+": expected "+List.of(carried,slot0,slot1)+", got "+actual);
+        throw new AssertionError(message+": expected menu/carried/slot0/slot1 "+List.of(expectedMenu,carried,slot0,slot1)+", got "+actual);
     }
 
     private static void clickButton(ClientGameTestContext context, String label) {
