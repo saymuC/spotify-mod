@@ -739,7 +739,12 @@ public final class SpotifyService {
 				SpotifyMod.LOGGER.warn("Could not fetch image {}", url, ex);
 			}
 			byte[] result = png;
-			Minecraft.getInstance().execute(() -> CoverTextures.put(url, result));
+			Minecraft.getInstance().execute(() -> {
+				CoverTextures.put(url, result);
+				// Release the in-flight claim once the bytes are handled, so a URL whose texture
+				// the LRU later evicts can be fetched again when it scrolls back into view.
+				pendingImages.remove(url);
+			});
 		});
 	}
 
