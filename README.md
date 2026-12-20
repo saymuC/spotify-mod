@@ -54,6 +54,14 @@ Implemented:
 - [ ] Now-playing HUD
 - [ ] Config screen (device name, audio quality, output device)
 
+## Architecture
+
+- `SpotifyService`: session lifetime, playback, scheduling and events.
+- `SpotifyBrowser`: search, library, playlist metadata and browser networking.
+- `SpotifyScreen`: UI and stale-response guards.
+- `CoverCache` / `CoverTextures`: bounded resource lifetime and render-thread texture registration.
+- `Playhead`, `SpotifyUri` and `LookupResult`: independently testable behavior.
+
 ## Testing and builds
 
 - Run `bash scripts/check-core.sh` for offline behavioral checks (JDK 21+).
@@ -69,7 +77,7 @@ Playback (librespot) and browsing use Spotify's internal, undocumented APIs: Pat
 `clienttoken.spotify.com` for the client token. Spotify does not support any of these, so any of
 them may change or start refusing requests without notice. When that happens a feature degrades
 gracefully instead of breaking the mod: failed or partial searches and library lookups report their status without claiming that no results exist. A search that starts failing with HTTP 412 means Spotify rotated a persisted-query
-hash; copy the new hashes into `SpotifyService.TABS`.
+hash; copy the new hashes into `SpotifyBrowser.TABS`.
 
 ## Disclaimer
 
