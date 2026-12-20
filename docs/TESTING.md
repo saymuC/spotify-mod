@@ -8,6 +8,16 @@ for compilation, JUnit 5 and packaging. CI attempts both Linux and Windows.
 The reports and compiled JAR are uploaded as workflow artifacts only after the relevant
 steps succeed. Passing these checks does **not** demonstrate live Spotify playback.
 
+## HUD and input regression checks
+
+The offline suite tests all nine format/size combinations at 30 viewport
+sizes and three placements, hit testing, progress seeking, drag capture and
+clamping, key-repeat suppression, previous double-tap timing and immutable
+preferences. It also exercises 120,000 layout calculations. JUnit additionally
+tests atomic configuration persistence, malformed fields, burst saves and
+logarithmic lyric lookup. A 5-second JUnit budget catches gross CPU layout
+regressions; the printed benchmark is not a Minecraft FPS measurement.
+
 ## Runtime acceptance (requires Minecraft 1.21.11, Fabric API and a Premium account)
 
 Use a clean Minecraft profile and install the CI-built JAR, not an IDE classpath.
@@ -32,6 +42,15 @@ Keep credentials and tokens out of screenshots and logs.
 | Temporary image failure | Restore the network and wait for retry; cover can load again |
 | Mode switching | Start a slow library request, switch to search before completion; no stale rows |
 | Spotify service failure | Search / library / playlist show errors; game remains responsive |
+| HUD formats and scale | Toggle M, cycle all 9 format/size combinations; verify F1 hides it, cover, title, progress, lyrics and no duplicated overlay |
+| HUD position | Press Numpad Enter, drag to each edge/corner, close, resize and change GUI scale; panel remains visible and survives restart |
+| Keybindings | Bind via the mod settings, check Minecraft Controls and change back; confirm keyboard/mouse bindings, conflict coloring and Escape to unbind |
+| Transport | Test pause/resume, next, a single previous press (restart), double press within 400ms (previous), slower separate presses, and rapid volume presses at 0/100% |
+| No playback/connection | Open HUD editor and inventory before/after disconnect; no crash or unsolicited authentication |
+| World screens | Inventory, creative inventory, crafting, chest, furnace, villager, horse, anvil, book and sign; verify overlay position, lyrics, controls and clicks outside its bounds |
+| Container safety | Drag inside overlay and release outside; begin a slot drag outside and release inside; place a carried item; no phantom stack actions |
+| Config | Edit name/quality and reconnect; verify device name in Spotify Connect, valid audio, preference persistence; test missing/corrupt config using a clean profile |
+| Performance | With a real track compare baseline/HUD/overlay FPS and frame time using F3, after warmup and across GUI scales; inspect GC/heap/VRAM and frame spikes while dragging or switching tracks |
 | Multi-hour session | Monitor heap, GPU usage, FPS, sound and disconnect/reconnect behavior |
 
 Record mod/JDK versions, OS, track/playlist type, expected vs actual, and relevant

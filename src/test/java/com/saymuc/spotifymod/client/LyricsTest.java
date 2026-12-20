@@ -146,6 +146,28 @@ class LyricsTest {
 						okhttp3.MediaType.get("application/json"))).build();
 	}
 
+	@Test
+	void duplicateTimestampsChooseLastLine() {
+		var lyrics = new Lyrics("u", false, List.of(new Lyrics.Line(1000, "a"),
+				new Lyrics.Line(1000, "b"), new Lyrics.Line(2000, "c")));
+		assertEquals(1, lyrics.indexAt(1000));
+	}
+
+	@Test
+	void largeLyricsUseLogarithmicLookupRatherThanScanningEveryFrame() {
+		var reads = new java.util.concurrent.atomic.AtomicInteger();
+		List<Lyrics.Line> lines = new java.util.AbstractList<>() {
+			@Override public int size() { return 100_000; }
+			@Override public Lyrics.Line get(int index) {
+				reads.incrementAndGet();
+				return new Lyrics.Line(index * 1000L, "fixture");
+			}
+		};
+		Lyrics lyrics = new Lyrics("u", false, lines);
+		assertEquals(99_999, lyrics.indexAt(99_999_000L));
+		assertTrue(reads.get() <= 18, "Expected logarithmic lookup, got " + reads.get());
+	}
+
 	private static Lyrics lyricsAt(long... times) {
 		List<Lyrics.Line> lines = new ArrayList<>();
 		for (long time : times) lines.add(new Lyrics.Line(time, "line"));

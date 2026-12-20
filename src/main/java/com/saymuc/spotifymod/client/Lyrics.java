@@ -57,12 +57,14 @@ public record Lyrics(String uri, boolean searching, List<Line> lines, boolean fa
 
 	/** The index of the line being sung at {@code positionMs}, or {@code -1} before the first one. */
 	public int indexAt(long positionMs) {
-		int found = -1;
-		for (int i = 0; i < lines.size(); i++) {
-			if (lines.get(i).timeMs() > positionMs) break;
-			found = i;
+		// Upper bound: duplicate timestamps select the last line, as the original linear scan did.
+		int low = 0, high = lines.size();
+		while (low < high) {
+			int mid = low + (high - low) / 2;
+			if (lines.get(mid).timeMs() <= positionMs) low = mid + 1;
+			else high = mid;
 		}
-		return found;
+		return low - 1;
 	}
 
 	/**

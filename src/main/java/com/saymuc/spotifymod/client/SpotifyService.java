@@ -10,6 +10,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 import xyz.gianlu.librespot.audio.MetadataWrapper;
+import xyz.gianlu.librespot.audio.decoders.AudioQuality;
 import xyz.gianlu.librespot.core.OAuth;
 import xyz.gianlu.librespot.core.Session;
 import xyz.gianlu.librespot.mercury.MercuryRequests;
@@ -27,6 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Wraps librespot-java: logs in with the user's real Spotify account (Spotify Connect)
@@ -67,6 +69,8 @@ public final class SpotifyService {
 	});
 
 	private final File stateDir;
+	private final Supplier<PlayerPreferences> preferences;
+	private final PreviousPress previousPress = new PreviousPress(); // playback worker only
 	private final AtomicReference<PlaybackState> state = new AtomicReference<>(PlaybackState.EMPTY);
 	/**
 	 * A plain HTTP client. {@code session.client()} gzips every request body and adds
@@ -90,7 +94,12 @@ public final class SpotifyService {
 	private final Set<String> pendingImages = new HashSet<>();
 
 	public SpotifyService(File stateDir) {
+		this(stateDir, () -> PlayerPreferences.DEFAULT);
+	}
+
+	SpotifyService(File stateDir, Supplier<PlayerPreferences> preferences) {
 		this.stateDir = stateDir;
+		this.preferences = preferences;
 		// librespot writes credentials.json/cache here; the game won't create the folder for us.
 		if (!stateDir.exists() && !stateDir.mkdirs())
 			SpotifyMod.LOGGER.warn("Could not create Spotify state directory: {}", stateDir);
@@ -246,6 +255,15 @@ public final class SpotifyService {
 		}, onComplete);
 	}
 
+	/** Applies changed device and quality settings, preserving stored credentials. */
+	public void reconnect(Consumer<String> onAuthUrl, Consumer<Exception> onComplete) {
+		submit(() -> {
+			closeConnection();
+			loginBlocking(onAuthUrl);
+			return null;
+		}, onComplete);
+	}
+
 	/** Connects using credentials from a previous login. {@code onComplete} runs on the render thread. */
 	public void loginStored(Consumer<Exception> onComplete) {
 		submit(() -> {
@@ -258,6 +276,7 @@ public final class SpotifyService {
 		submit(() -> {
 			Player p = readyPlayer();
 			String uri = toUri(input);
+			previousPress.reset();
 			// Never wait on the playback worker or overlap a stuck librespot load.
 			switch (loadGate.tryBegin(System.nanoTime())) {
 				case BUSY -> throw new IllegalStateException("A reprodução anterior ainda está carregando. Tente novamente.");
@@ -375,23 +394,55 @@ public final class SpotifyService {
 	public void next() {
 		submit(() -> {
 			Player p = player;
-			if (p != null) p.next();
+			previousPress.reset();
+			if (canControlTrack(p)) p.next();
 			return null;
 		}, null);
 	}
 
 	public void previous() {
+		long pressedAt = System.nanoTime();
 		submit(() -> {
 			Player p = player;
-			if (p != null) p.previous();
+			if (canControlTrack(p)) {
+				if (previousPress.press(state.get().uri(), pressedAt) == PreviousPress.Action.PREVIOUS) p.previous();
+				else p.seek(0);
+			} else previousPress.reset();
 			return null;
 		}, null);
+	}
+
+	public void togglePlayback() {
+		submit(() -> {
+			Player p = player;
+			previousPress.reset();
+			if (canControlTrack(p)) p.playPause();
+			return null;
+		}, null);
+	}
+
+	public void adjustVolume(boolean increase) {
+		submit(() -> {
+			Player p = player;
+			if (p != null && p.isReady()) {
+				if (increase) p.volumeUp();
+				else p.volumeDown();
+			}
+			return null;
+		}, null);
+	}
+
+	private boolean canControlTrack(Player p) {
+		PlaybackState snapshot = state.get();
+		return p != null && p.isReady() && !snapshot.uri().isEmpty() && !loadGate.isLoading();
 	}
 
 	public void seek(long positionMs) {
 		submit(() -> {
 			Player p = player;
-			if (p != null) p.seek((int) Math.max(0, positionMs));
+			previousPress.reset();
+			if (canControlTrack(p))
+				p.seek((int) Math.max(0, Math.min(Integer.MAX_VALUE, Math.min(positionMs, state.get().durationMs()))));
 			return null;
 		}, null);
 	}
@@ -437,6 +488,7 @@ public final class SpotifyService {
 		displayName = null;
 		browser.clear();
 		shuffle = false;
+		previousPress.reset();
 		synchronized (lyricsRequests) {
 			state.set(PlaybackState.EMPTY);
 			lyricsRequests.reset();
@@ -553,7 +605,7 @@ public final class SpotifyService {
 				.setCacheEnabled(true)
 				.setCacheDir(new File(stateDir, "cache"))
 				.build();
-		return new Session.Builder(conf).setDeviceName("Minecraft (Spotify Mod)");
+		return new Session.Builder(conf).setDeviceName(preferences.get().deviceName());
 	}
 
 	/** Creates the player, subscribes to its events and resolves the friendly account name. */
@@ -563,6 +615,8 @@ public final class SpotifyService {
 		// Any slow work (resolving the display name hits the network) must come after that.
 		PlayerConfiguration playerConf = new PlayerConfiguration.Builder()
 				.setOutput(PlayerConfiguration.AudioOutput.MIXER)
+				.setPreferredQuality(AudioQuality.valueOf(preferences.get().audioQuality().name()))
+				.setVolumeSteps(20)
 				.setMixerSearchKeywords(new String[0]) // librespot NPEs if this is null; empty = default mixer
 				.build();
 		player = new Player(playerConf, session);

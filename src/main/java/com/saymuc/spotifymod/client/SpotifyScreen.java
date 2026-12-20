@@ -114,6 +114,9 @@ public class SpotifyScreen extends Screen {
 		seekSlider = null;
 		playPauseButton = null;
 		shuffleButton = null;
+		this.addRenderableWidget(Button.builder(Component.literal("Configurações"),
+						b -> this.minecraft.setScreen(new SpotifySettingsScreen(this)))
+				.bounds(Math.max(left, right - 94), 4, 94, 20).build());
 		if (!connectedWidgets) {
 			this.addRenderableWidget(Button.builder(Component.literal("Conectar ao Spotify"),
 							b -> SpotifyModClient.connectFromUi())
@@ -178,8 +181,7 @@ public class SpotifyScreen extends Screen {
 	}
 
 	private void togglePlay() {
-		if (spotify.state().playing()) spotify.pause();
-		else spotify.resume();
+		spotify.togglePlayback();
 	}
 
 	private void toggleShuffle() {
@@ -343,7 +345,6 @@ public class SpotifyScreen extends Screen {
 		}
 
 		PlaybackState state = spotify.state();
-		spotify.ensureLyrics();
 		renderNowPlaying(graphics, state);
 		if (seekSlider != null) seekSlider.sync();
 		if (playPauseButton != null) playPauseButton.setMessage(Component.literal(state.playing() ? "⏸" : "▶"));
