@@ -2,6 +2,8 @@ package com.saymuc.spotifymod.client;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -15,6 +17,10 @@ final class HudStudioScreen extends Screen {
     private final PreferencesStore store=SpotifyModClient.preferences();
     private final MiniPlayerPanel panel=new MiniPlayerPanel();
     private final Button[] checkboxes=new Button[Element.values().length];
+    private final Button[] elementButtons=new Button[Element.values().length];
+    private EditBox foreground,background;
+    private boolean refreshing;
+    private int inspectorY,fieldX,fieldW;
     private HudProfile draft;
     private Element selected;
     private HudProfile.Box dragStart;
@@ -30,39 +36,88 @@ final class HudStudioScreen extends Screen {
         flush();
         draft=store.get().profile();
         side=Math.min(116,Math.max(92,width/4));
-        canvasX=side+12;canvasY=37;canvasW=Math.max(1,width-canvasX-8);canvasH=Math.max(1,height-94);
-        int row=Math.min(17,Math.max(12,(height-70)/Element.values().length));
+        canvasX=side+12;canvasY=37;canvasW=Math.max(1,width-canvasX-8);canvasH=Math.max(1,height-128);
+        inspectorY=canvasY+canvasH+15;
+        int row=Math.min(17,Math.max(9,(height-66)/Element.values().length));
         for(var e:Element.values()) {
             checkboxes[e.ordinal()]=addRenderableWidget(Button.builder(Component.empty(), b->toggle(e))
-                    .bounds(7,37+e.ordinal()*row,side-13,row-1).build());
+                    .bounds(7,37+e.ordinal()*row,20,row-1).build());
+            checkboxes[e.ordinal()].setTooltip(Tooltip.create(Component.literal("Mostrar / esconder "+e.label)));
+            elementButtons[e.ordinal()]=addRenderableWidget(Button.builder(Component.literal(e.label), b->select(e))
+                    .bounds(29,37+e.ordinal()*row,side-35,row-1).build());
         }
         int w=Math.max(42,(width-26)/4);
         paletteButton=addRenderableWidget(Button.builder(Component.empty(),b->{
             flush(); draft=draft.withPalette(draft.palette().next()); changed(true); refresh();
         }).bounds(7,17,w,18).build());
-        addRenderableWidget(Button.builder(Component.literal("Perfis / JSON"),b->{
+        addRenderableWidget(Button.builder(Component.literal("Perfis"),b->{
             flush();minecraft.setScreen(new HudProfilesScreen(this));
         }).bounds(11+w,17,w,18).build());
-        addRenderableWidget(Button.builder(Component.literal("Cores RGB"),b->{
-            flush();minecraft.setScreen(new HudColorsScreen(this,selected));
-        }).bounds(15+2*w,17,w,18).build());
+        addRenderableWidget(Button.builder(Component.literal("Painel"),b->select(null)).bounds(15+2*w,17,w,18).build());
         addRenderableWidget(Button.builder(Component.literal("Restaurar"),b->{
             draft=draft.resetLayout(); selected=null; changed(true);refresh();
         }).bounds(19+3*w,17,w,18).build());
         addRenderableWidget(Button.builder(Component.literal("Concluir"),b->onClose()).bounds(width-86,height-23,79,18).build());
+        fieldX=canvasX+Math.min(65,Math.max(28,canvasW-103));fieldW=Math.max(43,Math.min(72,width-fieldX-58));
+        foreground=colorField(inspectorY,false);
+        background=colorField(inspectorY+21,true);
         refresh();
+    }
+    private EditBox colorField(int y,boolean bg) {
+        EditBox field=new EditBox(font,fieldX,y,fieldW,18,Component.literal(bg?"Fundo HEX":"Cor HEX"));
+        field.setMaxLength(7);
+        field.setResponder(value->{
+            if(refreshing)return;
+            Integer color=HudProfile.Colors.parse(value);
+            if(color!=null){draft=draft.withColor(selected,bg,color);changed(true);}
+        });
+        addRenderableWidget(field);
+        int resetX=fieldX+fieldW+3;
+        addRenderableWidget(Button.builder(Component.literal("Padrão"),b->{
+            draft=draft.withColor(selected,bg,null);changed(true);refreshColors();
+        }).bounds(resetX,y,47,18).build());
+        int[] quick={0xFFFFFF,0x1DB954,0xFF784C,0xA88CFF,0x161A20};
+        int swatchX=resetX+50;
+        for(int i=0;i<quick.length&&swatchX+14<=width-8;i++,swatchX+=16) {
+            int color=quick[i];
+            var b=addRenderableWidget(Button.builder(Component.literal("■").withStyle(style->style.withColor(color)), ignored->{
+                draft=draft.withColor(selected,bg,color);changed(true);refreshColors();
+            }).bounds(swatchX,y,14,18).build());
+            b.setTooltip(Tooltip.create(Component.literal(HudProfile.Colors.hex(color))));
+        }
+        return field;
+    }
+    private int fallback(boolean bg) {
+        var c=draft.palette();
+        if(selected==null)return bg?c.background:c.accent;
+        if(bg)return switch(selected){case TITLE,ARTIST,LYRICS,INDICATOR->c.background;default->c.surface;};
+        return switch(selected){case COVER,ARTIST,LYRICS->c.muted;case PROGRESS->c.accent;
+            case INDICATOR->PlayingIndicator.GREEN;default->c.text;};
+    }
+    private int color(boolean bg){return draft.colors().resolve(selected,bg,fallback(bg));}
+    private void refreshColors() {
+        refreshing=true;
+        foreground.setValue(HudProfile.Colors.hex(color(false)));
+        background.setValue(HudProfile.Colors.hex(color(true)));
+        refreshing=false;
+    }
+    private void select(Element e) {
+        selected=e;dragStart=null;setFocused(null);refresh();
     }
     private void refresh() {
         var t=PanelLayout.template(draft);
         paletteButton.setMessage(Component.literal("Cor: "+draft.palette().label));
         for(var e:Element.values()) {
-            String name=(t.visible(e)?"[x] ":"[ ] ")+e.label;
-            checkboxes[e.ordinal()].setMessage(Component.literal(name));
+            checkboxes[e.ordinal()].setMessage(Component.literal(t.visible(e)?"[x]":"[ ]"));
+            elementButtons[e.ordinal()].setMessage(Component.literal(font.plainSubstrByWidth(e.label,side-39))
+                    .withStyle(selected==e?net.minecraft.ChatFormatting.YELLOW:net.minecraft.ChatFormatting.WHITE));
+            elementButtons[e.ordinal()].setTooltip(Tooltip.create(Component.literal(e.label)));
         }
+        refreshColors();
     }
     private void toggle(Element e) {
         var b=PanelLayout.template(draft).box(e);
-        draft=draft.withBox(e,b.shown(!b.visible()));selected=b.visible()?null:e;changed(true);refresh();
+        draft=draft.withBox(e,b.shown(!b.visible()));selected=e;changed(true);refresh();
     }
     private void changed(boolean force) {
         dirty=true;
@@ -105,9 +160,14 @@ final class HudStudioScreen extends Screen {
             g.fill(Math.max(x,r-5),Math.max(y,bottom-5),r,bottom,color);
         }
         int messageX=canvasX+canvasW/2;
-        String name=draft.emoji()+" "+draft.name()+" · "+(selected==null?"Selecione um elemento":selected.label);
-        g.drawCenteredString(font,font.plainSubstrByWidth(name,canvasW-4),messageX,height-47,0xFFF5F7F8);
-        g.drawCenteredString(font,font.plainSubstrByWidth("Arraste • canto amarelo redimensiona",canvasW-4),messageX,height-35,0xFFB7C5CB);
+        String name=draft.emoji()+" "+draft.name()+" · "+(selected==null?"Painel":selected.label);
+        g.drawCenteredString(font,font.plainSubstrByWidth(name,canvasW-4),messageX,inspectorY-11,0xFFF5F7F8);
+        g.drawString(font,font.plainSubstrByWidth(selected==null?"Destaque":"Cor / ícone",fieldX-canvasX-12),canvasX,inspectorY+5,0xFFD3DEE4,false);
+        g.drawString(font,"Fundo",canvasX,inspectorY+26,0xFFD3DEE4,false);
+        if(fieldX-canvasX>45){g.fill(fieldX-9,inspectorY+3,fieldX-2,inspectorY+15,color(false));g.fill(fieldX-9,inspectorY+24,fieldX-2,inspectorY+36,color(true));}
+        if(selected==null&&draft.format()==PlayerPreferences.Format.SIMPLE&&draft.colors().override(null,true)==null)
+            g.drawString(font,"Transparente",canvasX,inspectorY-23,0xFF65D6A4,false);
+        g.drawCenteredString(font,font.plainSubstrByWidth("Arraste • canto amarelo redimensiona",canvasW-4),messageX,height-31,0xFFB7C5CB);
         g.drawString(font,dirty?"Salvando...":"Salvamento automático",7,height-17,0xFF65D6A4,false);
     }
 
@@ -123,7 +183,7 @@ final class HudStudioScreen extends Screen {
             if(b.contains(x,y)&&x>=b.x()+b.w()-6&&y>=b.y()+b.h()-6)hit=selected;
         }
         if(hit==null)hit=p.template().elementAt(x,y);
-        selected=hit;
+        select(hit);
         if(hit==null)return true;
         var b=p.template().rect(hit);dragStart=p.template().box(hit);
         resize=x>=b.x()+b.w()-6&&y>=b.y()+b.h()-6;
@@ -141,7 +201,7 @@ final class HudStudioScreen extends Screen {
         return super.mouseReleased(e);
     }
     @Override public boolean keyPressed(KeyEvent e) {
-        if(selected!=null&&PanelLayout.template(draft).visible(selected)) {
+        if(!(getFocused() instanceof EditBox)&&selected!=null&&PanelLayout.template(draft).visible(selected)) {
             double dx=e.key()==GLFW.GLFW_KEY_LEFT?-.01:e.key()==GLFW.GLFW_KEY_RIGHT?.01:0;
             double dy=e.key()==GLFW.GLFW_KEY_UP?-.01:e.key()==GLFW.GLFW_KEY_DOWN?.01:0;
             if(dx!=0||dy!=0) {

@@ -6,7 +6,7 @@ record PlayerPreferences(String deviceName, Quality audioQuality, boolean hudEna
                          Position hudPosition, Position screenPosition, HudProfiles hudProfiles) {
     static final String DEFAULT_DEVICE = "Minecraft (Spotify Mod)";
     enum Quality { NORMAL, HIGH, VERY_HIGH }
-    enum Format { COMPACT, WIDE, CARD }
+    enum Format { COMPACT, WIDE, CARD, SIMPLE }
     enum Size {
         SMALL(0.8), MEDIUM(1), LARGE(1.25);
         final double scale;

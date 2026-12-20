@@ -52,6 +52,7 @@ public class SpotifyScreen extends Screen {
 	private boolean playlistStarting;
 	private VolumeSlider volumeSlider;
 	private double preservedScroll;
+	private boolean refreshOnReopen;
 	private static SpotifyScreen worldScreen;
 
 	private String searchText = "";
@@ -103,6 +104,7 @@ public class SpotifyScreen extends Screen {
 	}
 	@Override public void removed() {
 		if (list != null) preservedScroll = list.scrollAmount();
+		refreshOnReopen=mode!=Mode.SEARCH;
 		super.removed();
 	}
 	@Override public void onClose() { minecraft.setScreen(null); }
@@ -126,6 +128,7 @@ public class SpotifyScreen extends Screen {
 			// Also reset when an asynchronous connection transition coincides with a resize.
 			request++;
 			mode = Mode.SEARCH;
+			refreshOnReopen=false;
 			playlistStarting=false;
 			openName = openImage = openUri = searchText = filterText = status = "";
 			preservedScroll = 0; savedSearch = List.of();
@@ -186,8 +189,6 @@ public class SpotifyScreen extends Screen {
 			this.addRenderableWidget(Button.builder(Component.literal("Buscar"), b -> doSearch())
 					.bounds(right - 60, searchY, 60, 20).build());
 		} else if (mode == Mode.PLAYLIST) {
-			this.addRenderableWidget(Button.builder(Component.literal("‹ Playlists"), b -> backFromPlaylist())
-					.bounds(left, searchY, 84, 20).build());
 			playlistPlay=addRenderableWidget(Button.builder(Component.literal("▶"), b -> playOpenPlaylist(false))
 					.bounds(right-46,searchY,20,20).build());
 			playlistShuffle=addRenderableWidget(Button.builder(playlistShuffleLabel(), b -> playOpenPlaylist(!spotify.isShuffle()))
@@ -219,7 +220,12 @@ public class SpotifyScreen extends Screen {
 		list.setResults(results);
 		list.setScrollAmount(preservedScroll);
 		this.addRenderableWidget(list);
-	}
+        if(refreshOnReopen) {
+            refreshOnReopen=false;
+            if(mode==Mode.LIBRARY)loadLibrary();
+            else if(mode==Mode.PLAYLIST&&!openUri.isEmpty())loadPlaylistTracks(openUri);
+        }
+    }
 
 	private void togglePlay() {
 		spotify.togglePlayback();
@@ -278,7 +284,7 @@ public class SpotifyScreen extends Screen {
 				case PARTIAL -> "Resultados parciais. Algumas buscas falharam.";
 				case SUCCESS -> results.isEmpty() ? "Nenhum resultado." : "";
 			};
-			if (list != null) list.setResults(results);
+			if (list != null) {double scroll=list.scrollAmount();list.setResults(results);list.setScrollAmount(scroll);}
 			if (result.status() == LookupResult.Status.PARTIAL)
 				SpotifyModClient.showToast(Component.literal(status));
 		});
@@ -286,12 +292,14 @@ public class SpotifyScreen extends Screen {
 
 	/** Switches the lower half between the search, the playlist list and an opened playlist. */
 	private void setMode(Mode target) {
+		if(mode==Mode.SEARCH&&target==Mode.LIBRARY){savedSearch=results;savedSearchScroll=list==null?0:list.scrollAmount();}
 		mode = target;
 		playlistStarting=false;
 		list = null; preservedScroll = 0;
 		openName = "";
 		openImage = ""; openUri = "";
-		results = List.of();
+		results = target==Mode.SEARCH?savedSearch:List.of();
+		if(target==Mode.SEARCH)preservedScroll=savedSearchScroll;
 		status = "";
 		// Discard any in-flight answer for the mode we are leaving: otherwise a slow library
 		// response would repaint the search view with playlists.
@@ -303,8 +311,8 @@ public class SpotifyScreen extends Screen {
 	/** The one button that switches between search and the playlists; it names where it goes. */
 	private Button tab() {
 		boolean inLibrary = mode != Mode.SEARCH;
-		return Button.builder(Component.literal(inLibrary ? "Buscar" : "Playlist"),
-						b -> setMode(inLibrary ? Mode.SEARCH : Mode.LIBRARY))
+		return Button.builder(Component.literal(inLibrary ? "Voltar" : "Playlist"),
+						b -> {if(mode==Mode.PLAYLIST)backFromPlaylist();else setMode(inLibrary ? Mode.SEARCH : Mode.LIBRARY);})
 				.bounds(right - 92, controlsY, 92, 20).build();
 	}
 
@@ -319,7 +327,9 @@ public class SpotifyScreen extends Screen {
 			libraryLoading = false;
 			libraryItems = result.items();
 			libraryStatus = result.status();
+			double scroll=list==null?0:list.scrollAmount();
 			applyFilter();
+			if(list!=null)list.setScrollAmount(scroll);
 			if (libraryStatus == LookupResult.Status.PARTIAL)
 				SpotifyModClient.showToast(Component.literal(status));
 		});
@@ -349,8 +359,12 @@ public class SpotifyScreen extends Screen {
 		rebuildWidgets();
 		if (!openImage.isEmpty()) spotify.loadImage(openImage);
 
+		loadPlaylistTracks(playlist.uri());
+	}
+
+	private void loadPlaylistTracks(String uri) {
 		int id = ++request;
-		spotify.playlistTracks(playlist.uri(), result -> {
+		spotify.playlistTracks(uri, result -> {
 			if (id != request) return;
 			results = result.items();
 			status = switch (result.status()) {
@@ -358,7 +372,7 @@ public class SpotifyScreen extends Screen {
 				case PARTIAL -> "Playlist parcial. Algumas faixas falharam.";
 				case SUCCESS -> results.isEmpty() ? "Playlist vazia." : "";
 			};
-			if (list != null) list.setResults(results);
+			if (list != null) {double scroll=list.scrollAmount();list.setResults(results);list.setScrollAmount(scroll);}
 			if (result.status() == LookupResult.Status.PARTIAL)
 				SpotifyModClient.showToast(Component.literal(status));
 		});
@@ -377,6 +391,7 @@ public class SpotifyScreen extends Screen {
 		if (mode == Mode.SEARCH) { results = savedSearch; preservedScroll = savedSearchScroll; }
 		else applyFilter();
 		rebuildWidgets();
+		if(mode==Mode.LIBRARY)loadLibrary();
 	}
 
 	private Component playlistShuffleLabel() {
@@ -417,7 +432,7 @@ public class SpotifyScreen extends Screen {
 	/** The strip above the list: what it shows, and the opened playlist's cover and name. */
 	private void renderContentHeader(GuiGraphics graphics) {
 		if (mode == Mode.PLAYLIST) {
-			int x = left + 90;
+			int x = left;
 			if (!openImage.isEmpty()) spotify.loadImage(openImage);
 			Identifier cover = openImage.isEmpty() ? null : CoverTextures.get(openImage);
 			if (cover != null) {

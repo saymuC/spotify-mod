@@ -14,12 +14,13 @@ final class PanelLayout {
     }
     static final Element[] CONTROLS={Element.PREVIOUS,Element.PLAY,Element.NEXT,Element.VOLUME_DOWN,Element.VOLUME_UP,Element.LYRICS_BUTTON};
     private static final Action[] CONTROL_ACTIONS={Action.PREVIOUS,Action.TOGGLE,Action.NEXT,Action.VOLUME_DOWN,Action.VOLUME_UP,Action.LYRICS};
-    record Template(int width,int height,Map<Element,Rect> boxes,Map<Element,HudProfile.Box> specs) {
+    record Template(int width,int height,boolean simple,Map<Element,Rect> boxes,Map<Element,HudProfile.Box> specs) {
         Rect rect(Element e) { return boxes.get(e); }
         boolean visible(Element e) { return specs.get(e).visible(); }
         Rect control(int index) { return rect(CONTROLS[index]); }
         Rect progress() {
-            var b=rect(Element.PROGRESS); int inset=Math.min(26, Math.max(0,(b.w-12)/3));
+            var b=rect(Element.PROGRESS); if(simple)return new Rect(b.x,b.y+Math.max(0,(b.h-4)/2),b.w,Math.min(4,b.h));
+            int inset=Math.min(26, Math.max(0,(b.w-12)/3));
             return new Rect(b.x+inset,b.y+Math.max(0,(b.h-5)/2),Math.max(1,b.w-2*inset),Math.min(5,b.h));
         }
         Rect edit() { return new Rect(width-24,1,20,11); }
@@ -42,6 +43,7 @@ final class PanelLayout {
     private static Template build(HudProfile p) {
         int w,h,cx,cy,cw,controlsX,controlsY,controlW,tx,ty,ay,ly;
         switch(p.format()) {
+            case SIMPLE -> {w=192;h=67;cx=5;cy=16;cw=32;controlsX=46;controlsY=44;controlW=23;tx=44;ty=16;ay=43;ly=46;}
             case WIDE -> {w=242;h=103;cx=8;cy=16;cw=48;controlsX=64;controlsY=44;controlW=28;tx=64;ty=17;ay=29;ly=69;}
             case CARD -> {w=158;h=204;cx=33;cy=16;cw=92;controlsX=8;controlsY=139;controlW=23;tx=8;ty=112;ay=124;ly=164;}
             default -> {w=184;h=99;cx=8;cy=16;cw=34;controlsX=48;controlsY=41;controlW=21;tx=48;ty=16;ay=28;ly=65;}
@@ -52,19 +54,23 @@ final class PanelLayout {
         defaults.put(Element.ARTIST,new Rect(tx,ay,w-tx-7,11));
         for(int i=0;i<CONTROLS.length;i++) defaults.put(CONTROLS[i],new Rect(controlsX+i*controlW,controlsY,controlW-1,22));
         defaults.put(Element.LYRICS,new Rect(8,ly,w-16,20));
-        defaults.put(Element.PROGRESS,new Rect(8,h-13,w-16,11));
+        boolean simple=p.format()==PlayerPreferences.Format.SIMPLE;
+        defaults.put(Element.PROGRESS,simple?new Rect(44,33,123,9):new Rect(8,h-13,w-16,11));
+        defaults.put(Element.INDICATOR,simple?new Rect(173,28,15,15):new Rect(w-25,16,17,15));
         var specs=new EnumMap<Element,HudProfile.Box>(Element.class);
         var boxes=new EnumMap<Element,Rect>(Element.class);
         for(var e:Element.values()) {
             var d=defaults.get(e);
             // Element coordinates exclude the header, which remains available to drag/edit.
             var b=p.elements().getOrDefault(e,new HudProfile.Box((double)d.x/w,(double)(d.y-HEADER)/(h-HEADER),
-                    (double)d.w/w,(double)d.h/(h-HEADER),true));
+                    (double)d.w/w,(double)d.h/(h-HEADER),simple
+                    ? e==Element.COVER||e==Element.TITLE||e==Element.PROGRESS||e==Element.INDICATOR
+                    : e!=Element.INDICATOR));
             specs.put(e,b);
             int x=(int)Math.round(b.x()*w), y=HEADER+(int)Math.round(b.y()*(h-HEADER));
             boxes.put(e,new Rect(x,y,Math.max(1,Math.min(w-x,(int)Math.round(b.w()*w))),Math.max(1,Math.min(h-y,(int)Math.round(b.h()*(h-HEADER))))));
         }
-        return new Template(w,h,Map.copyOf(boxes),Map.copyOf(specs));
+        return new Template(w,h,simple,Map.copyOf(boxes),Map.copyOf(specs));
     }
     // Immutable profiles: cache geometry across frames, never rebuild on song ticks.
     private static final Template[] PRESETS=java.util.Arrays.stream(PlayerPreferences.Format.values())

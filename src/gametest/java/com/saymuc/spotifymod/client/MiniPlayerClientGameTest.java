@@ -138,7 +138,9 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 SpotifyKeys.rebind(client,SpotifyKeys.Action.VOLUME_UP,InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_V));
                 check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_UP).equals("V"),"HUD label did not reflect rebind");
                 SpotifyKeys.rebind(client,SpotifyKeys.Action.VOLUME_UP,SpotifyKeys.Action.VOLUME_UP.mapping.getDefaultKey());
-                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_UP).equals("N+"),"HUD label did not restore");
+                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_UP).equals("+"),"HUD label did not restore");
+                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.VOLUME_DOWN).equals("-"),"Keypad minus has unwanted prefix");
+                check(SpotifyKeys.shortLabel(SpotifyKeys.Action.LYRICS).equals("."),"Keypad decimal has unwanted prefix");
             });
             context.takeScreenshot("spotify-keybindings");
             context.setScreen(() -> null);
@@ -213,7 +215,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                           "Playlist controls not re-enabled after failure");
                 });
             }
-            clickButton(context,"‹ Playlists");
+            clickButton(context,"Voltar");
 
             clickButton(context,"X");
             context.waitForScreen(null);
@@ -224,19 +226,43 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(SpotifyKeys.Action.MINI.mapping);
             check(store.get().hudEnabled(), "HUD key did not restore HUD");
 
-            // Real render lifecycle through all nine format/size combinations.
+            // Real render lifecycle through all twelve format/size combinations.
             for (var format : PlayerPreferences.Format.values()) for (var size : PlayerPreferences.Size.values()) {
                 context.runOnClient(client -> store.update(p -> p.withAppearance(format, size)));
                 context.waitTicks(2);
                 if (size == PlayerPreferences.Size.MEDIUM)
                     context.takeScreenshot("spotify-hud-" + format.name().toLowerCase(java.util.Locale.ROOT));
             }
+            context.runOnClient(client->store.update(p->p.withAppearance(PlayerPreferences.Format.CARD,PlayerPreferences.Size.LARGE)));
+            context.waitTicks(2);
             context.takeScreenshot("spotify-hud-card-large");
             context.getInput().pressKey(GLFW.GLFW_KEY_F1);
             context.runOnClient(client -> check(client.options.hideGui, "F1 did not hide the Minecraft HUD"));
             context.takeScreenshot("spotify-hud-hidden-f1");
             context.getInput().pressKey(GLFW.GLFW_KEY_F1);
             context.runOnClient(client -> check(!client.options.hideGui, "F1 did not restore the Minecraft HUD"));
+            context.runOnClient(client -> store.update(p -> p.withAppearance(PlayerPreferences.Format.SIMPLE, PlayerPreferences.Size.MEDIUM)));
+            context.getInput().pressKey(SpotifyKeys.Action.EDIT.mapping);
+            context.waitForScreen(HudEditorScreen.class);
+            var simplePlace=context.computeOnClient(client->PanelLayout.place(store.get().profile(),store.get().hudPosition(),client.screen.width,client.screen.height));
+            var simplePencil=simplePlace.template().edit();
+            cursor(context,simplePlace.x()+(simplePencil.x()+simplePencil.w()/2.0)*simplePlace.scale(),simplePlace.y()+(simplePencil.y()+simplePencil.h()/2.0)*simplePlace.scale());
+            context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+            context.waitForScreen(HudStudioScreen.class);
+            // The hidden controls are available to any preset; show one through its actual checkbox.
+            clickButton(context,"[ ]");
+            check(PanelLayout.template(store.get().profile()).visible(HudProfile.Element.ARTIST),"Simple preset could not add artist");
+            clickButton(context,"Título");
+            context.runOnClient(client->{
+                var inputs=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
+                inputs.get(0).setValue("#FFC864");
+            });
+            check(store.get().profile().colors().override(HudProfile.Element.TITLE,false)==0xFFFFC864,"Simple preset color did not persist");
+            context.takeScreenshot("spotify-simple-custom-editor");
+            clickButton(context,"Concluir");
+            context.waitForScreen(HudEditorScreen.class);
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+            context.waitForScreen(null);
             context.runOnClient(client -> store.update(p -> p.withAppearance(PlayerPreferences.Format.WIDE, PlayerPreferences.Size.MEDIUM)));
 
             context.getInput().pressKey(SpotifyKeys.Action.EDIT.mapping);
@@ -294,11 +320,17 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.waitForScreen(ContainerScreen.class);
             testChestClicks(context, world);
             context.takeScreenshot("spotify-chest-miniplayer");
+            context.runOnClient(client->{
+                var cache=(PlaylistCache)field("playlistCache");
+                cache.put("library",LookupResult.success(java.util.List.of(new SearchItem("spotify:playlist:fixture","Fixture","",""))),System.nanoTime(),cache.epoch());
+                check(cache.get("library",System.nanoTime())!=null,"Cache setup failed");
+            });
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
         } finally {
             context.waitFor(client->SpotifyModClient.spotify().state().uri().isEmpty(),200);
             context.runOnClient(client -> {
+                check(((PlaylistCache)field("playlistCache")).get("library",System.nanoTime())==null,"World disconnect retained playlist metadata");
                 clearFixture();
                 store.update(p -> original);
                 SpotifyKeys.rebind(client, SpotifyKeys.Action.OPEN, SpotifyKeys.Action.OPEN.mapping.getDefaultKey());
@@ -325,16 +357,14 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
         context.waitForScreen(HudStudioScreen.class);
         var base=PanelLayout.template(store.get().profile()).box(HudProfile.Element.COVER);
-        clickButton(context,"[x] Capa");
+        clickButton(context,"[x]");
         check(!PanelLayout.template(store.get().profile()).visible(HudProfile.Element.COVER),"Checkbox did not hide cover");
-        clickButton(context,"[ ] Capa");
+        clickButton(context,"[ ]");
         check(PanelLayout.template(store.get().profile()).box(HudProfile.Element.COVER).equals(base),"Cover did not return to saved box");
         clickButton(context,"Cor: Menta");
         check(store.get().profile().palette()==HudProfile.Palette.VIOLET,"Palette did not update");
-        clickButton(context,"Cores RGB");
-        context.waitForScreen(HudColorsScreen.class);
-        // Cover was selected when restored; select title for a visible color preview.
-        clickButton(context,">");
+        // Direct selection in the element list exposes RGB inputs without leaving the editor.
+        clickButton(context,"Título");
         context.runOnClient(client->{
             var fields=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
             fields.get(0).setValue("#F25A42");fields.get(1).setValue("#163D64");
@@ -343,8 +373,18 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         check(colors.override(HudProfile.Element.TITLE,false)==0xFFF25A42,"Custom element foreground was not saved");
         check(colors.override(HudProfile.Element.TITLE,true)==0xFF163D64,"Custom element background was not saved");
         context.takeScreenshot("spotify-rgb-colors");
-        clickButton(context,"Concluir");
-        context.waitForScreen(HudStudioScreen.class);
+        clickButton(context,"Capa");
+        context.runOnClient(client->{
+            var fields=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
+            fields.get(0).setValue("#112233");
+        });
+        check(store.get().profile().colors().override(HudProfile.Element.COVER,false)==0xFF112233,"Inline selector did not change cover");
+        check(store.get().profile().colors().override(HudProfile.Element.TITLE,false)==0xFFF25A42,"Editing cover overwrote title color");
+        clickButton(context,"Título");
+        context.runOnClient(client->{
+            var fields=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
+            check(fields.get(0).getValue().equals("#F25A42"),"Inline editor did not restore selected color");
+        });
 
         var preview=context.computeOnClient(client->((HudStudioScreen)client.screen).preview());
         var title=preview.template().rect(HudProfile.Element.TITLE);
@@ -361,7 +401,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         cursor(context,rx-20,ry-2);context.waitTicks(2);context.getInput().releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
         check(PanelLayout.template(store.get().profile()).box(HudProfile.Element.TITLE).w()<moved.w(),"Element resize did not persist");
         context.takeScreenshot("spotify-custom-editor");
-        clickButton(context,"Perfis / JSON");
+        clickButton(context,"Perfis");
         context.waitForScreen(HudProfilesScreen.class);
         clickButton(context,"Novo perfil");
         check(store.get().hudProfiles().profiles().size()==2,"New profile not created");

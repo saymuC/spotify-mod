@@ -113,6 +113,23 @@ class ConfigFileTest {
         assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile(malformed.toString()));
     }
 
+    @Test void independentFormatsSurviveConfigAndShare() throws Exception {
+        var d=PlayerPreferences.DEFAULT;
+        var compact=d.profile().withColor(HudProfile.Element.TITLE,false,0x123456);
+        var simple=compact.withFormat(PlayerPreferences.Format.SIMPLE,1)
+                .withBox(HudProfile.Element.INDICATOR,new HudProfile.Box(.7,.4,.2,.2,true))
+                .withColor(HudProfile.Element.INDICATOR,false,0xABCDEF);
+        ConfigFile.write(path(),d.withProfile(simple));
+        assertEquals(simple,ConfigFile.read(path()).profile());
+        var imported=HudProfileJson.importProfile(HudProfileJson.exportProfile(simple));
+        assertEquals(simple.savedFormats(),imported.savedFormats());
+        assertEquals(compact.colors(),imported.withFormat(PlayerPreferences.Format.COMPACT,.8).colors());
+        assertEquals(simple.colors(),imported.colors());
+        var malformed=com.google.gson.JsonParser.parseString(HudProfileJson.exportProfile(simple)).getAsJsonObject();
+        malformed.getAsJsonObject("profile").getAsJsonObject("savedFormats").getAsJsonObject("COMPACT")
+                .getAsJsonObject("colors").getAsJsonObject("foregrounds").addProperty("TITLE","bad");
+        assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile(malformed.toString()));
+    }
     @Test void rejectsMalformedOrUnsupportedProfileImport() {
         assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile("{}"));
         assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile("[]"));

@@ -65,16 +65,18 @@ select the small play button for ordered playback or the shuffle button for a ra
 
 Press Numpad Enter (or **Posicionar HUD** in settings) and click the pencil on
 the panel. The studio highlights the panel in a central canvas:
-- Left checkboxes hide/show any element, preserving its last stored position.
+- Left checkboxes hide/show any element, preserving its last stored position. Click the name or preview to select it.
 - Click and drag an element to move it; drag its yellow lower-right handle to
   resize it. Arrow keys precisely nudge the selected element.
-- Cycle six palettes. **Cores RGB** edits foreground and background independently for each element or the panel using any six-digit hex color. The live preview updates and changes autosave. **Restaurar** restores the preset geometry.
-- **Perfis / JSON** lets you create, select, name, and label up to 24 profiles with
+- Cycle six palettes. The inline color fields edit the selected element foreground/background using six-digit HEX or quick swatches. **Painel** selects panel colors. Changes update the preview and autosave. **Restaurar** restores the current format geometry.
+- **Perfis** lets you create, select, name, and label up to 24 profiles with
   a custom emoji/symbol. Copy JSON to the clipboard to share, or copy another
   user's JSON and select **Colar JSON** to import as a separate profile.
 - Deletion requires confirmation; deleting the last profile creates a clean default.
   Edits autosave periodically while dragging and when released or leaving the screen.
   Renderer fonts may display some emoji as fallback glyphs; the Unicode text is saved.
+
+The **Simples** format defaults to a transparent panel with cover, title, seek bar and animated bars. All four formats share the editor, with independent saved geometry and color overrides per format. Playlist metadata is cached in RAM for three minutes (up to 24 entries / 12,000 rows), never partial errors, and cleared at disconnect.
 
 Profile JSON is versioned, bounded and validates types. It includes only appearance
 and metadata, not credentials, device name or keybindings. Old independent menu

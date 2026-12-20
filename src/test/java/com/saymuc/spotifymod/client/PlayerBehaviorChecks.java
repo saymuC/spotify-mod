@@ -59,6 +59,62 @@ public final class PlayerBehaviorChecks {
         }
     }
 
+    static void simpleFormatAndPreservation() {
+        var title=HudProfile.Element.TITLE;
+        var compact=D.profile().withBox(title,new HudProfile.Box(.35,.2,.4,.2,false))
+                .withColor(title,false,0x123456).withColor(null,true,0x111111);
+        var simple=compact.withFormat(PlayerPreferences.Format.SIMPLE,1);
+        var layout=PanelLayout.template(simple);
+        eq(true,layout.simple());
+        eq(null,simple.colors().override(null,true));
+        var shown=java.util.Set.of(HudProfile.Element.COVER,title,HudProfile.Element.PROGRESS,HudProfile.Element.INDICATOR);
+        for(var element:HudProfile.Element.values())eq(shown.contains(element),layout.visible(element));
+        var cover=layout.rect(HudProfile.Element.COVER);var t=layout.rect(title);
+        var progress=layout.rect(HudProfile.Element.PROGRESS);var indicator=layout.rect(HudProfile.Element.INDICATOR);
+        check(t.x()>=cover.x()+cover.w()&&progress.y()>=t.y()+t.h()&&indicator.x()>=progress.x()+progress.w(),"Simple elements overlap");
+        for(var format:PlayerPreferences.Format.values()) {
+            var profile=HudProfile.defaults(format,1);
+            for(var e:HudProfile.Element.values()) {
+                var b=PanelLayout.template(profile).box(e);
+                profile=profile.withBox(e,b.shown(true)).withColor(e,false,0xABCDEF);
+                eq(true,PanelLayout.template(profile).visible(e));
+                eq(0xFFABCDEF,profile.colors().override(e,false));
+                profile=profile.withBox(e,b.shown(false));
+                eq(false,PanelLayout.template(profile).visible(e));
+            }
+        }
+        var edited=simple.withBox(HudProfile.Element.ARTIST,layout.box(HudProfile.Element.ARTIST).shown(true))
+                .withColor(HudProfile.Element.INDICATOR,false,0x445566);
+        var back=edited.withFormat(PlayerPreferences.Format.COMPACT,.8);
+        eq(compact.elements(),back.elements());eq(compact.colors(),back.colors());
+        var again=back.withFormat(PlayerPreferences.Format.SIMPLE,1);
+        eq(edited.elements(),again.elements());eq(edited.colors(),again.colors());
+    }
+
+    static void playlistCache() {
+        var cache=new PlaylistCache();long epoch=cache.epoch(),ttl=PlaylistCache.TTL_NANOS;
+        var a=LookupResult.success(java.util.List.of(new SearchItem("spotify:playlist:a","A","","")));
+        var b=LookupResult.success(java.util.List.of(new SearchItem("spotify:track:b","B","","")));
+        cache.put("library",a,0,epoch);cache.put("tracks:a",b,2,epoch);
+        eq(a,cache.get("library",ttl-1));eq(b,cache.get("tracks:a",ttl-1));
+        eq(null,cache.get("library",ttl));eq(b,cache.get("tracks:a",ttl));eq(null,cache.get("tracks:a",ttl+2));
+        cache.put("bad",LookupResult.failure(),0,epoch);
+        cache.put("partial",new LookupResult<>(b.items(),LookupResult.Status.PARTIAL),0,epoch);
+        eq(null,cache.get("bad",0));eq(null,cache.get("partial",0));
+        cache.put("empty",LookupResult.success(java.util.List.of()),0,epoch);check(cache.get("empty",0)!=null,"Successful empty not cached");
+        cache.clear();eq(null,cache.get("empty",0));
+        cache.put("late",a,0,epoch);eq(null,cache.get("late",0));
+        epoch=cache.epoch();
+        for(int i=0;i<PlaylistCache.MAX_ENTRIES;i++)cache.put("key"+i,a,0,epoch);
+        eq(a,cache.get("key0",0));cache.put("extra",b,0,epoch);
+        eq(null,cache.get("key1",0));eq(a,cache.get("key0",0));
+        var large=LookupResult.success(java.util.Collections.nCopies(PlaylistCache.MAX_ITEMS,b.items().getFirst()));
+        cache.put("large",large,0,epoch);eq(large,cache.get("large",0));eq(null,cache.get("key0",0));
+        cache.put("oversize",LookupResult.success(java.util.Collections.nCopies(PlaylistCache.MAX_ITEMS+1,b.items().getFirst())),0,epoch);
+        eq(null,cache.get("oversize",0));
+        cache.put("next",b,0,epoch);eq(null,cache.get("large",0));eq(b,cache.get("next",0));
+    }
+
     static void previousPress() {
         var previous = new PreviousPress();
         long ms = TimeUnit.MILLISECONDS.toNanos(1);
@@ -112,7 +168,7 @@ public final class PlayerBehaviorChecks {
                     for (int i = 0; i < actions.length; i++) {
                         var r = t.control(i);
                         check(r.x() >= 0 && r.x() + r.w() <= t.width() && r.y() + r.h() <= t.height(), "Control clipped");
-                        eq(actions[i], p.action(p.x() + (r.x() + r.w() / 2.0) * p.scale(),
+                        if(t.visible(PanelLayout.CONTROLS[i]))eq(actions[i], p.action(p.x() + (r.x() + r.w() / 2.0) * p.scale(),
                                 p.y() + (r.y() + r.h() / 2.0) * p.scale()));
                     }
                     eq(PanelLayout.Action.DRAG, p.action(p.x() + 5 * p.scale(), p.y() + 5 * p.scale()));
@@ -225,7 +281,7 @@ public final class PlayerBehaviorChecks {
     }
 
     public static void main(String[] args) {
-        elementColors();playlistQueue();playingIndicator();
+        elementColors();playlistQueue();playingIndicator();simpleFormatAndPreservation();playlistCache();
         previousPress();
         keyPressPolicy();
         preferences();
@@ -235,6 +291,6 @@ public final class PlayerBehaviorChecks {
         resizeAndText();
         long start = System.nanoTime();
         boundedGeometryPerformance();
-        System.out.printf("PASS: 11 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
+        System.out.printf("PASS: 13 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
     }
 }
