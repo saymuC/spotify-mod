@@ -4,106 +4,125 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.Identifier;
+import static com.saymuc.spotifymod.client.HudProfile.Element;
 
-/** A shared Minecraft-native overlay, with bounded work per frame and no network or disk calls. */
+/** The editor and world overlays share exactly the same rendering and bounds. */
 final class MiniPlayerPanel {
-    private static final int BACKGROUND = 0xEC141A20;
-    private static final int SURFACE = 0xFF283139;
-    private static final int ACCENT = 0xFF65D6A4;
-    private static final int MUTED = 0xFFBCC8CC;
-    private static final int TEXT = 0xFFF5F7F8;
-    private static final String[] BUTTONS = {"|<", ">", ">|", "-", "+", "L"};
-    private final Trimmed title = new Trimmed(), artist = new Trimmed(), line = new Trimmed();
+    private static final String[] BUTTONS={"|<",">",">|","-","+","L"};
+    private static final SpotifyKeys.Action[] KEYS={SpotifyKeys.Action.PREVIOUS,SpotifyKeys.Action.TOGGLE,
+            SpotifyKeys.Action.NEXT,SpotifyKeys.Action.VOLUME_DOWN,SpotifyKeys.Action.VOLUME_UP,SpotifyKeys.Action.LYRICS};
+    private final TextCache title=new TextCache(),artist=new TextCache(),line=new TextCache();
+    private long timeCachePosition=-1,timeCacheDuration=-1;
+    private String elapsed="0:00",total="0:00";
 
-    void draw(GuiGraphics g, PanelLayout.Placement place, SpotifyService spotify, PlayerPreferences prefs,
-              boolean interactive, boolean preview, int mouseX, int mouseY) {
-        var geometry = place.template();
-        var state = spotify.state();
-        Font font = Minecraft.getInstance().font;
-        int w = geometry.width(), h = geometry.height();
-        long progressMs = spotify.framePositionMs();
-        var pose = g.pose();
-        pose.pushMatrix();
+    void draw(GuiGraphics g,PanelLayout.Placement place,SpotifyService spotify,PlayerPreferences prefs,
+              boolean interactive,boolean preview,int mouseX,int mouseY) {
+        draw(g,place,spotify,prefs,interactive,preview,false,mouseX,mouseY);
+    }
+    void draw(GuiGraphics g,PanelLayout.Placement place,SpotifyService spotify,PlayerPreferences prefs,
+              boolean interactive,boolean preview,boolean pencil,int mouseX,int mouseY) {
+        var geometry=place.template(); var state=spotify.state(); var colors=prefs.profile().palette();
+        Font font=Minecraft.getInstance().font; int w=geometry.width(),h=geometry.height();
+        long progressMs=spotify.framePositionMs(); long now=System.nanoTime()/1_000_000;
+        var pose=g.pose(); pose.pushMatrix();
         try {
-            pose.translate((float) place.x(), (float) place.y());
-            pose.scale((float) place.scale());
-            g.fill(0, 0, w, h, BACKGROUND);
-            g.fill(0, 0, w, 1, ACCENT);
-            if (interactive) {
-                g.fill(1, 1, w - 1, 13, SURFACE);
-                g.fill(w / 2 - 12, 5, w / 2 + 12, 7, MUTED);
-                g.fill(w / 2 - 12, 9, w / 2 + 12, 11, MUTED);
+            pose.translate((float)place.x(),(float)place.y()); pose.scale((float)place.scale());
+            g.fill(0,0,w,h,colors.background); g.fill(0,0,w,1,colors.accent);
+            if(interactive) {
+                g.fill(1,1,w-1,13,colors.surface);
+                g.fill(w/2-12,5,w/2+12,7,colors.muted); g.fill(w/2-12,9,w/2+12,11,colors.muted);
+                if(pencil) {
+                    var e=geometry.edit(); g.fill(e.x(),e.y(),e.x()+e.w(),e.y()+e.h(),colors.accent);
+                    int penX=e.x()+e.w()/2-4,penY=e.y()+2;
+                    for(int i=0;i<7;i++)g.fill(penX+i,penY+6-i,penX+i+2,penY+8-i,0xFF142021);
+                    g.fill(w-5,h-2,w-1,h-1,colors.muted);g.fill(w-2,h-5,w-1,h-1,colors.muted);
+                }
             } else {
-                // Quiet visual status indicator; keyboard controls remain available during play.
-                g.fill(8, 6, 12, 10, state.playing() ? ACCENT : MUTED);
-                g.drawString(font, state.buffering() ? "Loading" : "Spotify", 17, 4, MUTED, false);
+                g.fill(8,6,12,10,state.playing()?colors.accent:colors.muted);
+                g.drawString(font,state.buffering()?"Loading":"Spotify",17,4,colors.muted,false);
             }
-
-            var cover = geometry.cover();
-            Identifier texture = state.uri().isEmpty() ? null : CoverTextures.get(state.uri());
-            g.fill(cover.x(), cover.y(), cover.x() + cover.w(), cover.y() + cover.h(), SURFACE);
-            if (texture != null) {
-                g.blit(texture, cover.x(), cover.y(), cover.x() + cover.w(), cover.y() + cover.h(), 0f, 1f, 0f, 1f);
-            } else {
-                g.drawCenteredString(font, "♪", cover.x() + cover.w() / 2, cover.y() + cover.h() / 2 - 4, MUTED);
+            if(geometry.visible(Element.COVER)) {
+                var cover=geometry.rect(Element.COVER);
+                Identifier tex=state.uri().isEmpty()?null:CoverTextures.get(state.uri());
+                g.fill(cover.x(),cover.y(),cover.x()+cover.w(),cover.y()+cover.h(),colors.surface);
+                if(tex!=null) {
+                    int dim=Math.min(cover.w(),cover.h()),x=cover.x()+(cover.w()-dim)/2,y=cover.y()+(cover.h()-dim)/2;
+                    g.blit(tex,x,y,x+dim,y+dim,0f,1f,0f,1f);
+                } else fitted(g,font,"♪",cover,colors.muted,1);
             }
-
-            String track = state.title().isBlank() ? (spotify.isConnected() ? "Nada tocando" : "Spotify desconectado") : state.title();
-            String performer = state.artist().isBlank()
-                    ? (preview ? "Prévia do miniplayer" : "Abra " + SpotifyKeys.Action.OPEN.mapping.getTranslatedKeyMessage().getString())
-                    : state.artist();
-            int textWidth = w - geometry.textX() - 8;
-            g.drawString(font, title.fit(font, track, textWidth), geometry.textX(), geometry.titleY(), TEXT, false);
-            g.drawString(font, artist.fit(font, performer, textWidth), geometry.textX(), geometry.artistY(), MUTED, false);
-
-            double lx = place.localX(mouseX), ly = place.localY(mouseY);
-            for (int i = 0; i < BUTTONS.length; i++) {
-                var button = geometry.control(i);
-                boolean hover = interactive && button.contains(lx, ly);
-                int color = i == 1 && state.playing() || i == 5 && prefs.lyricsEnabled() ? ACCENT : TEXT;
-                g.fill(button.x(), button.y(), button.x() + button.w() - 2, button.y() + button.h() - 2,
-                        hover ? 0xFF47575D : SURFACE);
-                String label = i == 1 && state.playing() ? "||" : BUTTONS[i];
-                g.drawCenteredString(font, label, button.x() + (button.w() - 2) / 2, button.y() + 3, color);
+            String track=state.title().isBlank()?(preview?"Música de exemplo":spotify.isConnected()?"Nada tocando":"Spotify desconectado"):state.title();
+            String performer=state.artist().isBlank()?(preview?"Artista de exemplo":"Abra "+SpotifyKeys.shortLabel(SpotifyKeys.Action.OPEN)):state.artist();
+            if(geometry.visible(Element.TITLE)) drawText(g,font,title,track,geometry.rect(Element.TITLE),colors.text,now,0);
+            if(geometry.visible(Element.ARTIST)) drawText(g,font,artist,performer,geometry.rect(Element.ARTIST),colors.muted,now,0);
+            double lx=place.localX(mouseX),ly=place.localY(mouseY);
+            for(int i=0;i<BUTTONS.length;i++) {
+                if(!geometry.visible(PanelLayout.CONTROLS[i])) continue;
+                var b=geometry.control(i); boolean hover=interactive&&b.contains(lx,ly);
+                int color=(i==1&&state.playing()||i==5&&prefs.lyricsEnabled())?colors.accent:colors.text;
+                g.fill(b.x(),b.y(),b.x()+b.w(),b.y()+b.h(),hover?colors.muted:colors.surface);
+                int labelH=Math.max(1,b.h()*2/5);
+                fitted(g,font,i==1&&state.playing()?"||":BUTTONS[i],new PanelLayout.Rect(b.x(),b.y(),b.w(),Math.max(1,b.h()-labelH)),color,1);
+                fitted(g,font,SpotifyKeys.shortLabel(KEYS[i]),new PanelLayout.Rect(b.x()+1,b.y()+b.h()-labelH,b.w()-2,labelH),colors.muted,.66f);
             }
-
-            String caption = prefs.lyricsEnabled() ? currentLine(spotify, state, progressMs) : "Volume: " + state.volume() + "%";
-            if (caption.isBlank() && preview) caption = "Letra sincronizada";
-            if (!caption.isBlank()) g.drawString(font, line.fit(font, caption, w - 16), 8, geometry.lyricY(), MUTED, false);
-
-            var bar = geometry.progress();
-            double fraction = state.durationMs() <= 0 ? 0 : Math.max(0, Math.min(1, (double) progressMs / state.durationMs()));
-            g.fill(bar.x(), bar.y(), bar.x() + bar.w(), bar.y() + bar.h(), SURFACE);
-            int filled = (int) Math.round(bar.w() * fraction);
-            if (filled > 0) g.fill(bar.x(), bar.y(), bar.x() + filled, bar.y() + bar.h(), ACCENT);
-        } finally {
-            pose.popMatrix();
-        }
+            if(geometry.visible(Element.LYRICS)) {
+                String caption="Volume: "+state.volume()+"%"; long elapsedMs=now,durationMs=0;
+                if(prefs.lyricsEnabled()) {
+                    var lyrics=spotify.lyrics(); int index=state.uri().equals(lyrics.uri())?lyrics.indexAt(progressMs):-1;
+                    if(index>=0) {
+                        var lines=lyrics.lines(); caption=lines.get(index).text();
+                        elapsedMs=Math.max(0,progressMs-lines.get(index).timeMs());
+                        long end=index+1<lines.size()?lines.get(index+1).timeMs():state.durationMs();
+                        durationMs=Math.max(1,end-lines.get(index).timeMs());
+                    } else if(preview) caption="Uma letra de exemplo para personalizar o seu miniplayer";
+                    else if(state.uri().isEmpty()) caption="";
+                    else if(!state.uri().equals(lyrics.uri())||lyrics.searching()) caption="Buscando letra...";
+                    else if(lyrics.failed()) caption="Letra indisponível";
+                    else caption=lyrics.lines().isEmpty()?"Sem letra sincronizada":"";
+                }
+                drawText(g,font,line,caption,geometry.rect(Element.LYRICS),colors.muted,elapsedMs,durationMs);
+            }
+            if(geometry.visible(Element.PROGRESS)) {
+                var b=geometry.rect(Element.PROGRESS); var bar=geometry.progress();
+                if(timeCachePosition!=progressMs/1000){timeCachePosition=progressMs/1000;elapsed=MiniText.time(progressMs);}
+                if(timeCacheDuration!=state.durationMs()/1000){timeCacheDuration=state.durationMs()/1000;total=MiniText.time(state.durationMs());}
+                int left=bar.x()-b.x(),right=b.x()+b.w()-(bar.x()+bar.w());
+                if(left>2) fitted(g,font,elapsed,new PanelLayout.Rect(b.x(),b.y(),left-2,b.h()),colors.muted,.8f);
+                if(right>2) fitted(g,font,total,new PanelLayout.Rect(bar.x()+bar.w()+2,b.y(),right-2,b.h()),colors.muted,.8f);
+                g.fill(bar.x(),bar.y(),bar.x()+bar.w(),bar.y()+bar.h(),colors.surface);
+                double fraction=state.durationMs()<=0?0:Math.max(0,Math.min(1,(double)progressMs/state.durationMs()));
+                int fill=(int)Math.round(bar.w()*fraction);
+                if(fill>0)g.fill(bar.x(),bar.y(),bar.x()+fill,bar.y()+bar.h(),colors.accent);
+            }
+        } finally {pose.popMatrix();}
     }
-
-    private static String currentLine(SpotifyService spotify, PlaybackState state, long positionMs) {
-        if (state.uri().isEmpty()) return "";
-        Lyrics lyrics = spotify.lyrics();
-        if (!state.uri().equals(lyrics.uri()) || lyrics.searching()) return "Buscando letra...";
-        if (lyrics.failed()) return "Letra indisponível";
-        if (lyrics.lines().isEmpty()) return "Sem letra sincronizada";
-        int index = lyrics.indexAt(positionMs);
-        return index < 0 ? "" : lyrics.lines().get(index).text();
+    static void fitted(GuiGraphics g,Font font,String value,PanelLayout.Rect b,int color,float maxScale) {
+        if(value.isEmpty()||b.w()<=0||b.h()<=0)return;
+        float s=Math.min(maxScale,Math.min((float)b.w()/Math.max(1,font.width(value)),(float)b.h()/font.lineHeight));
+        var pose=g.pose();pose.pushMatrix();
+        pose.translate(b.x()+b.w()/2f,b.y()+(b.h()-font.lineHeight*s)/2f);pose.scale(s);
+        g.drawCenteredString(font,value,0,0,color);pose.popMatrix();
     }
-
-    /** Cache text fitting by font, content and width: no per-frame word wrapping. */
-    private static final class Trimmed {
-        private Font font;
-        private String content = "", fitted = "";
-        private int width = -1;
-        String fit(Font f, String text, int w) {
-            if (font != f || width != w || !content.equals(text)) {
-                font = f;
-                width = w;
-                content = text;
-                fitted = f.plainSubstrByWidth(text, Math.max(0, w));
+    private static void drawText(GuiGraphics g,Font font,TextCache cache,String text,PanelLayout.Rect b,int color,long elapsed,long duration) {
+        if(text.isBlank()||b.w()<1||b.h()<1)return;
+        var pages=cache.prepare(font,text,b.w(),b.h());
+        var rows=pages.page(duration>0?elapsed:Math.max(0,elapsed-cache.started),duration);
+        float scale=cache.scale;var pose=g.pose();pose.pushMatrix();pose.translate(b.x(),b.y());pose.scale(scale);
+        int row=0;for(String s:rows)g.drawString(font,s,0,row++*font.lineHeight,color,false);
+        pose.popMatrix();
+    }
+    private static final class TextCache {
+        Font font;String text="";int w=-1,h=-1;float scale;long started;MiniText.Pages pages;
+        MiniText.Pages prepare(Font f,String t,int width,int height) {
+            if(f!=font||!t.equals(text)||w!=width||h!=height) {
+                font=f;text=t;w=width;h=height;started=System.nanoTime()/1_000_000;
+                scale=Math.min(1f,(float)height/f.lineHeight);
+                pages=MiniText.prepare(t,(int)(width/scale),(int)(height/scale),f.lineHeight,f::width);
+                // A short phrase gets the full box; slightly reduce the font instead of cutting.
+                if(pages.count()>1 && scale>.68f) {
+                    scale=.68f;pages=MiniText.prepare(t,(int)(width/scale),(int)(height/scale),f.lineHeight,f::width);
+                }
             }
-            return fitted;
+            return pages;
         }
     }
 }

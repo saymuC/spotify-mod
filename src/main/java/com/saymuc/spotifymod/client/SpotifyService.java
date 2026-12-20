@@ -424,10 +424,7 @@ public final class SpotifyService {
 	public void adjustVolume(boolean increase) {
 		submit(() -> {
 			Player p = player;
-			if (p != null && p.isReady()) {
-				if (increase) p.volumeUp();
-				else p.volumeDown();
-			}
+			if (p != null) applyVolume(p, VolumeSteps.adjust(state.get().volume(), increase));
 			return null;
 		}, null);
 	}
@@ -467,9 +464,17 @@ public final class SpotifyService {
 	public void setVolume(int percent) {
 		submit(() -> {
 			Player p = player;
-			if (p != null) p.setVolume(Player.VOLUME_MAX * Math.max(0, Math.min(100, percent)) / 100);
+			if (p != null) applyVolume(p, percent);
 			return null;
 		}, null);
+	}
+
+	private void applyVolume(Player p, int percent) {
+		int bounded = VolumeSteps.clamp(percent);
+		p.setVolume(VolumeSteps.raw(bounded, Player.VOLUME_MAX));
+		// Publish the requested absolute value immediately; rapid consecutive presses must
+		// build on each other even before librespot's asynchronous volume event arrives.
+		state.updateAndGet(s -> s.withVolume(bounded));
 	}
 
 	public void close() {

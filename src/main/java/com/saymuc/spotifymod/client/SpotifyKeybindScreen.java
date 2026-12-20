@@ -29,6 +29,7 @@ final class SpotifyKeybindScreen extends Screen {
         int y = Math.max(36, (height - 136) / 2);
         int buttonW = Math.min(110, w / 3);
         for (int i = 0; i < PAGE_SIZE; i++) {
+            if (page * PAGE_SIZE + i >= ACTIONS.length) { keyButtons[i] = null; continue; }
             SpotifyKeys.Action action = ACTIONS[page * PAGE_SIZE + i];
             int rowY = y + i * 24;
             keyButtons[i] = addRenderableWidget(Button.builder(Component.empty(), b -> {
@@ -40,8 +41,8 @@ final class SpotifyKeybindScreen extends Screen {
                 refresh();
             }).bounds(x + w - 42, rowY, 42, 20).build());
         }
-        addRenderableWidget(Button.builder(Component.literal(page == 0 ? "Próxima página" : "Página anterior"), b -> {
-            page = 1 - page; selected = null; rebuildWidgets();
+        addRenderableWidget(Button.builder(Component.literal(page == (ACTIONS.length - 1) / PAGE_SIZE ? "Primeira página" : "Próxima página"), b -> {
+            page = (page + 1) % ((ACTIONS.length + PAGE_SIZE - 1) / PAGE_SIZE); selected = null; rebuildWidgets();
         }).bounds(x, y + 100, (w - 4) / 2, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Voltar"), b -> onClose())
                 .bounds(x + (w + 4) / 2, y + 100, (w - 4) / 2, 20).build());
@@ -94,6 +95,7 @@ final class SpotifyKeybindScreen extends Screen {
         int y = Math.max(36, (height - 136) / 2);
         int maxLabel = w - Math.min(110, w / 3) - 50;
         for (int i = 0; i < PAGE_SIZE; i++) {
+            if (page * PAGE_SIZE + i >= ACTIONS.length) break;
             String label = Component.translatable(ACTIONS[page * PAGE_SIZE + i].id).getString();
             g.drawString(font, font.plainSubstrByWidth(label, maxLabel), x, y + i * 24 + 6, 0xFFF5F7F8, false);
         }

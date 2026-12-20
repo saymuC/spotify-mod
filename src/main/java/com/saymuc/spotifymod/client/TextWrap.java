@@ -25,7 +25,7 @@ public final class TextWrap {
 		List<String> rows = new ArrayList<>();
 		if (text == null || text.isBlank() || maxWidth <= 0) return rows;
 		StringBuilder row = new StringBuilder();
-		for (String word : text.trim().split(" ")) {
+		for (String word : text.strip().split("\\s+")) {
 			if (word.isEmpty()) continue;
 			if (row.length() == 0) row.append(word);
 			else if (width.applyAsInt(row + " " + word) <= maxWidth) row.append(' ').append(word);
@@ -36,8 +36,12 @@ public final class TextWrap {
 			}
 			// Only reached by a word wider than a whole row: chop it so it can't run past the column.
 			while (width.applyAsInt(row.toString()) > maxWidth) {
-				int fit = 1;
-				while (fit < row.length() && width.applyAsInt(row.substring(0, fit + 1)) <= maxWidth) fit++;
+				int fit = Character.charCount(row.codePointAt(0));
+				while (fit < row.length()) {
+					int next = fit + Character.charCount(row.codePointAt(fit));
+					if (width.applyAsInt(row.substring(0, next)) > maxWidth) break;
+					fit = next;
+				}
 				rows.add(row.substring(0, fit));
 				row.delete(0, fit);
 			}

@@ -47,7 +47,7 @@ class ConfigFileTest {
         assertEquals(PlayerPreferences.Format.CARD, p.format());
         assertEquals(PlayerPreferences.DEFAULT.size(), p.size());
         assertEquals(new PlayerPreferences.Position(1, 0), p.hudPosition());
-        assertEquals(new PlayerPreferences.Position(0, .5), p.screenPosition());
+        assertEquals(p.hudPosition(), p.screenPosition());
     }
 
     @Test void malformedConfigIsPreservedAndRecovers() throws Exception {
@@ -79,8 +79,35 @@ class ConfigFileTest {
         assertEquals(expected, ConfigFile.read(path()));
     }
 
+    @Test void profilesRoundTripAndVersionedImport() throws Exception {
+        var d=PlayerPreferences.DEFAULT;
+        var profile=d.profile().rename("Noite 🎵","★").withPalette(HudProfile.Palette.ROSE)
+                .withScale(1.37).withBox(HudProfile.Element.COVER,new HudProfile.Box(.2,.2,.3,.4,false));
+        var prefs=d.withProfiles(d.hudProfiles().add(profile));
+        ConfigFile.write(path(),prefs);
+        assertEquals(prefs,ConfigFile.read(path()));
+        String json=HudProfileJson.exportProfile(prefs.profile());
+        assertFalse(json.contains("deviceName"));assertFalse(json.contains("credential"));
+        var imported=HudProfileJson.importProfile(json);
+        assertNotEquals(prefs.profile().id(),imported.id());
+        assertEquals(prefs.profile().name(),imported.name());
+        assertEquals(prefs.profile().emoji(),imported.emoji());
+        assertEquals(prefs.profile().elements(),imported.elements());
+        assertEquals(prefs.profile().palette(),imported.palette());
+        assertEquals(prefs.profile().scale(),imported.scale());
+    }
+
+    @Test void rejectsMalformedOrUnsupportedProfileImport() {
+        assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile("{}"));
+        assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile("[]"));
+        assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile("x".repeat(33000)));
+        String json=HudProfileJson.exportProfile(PlayerPreferences.DEFAULT.profile());
+        assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile(json.replace("\"version\": 1","\"version\": 2")));
+        assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile(json.replace("COMPACT","UNKNOWN")));
+        assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile(json.replace("\"scale\": 0.8","\"scale\": \"NaN\"")));
+    }
     @Test void oversizedFileIsRejected() throws Exception {
-        Files.writeString(path(), " ".repeat(65537));
+        Files.writeString(path(), " ".repeat(262145));
         assertThrows(java.io.IOException.class, () -> ConfigFile.read(path()));
     }
 }

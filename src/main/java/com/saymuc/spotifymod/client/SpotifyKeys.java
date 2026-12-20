@@ -18,7 +18,8 @@ final class SpotifyKeys {
         PREVIOUS("previous", GLFW.GLFW_KEY_KP_4),
         TOGGLE("toggle", GLFW.GLFW_KEY_KP_5),
         VOLUME_UP("volume_up", GLFW.GLFW_KEY_KP_ADD),
-        VOLUME_DOWN("volume_down", GLFW.GLFW_KEY_KP_SUBTRACT);
+        VOLUME_DOWN("volume_down", GLFW.GLFW_KEY_KP_SUBTRACT),
+        LYRICS("lyrics", GLFW.GLFW_KEY_KP_DECIMAL);
 
         final String id;
         final int defaultKey;
@@ -45,7 +46,7 @@ final class SpotifyKeys {
             int presses = action.pressPolicy.presses(clicks, down, active);
             for (int i = 0; i < presses && client.screen == null; i++) {
                 switch (action) {
-                    case OPEN -> client.setScreen(new SpotifyScreen());
+                    case OPEN -> client.setScreen(SpotifyScreen.forWorld());
                     case MINI -> prefs.update(p -> p.withHud(!p.hudEnabled()));
                     case EDIT -> client.setScreen(new HudEditorScreen(null));
                     case NEXT -> spotify.next();
@@ -53,9 +54,21 @@ final class SpotifyKeys {
                     case TOGGLE -> spotify.togglePlayback();
                     case VOLUME_UP -> spotify.adjustVolume(true);
                     case VOLUME_DOWN -> spotify.adjustVolume(false);
+                    case LYRICS -> prefs.update(p -> p.withLyrics(!p.lyricsEnabled()));
                 }
             }
         }
+    }
+
+    static String shortLabel(Action action) {
+        if(action.mapping==null||action.mapping.isUnbound()) return "—";
+        String key=action.mapping.saveString();
+        if(key.startsWith("key.keyboard.keypad.")) {
+            String suffix=key.substring("key.keyboard.keypad.".length());
+            return "N"+switch(suffix) { case "add"->"+";case "subtract"->"-";case "decimal"->".";case "enter"->"↵";default->suffix; };
+        }
+        if(key.startsWith("key.mouse.")) return "M"+key.substring("key.mouse.".length());
+        return action.mapping.getTranslatedKeyMessage().getString();
     }
 
     static void rebind(Minecraft client, Action action, InputConstants.Key key) {

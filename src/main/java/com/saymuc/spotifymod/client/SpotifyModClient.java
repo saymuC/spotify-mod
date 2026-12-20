@@ -63,7 +63,7 @@ public class SpotifyModClient implements ClientModInitializer {
 							return 1;
 						}))
 						.then(ClientCommandManager.literal("ui").executes(ctx -> {
-							Minecraft.getInstance().setScreen(new SpotifyScreen());
+							Minecraft.getInstance().setScreen(SpotifyScreen.forWorld());
 							return 1;
 						}))
 						.then(ClientCommandManager.literal("settings").executes(ctx -> {
@@ -115,7 +115,10 @@ public class SpotifyModClient implements ClientModInitializer {
 
 	/** Connects automatically when the player joins a world, if credentials were saved before. */
 	private void registerAutoConnect() {
-		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> spotify.loginStored(ex -> {
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SpotifyScreen.resetWorld());
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+			SpotifyScreen.resetWorld();
+			spotify.loginStored(ex -> {
 			if (ex != null) {
 				SpotifyMod.LOGGER.warn("Spotify auto-connect failed", ex);
 				Component msg = Component.literal(
@@ -125,7 +128,8 @@ public class SpotifyModClient implements ClientModInitializer {
 			} else if (spotify.isConnected()) {
 				showToast(connectedMessage());
 			}
-		}));
+			});
+		});
 	}
 
 	private static Component connectedMessage() {
@@ -146,7 +150,7 @@ public class SpotifyModClient implements ClientModInitializer {
 						closeLoginScreen();
 						showToast(connectedMessage());
 						// The login screen replaced the Spotify screen, so reopen it now that we are in.
-						Minecraft.getInstance().setScreen(new SpotifyScreen());
+						Minecraft.getInstance().setScreen(SpotifyScreen.forWorld());
 					}
 				});
 	}

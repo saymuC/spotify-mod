@@ -74,9 +74,7 @@ final class SpotifySettingsScreen extends Screen {
         format.setMessage(Component.literal("Formato: " + switch (p.format()) {
             case COMPACT -> "Compacto"; case WIDE -> "Faixa"; case CARD -> "Cartão";
         }));
-        size.setMessage(Component.literal("Tamanho: " + switch (p.size()) {
-            case SMALL -> "P"; case MEDIUM -> "M"; case LARGE -> "G";
-        }));
+        size.setMessage(Component.literal("Tamanho: " + Math.round(p.profile().scale()*100) + "%"));
         lyrics.setMessage(Component.literal("Letras: " + on(p.lyricsEnabled())));
     }
 

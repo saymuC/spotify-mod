@@ -1,0 +1,71 @@
+package com.saymuc.spotifymod.client;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+
+/** Versioned, bounded, shareable appearance only. No settings, tokens, paths or account fields. */
+final class HudProfileJson {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    static final int MAX_BYTES = 32 * 1024;
+    static String exportProfile(HudProfile profile) {
+        JsonObject root=new JsonObject(); root.addProperty("version",1); root.add("profile",GSON.toJsonTree(profile));
+        return GSON.toJson(root);
+    }
+    static HudProfile importProfile(String json) {
+        if(json==null || json.length()>MAX_BYTES || json.getBytes(StandardCharsets.UTF_8).length>MAX_BYTES)
+            throw new IllegalArgumentException("JSON muito grande.");
+        try {
+            JsonObject root=JsonParser.parseString(json).getAsJsonObject();
+            if(root.get("version")==null || !root.get("version").isJsonPrimitive()
+                    || !root.get("version").getAsJsonPrimitive().isNumber() || root.get("version").getAsDouble()!=1)
+                throw new IllegalArgumentException("Versão de perfil incompatível.");
+            return decodeProfile(root.get("profile")).copyAs(
+                    root.getAsJsonObject("profile").get("name").getAsString(),
+                    root.getAsJsonObject("profile").get("emoji").getAsString());
+        } catch (RuntimeException ex) { throw new IllegalArgumentException("JSON de perfil inválido ou incompatível.",ex); }
+    }
+    private static HudProfile decodeProfile(JsonElement element) {
+        if(element==null || !element.isJsonObject()) throw new IllegalArgumentException("Perfil ausente");
+        JsonObject obj=element.getAsJsonObject();
+        for(String field:new String[]{"name","emoji","format","palette"}) {
+            var v=obj.get(field); if(v==null|| !v.isJsonPrimitive() || !v.getAsJsonPrimitive().isString()) throw new IllegalArgumentException(field);
+        }
+        if(obj.get("scale")==null || !obj.get("scale").isJsonPrimitive()
+                || !obj.get("scale").getAsJsonPrimitive().isNumber() || !Double.isFinite(obj.get("scale").getAsDouble()))
+            throw new IllegalArgumentException("scale");
+        var mapping=obj.get("elements");
+        if(mapping==null || !mapping.isJsonObject() || mapping.getAsJsonObject().size()>HudProfile.Element.values().length)
+            throw new IllegalArgumentException("elements");
+        for(var entry:mapping.getAsJsonObject().entrySet()) {
+            HudProfile.Element.valueOf(entry.getKey());
+            var box=entry.getValue().getAsJsonObject();
+            for(String f:new String[]{"x","y","w","h"}) {
+                var v=box.get(f); if(v==null || !v.isJsonPrimitive() || !v.getAsJsonPrimitive().isNumber() || !Double.isFinite(v.getAsDouble()))
+                    throw new IllegalArgumentException(f);
+            }
+            if(box.get("visible")==null || !box.get("visible").isJsonPrimitive() || !box.get("visible").getAsJsonPrimitive().isBoolean())
+                throw new IllegalArgumentException("visible");
+        }
+        PlayerPreferences.Format.valueOf(obj.get("format").getAsString());
+        HudProfile.Palette.valueOf(obj.get("palette").getAsString());
+        return GSON.fromJson(obj,HudProfile.class);
+    }
+    static HudProfiles decodeCollection(JsonElement value, HudProfiles fallback) {
+        if(value==null || !value.isJsonObject()) return fallback;
+        try {
+            JsonObject obj=value.getAsJsonObject(); var items=obj.getAsJsonArray("profiles");
+            if(items==null) return fallback;
+            var profiles=new ArrayList<HudProfile>();
+            for(var item:items) {
+                if(profiles.size()>=HudProfiles.MAX_PROFILES) break;
+                try { profiles.add(decodeProfile(item)); } catch(RuntimeException ignored) { }
+            }
+            return profiles.isEmpty()?fallback:new HudProfiles(obj.has("activeId")?obj.get("activeId").getAsString():null,profiles);
+        } catch(RuntimeException ex) { return fallback; }
+    }
+}
