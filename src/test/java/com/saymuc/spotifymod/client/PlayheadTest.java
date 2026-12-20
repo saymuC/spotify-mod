@@ -18,8 +18,8 @@ class PlayheadTest {
 	void advancesAtRealTimeAndEasesTowardTheReportedValue() {
 		Playhead playhead = new Playhead();
 		playhead.update(5000, true, 0);
-		// One second later the display has run ahead, then been pulled back a little at a time.
-		assertEquals(5992, playhead.update(5000, true, 1000 * MS));
+		// A stalled audio clock must not allow the render clock to exceed the 350ms lead.
+		assertEquals(5342, playhead.update(5000, true, 1000 * MS));
 	}
 
 	@Test
@@ -76,4 +76,27 @@ class PlayheadTest {
 		playhead.reset();
 		assertEquals(700, playhead.update(700, true, MS));
 	}
+    @Test
+    void sampleNeverExceedsReportedLeadAfterTickStall() {
+        Playhead playhead = new Playhead();
+        playhead.update(5000, true, 0);
+        playhead.update(5000, true, 1000 * MS);
+        assertEquals(5350, playhead.sample(1500 * MS));
+    }
+
+    @Test
+    void pauseAnchorFreezesImmediatelyEvenBeforeNextTick() {
+        Playhead playhead = new Playhead();
+        playhead.update(1000, true, 0);
+        playhead.anchor(1200, 100 * MS);
+        assertEquals(1200, playhead.sample(500 * MS));
+    }
+
+    @Test
+    void pauseUpdateSnapsToReportedClock() {
+        Playhead playhead = new Playhead();
+        playhead.update(1000, true, 0);
+        playhead.update(1000, true, 300 * MS);
+        assertEquals(1000, playhead.update(1000, false, 400 * MS));
+    }
 }

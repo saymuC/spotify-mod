@@ -19,6 +19,7 @@ public final class Playhead {
 
 	private long value = -1;
 	private long updatedAt;
+	private long reported;
 	private boolean advancing;
 
 	/**
@@ -28,16 +29,16 @@ public final class Playhead {
 	 * @return the position to show
 	 */
 	public long update(long reportedMs, boolean advancing, long nowNanos) {
-		this.advancing = advancing;
-		long elapsed = value < 0 ? 0 : (nowNanos - updatedAt) / 1_000_000L;
-		if (value < 0 || Math.abs(reportedMs - value) > SNAP_MS) {
-			value = reportedMs;
-		} else {
-			if (advancing && value < reportedMs + MAX_LEAD_MS) value += elapsed;
-			// A whole audio buffer can arrive at once; pull toward it a little at a time so the
-			// display slides over the burst instead of jumping when it lands.
-			value += Math.clamp(reportedMs - value, -MAX_CORRECTION_MS, MAX_CORRECTION_MS);
-		}
+        long elapsed = value < 0 || !this.advancing ? 0 : Math.max(0, (nowNanos - updatedAt) / 1_000_000L);
+        this.reported = Math.max(0, reportedMs);
+        if (value < 0 || !advancing || Math.abs(this.reported - value) > SNAP_MS) {
+            value = this.reported;
+        } else {
+            long next = Math.min(value + elapsed, this.reported + MAX_LEAD_MS);
+            value = Math.clamp(next + Math.clamp(this.reported - next,
+                    -MAX_CORRECTION_MS, MAX_CORRECTION_MS), 0, this.reported + MAX_LEAD_MS);
+        }
+        this.advancing = advancing;
 		updatedAt = nowNanos;
 		return Math.max(0, value);
 	}
@@ -50,17 +51,20 @@ public final class Playhead {
 	 */
 	public long sample(long nowNanos) {
 		if (value < 0 || !advancing) return Math.max(0, value);
-		long elapsed = Math.min((nowNanos - updatedAt) / 1_000_000L, MAX_LEAD_MS);
-		return Math.max(0, value + elapsed);
+		long elapsed = Math.max(0, (nowNanos - updatedAt) / 1_000_000L);
+		return Math.min(value + elapsed, reported + MAX_LEAD_MS);
 	}
 
 	/** Jumps straight to a position without easing (pause, seek, new track). */
 	public void anchor(long positionMs, long nowNanos) {
-		value = positionMs;
+		value = Math.max(0, positionMs);
+		reported = value;
+		advancing = false;
 		updatedAt = nowNanos;
 	}
 
 	public void reset() {
 		value = -1;
+		advancing = false;
 	}
 }

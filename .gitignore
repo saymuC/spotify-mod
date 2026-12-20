@@ -12,3 +12,7 @@ out/
 
 # Fabric / dev runtime
 run/
+
+# Local authentication and runtime state
+config/spotify-mod/
+credentials.json

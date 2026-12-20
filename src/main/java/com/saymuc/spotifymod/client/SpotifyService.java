@@ -43,7 +43,6 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -138,7 +137,13 @@ public final class SpotifyService {
 	public void tick() {
 		Player p = player;
 		if (p == null) return;
-		int reported = p.time();
+		int reported;
+		try { reported = p.time(); }
+		catch (RuntimeException ex) {
+			if (p == player) SpotifyMod.LOGGER.debug("Spotify clock unavailable", ex);
+			return;
+		}
+		if (p != player) return;
 		if (reported >= 0) {
 			PlaybackState snapshot = state.get();
 			boolean advancing = snapshot.playing() && !snapshot.buffering();
@@ -161,7 +166,9 @@ public final class SpotifyService {
 	 */
 	public long framePositionMs() {
 		synchronized (playhead) {
-			return playhead.sample(System.nanoTime());
+			long position = playhead.sample(System.nanoTime());
+			long duration = state.get().durationMs();
+			return duration > 0 ? Math.min(position, duration) : position;
 		}
 	}
 
@@ -197,8 +204,11 @@ public final class SpotifyService {
 			byte[] result = bytes;
 			Minecraft.getInstance().execute(() -> {
 				// Drop the bytes if the track moved on while we fetched; the next tick re-requests.
-				if (uri.equals(state.get().uri())) CoverTextures.put(uri, result);
-				if (uri.equals(pendingCover)) pendingCover = "";
+				try {
+					if (uri.equals(state.get().uri())) CoverTextures.put(uri, result);
+				} finally {
+					if (uri.equals(pendingCover)) pendingCover = "";
+				}
 			});
 			return null;
 		}, null);
@@ -222,7 +232,9 @@ public final class SpotifyService {
 		http.execute(() -> {
 			Lyrics fetched = Lyrics.fetch(uri, artist, title, duration);
 			// Two lookups can now run together; drop one that a newer track has overtaken.
-			if (uri.equals(lyricsUri)) lyrics.set(fetched);
+			Minecraft.getInstance().execute(() -> {
+				if (uri.equals(lyricsUri) && uri.equals(state.get().uri())) lyrics.set(fetched);
+			});
 		});
 	}
 
@@ -261,26 +273,40 @@ public final class SpotifyService {
 			awaitIdleLoad();
 			beginLoad();
 			// Keep the user's shuffle choice when starting something new.
-			p.load(uri, true, shuffle);
+			try {
+				p.load(uri, true, shuffle);
+			} catch (RuntimeException ex) {
+				endLoad();
+				throw ex;
+			}
 			return null;
 		}, onComplete);
 	}
 
-	/**
-	 * Searches Spotify off the playback thread and delivers the parsed rows on the render thread.
-	 * A failed search delivers {@code null} — not an empty list — so the UI can say it failed
-	 * instead of claiming there were no results.
-	 */
-	public void search(String query, Consumer<List<SearchItem>> onResult) {
+	/** Search failures and partial results are distinct from a successful empty response. */
+	public void search(String query, Consumer<LookupResult<SearchItem>> onResult) {
+		submitLookup(active -> doSearch(active, query), onResult);
+	}
+
+	@FunctionalInterface
+	private interface Lookup {
+		LookupResult<SearchItem> run(Session active) throws Exception;
+	}
+
+	private void submitLookup(Lookup lookup, Consumer<LookupResult<SearchItem>> onResult) {
+		Session active = session;
 		http.execute(() -> {
-			List<SearchItem> items = null;
+			LookupResult<SearchItem> result;
 			try {
-				items = doSearch(query);
+				result = active == null || active != session
+						? LookupResult.failure() : lookup.run(active);
 			} catch (Exception ex) {
-				SpotifyMod.LOGGER.warn("Spotify search failed for {}", query, ex);
+				SpotifyMod.LOGGER.warn("Spotify lookup failed", ex);
+				result = LookupResult.failure();
 			}
-			List<SearchItem> result = items;
-			Minecraft.getInstance().execute(() -> onResult.accept(result));
+			LookupResult<SearchItem> answer = result;
+			Minecraft.getInstance().execute(() ->
+					onResult.accept(active == session ? answer : LookupResult.failure()));
 		});
 	}
 
@@ -293,30 +319,21 @@ public final class SpotifyService {
 	 * A playlist that fails is skipped instead of failing the whole library, and one with no cover
 	 * of its own falls back to its first track's album art, so no row is left blank.
 	 */
-	public void library(Consumer<List<SearchItem>> onResult) {
-		http.execute(() -> {
-			List<SearchItem> items;
-			try {
-				items = doLibrary();
-			} catch (Exception ex) {
-				SpotifyMod.LOGGER.warn("Could not load the Spotify library", ex);
-				items = List.of();
-			}
-			List<SearchItem> result = items;
-			Minecraft.getInstance().execute(() -> onResult.accept(result));
-		});
+	public void library(Consumer<LookupResult<SearchItem>> onResult) {
+		submitLookup(this::doLibrary, onResult);
 	}
 
-	private List<SearchItem> doLibrary() throws Exception {
+	private LookupResult<SearchItem> doLibrary(Session active) throws Exception {
 		List<SearchItem> items = new ArrayList<>();
 		// Both parallel to items (appended together with it): the raw owner id, and the track URI
 		// standing in for a playlist with no cover of its own ("" when it has one, or has no tracks).
 		List<String> owners = new ArrayList<>();
 		List<String> fallbacks = new ArrayList<>();
-		for (String uri : rootlistPlaylists()) {
+		List<String> playlistUris = rootlistPlaylists(active);
+		for (String uri : playlistUris) {
 			try {
 				Playlist4ApiProto.SelectedListContent playlist =
-						session.api().getPlaylist(PlaylistId.fromUri(uri));
+						active.api().getPlaylist(PlaylistId.fromUri(uri));
 				String name = playlist.getAttributes().getName();
 				String owner = playlist.getOwnerUsername();
 				String cover = coverUrl(playlist.getAttributes().getPicture());
@@ -327,9 +344,16 @@ public final class SpotifyService {
 				SpotifyMod.LOGGER.warn("Could not load playlist {}", uri, ex);
 			}
 		}
-		addOwnerNames(items, owners);
-		addFallbackCovers(items, fallbacks);
-		return items;
+		if (!playlistUris.isEmpty() && items.isEmpty()) return LookupResult.failure();
+		addOwnerNames(active, items, owners);
+		boolean partial = items.size() != playlistUris.size();
+		try {
+			addFallbackCovers(active, items, fallbacks);
+		} catch (Exception ex) {
+			SpotifyMod.LOGGER.warn("Could not load fallback covers", ex);
+			partial = true;
+		}
+		return new LookupResult<>(items, partial ? LookupResult.Status.PARTIAL : LookupResult.Status.SUCCESS);
 	}
 
 	/**
@@ -338,11 +362,11 @@ public final class SpotifyService {
 	 * one call per distinct owner, not per playlist — so every row shows a name. Your own playlists
 	 * show "Você". An owner that cannot be resolved keeps its id.
 	 */
-	private void addOwnerNames(List<SearchItem> items, List<String> owners) {
+	private void addOwnerNames(Session active, List<SearchItem> items, List<String> owners) {
 		Map<String, String> names = new HashMap<>();
 		for (String owner : owners) {
 			if (names.containsKey(owner)) continue;
-			names.put(owner, owner.isBlank() ? "Playlist" : ownerName(owner));
+			names.put(owner, owner.isBlank() ? "Playlist" : ownerName(active, owner));
 		}
 		for (int i = 0; i < items.size(); i++) {
 			SearchItem item = items.get(i);
@@ -353,10 +377,10 @@ public final class SpotifyService {
 	}
 
 	/** The account's display name for a playlist owner, or the id itself when it has none. */
-	private String ownerName(String owner) {
-		if (owner.equals(session.username())) return "Você";
+	private String ownerName(Session active, String owner) {
+		if (owner.equals(active.username())) return "Você";
 		try {
-			JsonObject profile = session.api().getUserProfile(owner, null, null);
+			JsonObject profile = active.api().getUserProfile(owner, null, null);
 			if (profile.has("name") && !profile.get("name").isJsonNull()) {
 				String name = profile.get("name").getAsString();
 				if (!name.isBlank()) return name;
@@ -379,9 +403,9 @@ public final class SpotifyService {
 	 * internal endpoint serves one. Spotify itself falls back to the first track's album art, so we
 	 * do too, giving every library row an image. All the cover lookups are one batched call.
 	 */
-	private void addFallbackCovers(List<SearchItem> items, List<String> fallbacks) throws Exception {
+	private void addFallbackCovers(Session active, List<SearchItem> items, List<String> fallbacks) throws Exception {
 		if (fallbacks.stream().allMatch(String::isEmpty)) return;
-		Map<String, Metadata.Track> tracks = tracksMetadata(fallbacks);
+		Map<String, Metadata.Track> tracks = tracksMetadata(active, fallbacks);
 		for (int i = 0; i < items.size(); i++) {
 			SearchItem item = items.get(i);
 			Metadata.Track track = tracks.get(fallbacks.get(i));
@@ -392,10 +416,10 @@ public final class SpotifyService {
 	}
 
 	/** The playlist URIs of the account's rootlist, in the user's own order. */
-	private List<String> rootlistPlaylists() throws Exception {
+	private List<String> rootlistPlaylists(Session active) throws Exception {
 		List<String> uris = new ArrayList<>();
-		try (Response resp = session.api().send("GET",
-				"/playlist/v2/user/" + session.username() + "/rootlist", Headers.of(), null, 15000)) {
+		try (Response resp = active.api().send("GET",
+				"/playlist/v2/user/" + active.username() + "/rootlist", Headers.of(), null, 15000)) {
 			ResponseBody body = resp.body();
 			if (!resp.isSuccessful() || body == null)
 				throw new IOException("Spotify rootlist answered HTTP " + resp.code());
@@ -414,32 +438,22 @@ public final class SpotifyService {
 	 * single batched extended-metadata call. Anything that is not a track (an episode, a local
 	 * file) is skipped, and the playlist's own order is kept, duplicate tracks included.
 	 */
-	public void playlistTracks(String playlistUri, Consumer<List<SearchItem>> onResult) {
-		http.execute(() -> {
-			List<SearchItem> items;
-			try {
-				items = doPlaylistTracks(playlistUri);
-			} catch (Exception ex) {
-				SpotifyMod.LOGGER.warn("Could not load playlist {}", playlistUri, ex);
-				items = List.of();
-			}
-			List<SearchItem> result = items;
-			Minecraft.getInstance().execute(() -> onResult.accept(result));
-		});
+	public void playlistTracks(String playlistUri, Consumer<LookupResult<SearchItem>> onResult) {
+		submitLookup(active -> doPlaylistTracks(active, playlistUri), onResult);
 	}
 
-	private List<SearchItem> doPlaylistTracks(String playlistUri) throws Exception {
+	private LookupResult<SearchItem> doPlaylistTracks(Session active, String playlistUri) throws Exception {
 		Playlist4ApiProto.SelectedListContent list =
-				session.api().getPlaylist(PlaylistId.fromUri(playlistUri));
+				active.api().getPlaylist(PlaylistId.fromUri(playlistUri));
 
 		List<String> uris = new ArrayList<>();
 		for (Playlist4ApiProto.Item item : list.getContents().getItemsList())
 			if (item.getUri().startsWith("spotify:track:")) uris.add(item.getUri());
-		if (uris.isEmpty()) return List.of();
+		if (uris.isEmpty()) return LookupResult.success(List.of());
 
 		// Re-read in playlist order: the response order is not guaranteed, and a playlist may
 		// legitimately contain the same track twice.
-		Map<String, Metadata.Track> tracks = tracksMetadata(uris);
+		Map<String, Metadata.Track> tracks = tracksMetadata(active, uris);
 		List<SearchItem> items = new ArrayList<>();
 		for (String uri : uris) {
 			Metadata.Track track = tracks.get(uri);
@@ -447,11 +461,13 @@ public final class SpotifyService {
 				items.add(new SearchItem(uri, track.getName(), artists(track),
 						coverUrl(track.getAlbum().getCoverGroup())));
 		}
-		return items;
+		if (items.isEmpty()) return LookupResult.failure();
+		return new LookupResult<>(items, items.size() == uris.size()
+				? LookupResult.Status.SUCCESS : LookupResult.Status.PARTIAL);
 	}
 
 	/** Track metadata (TRACK_V4) for the given URIs in a single batched call, keyed by URI. */
-	private Map<String, Metadata.Track> tracksMetadata(List<String> trackUris) throws Exception {
+	private Map<String, Metadata.Track> tracksMetadata(Session active, List<String> trackUris) throws Exception {
 		Map<String, Metadata.Track> tracks = new HashMap<>();
 		ExtendedMetadata.BatchedEntityRequest.Builder request =
 				ExtendedMetadata.BatchedEntityRequest.newBuilder();
@@ -468,7 +484,7 @@ public final class SpotifyService {
 		if (!any) return tracks;
 
 		ExtendedMetadata.BatchedExtensionResponse response =
-				session.api().getExtendedMetadata(request.build());
+				active.api().getExtendedMetadata(request.build());
 		for (ExtendedMetadata.EntityExtensionDataArray array : response.getExtendedMetadataList())
 			for (EntityExtensionDataOuterClass.EntityExtensionData data : array.getExtensionDataList()) {
 				if (!data.hasExtensionData()) continue;
@@ -492,22 +508,13 @@ public final class SpotifyService {
 	private static final String SPOTIFY_UA = "Spotify/127700358 Win32/0 (minecraft-spotify-mod)";
 	private static final String SPOTIFY_APP_VERSION = "1.3.6.1858.gc66299947cb4";
 
-	private List<SearchItem> doSearch(String query) throws Exception {
-		if (session == null) throw new IllegalStateException("Not logged in");
-		String token = session.tokens().get();
-		String clientToken = clientToken();
-		// One HTTP round trip per tab; run them together so the wait is that of a single call.
-		AtomicInteger failed = new AtomicInteger();
-		List<List<SearchItem>> parts = TABS.parallelStream()
-				.map(tab -> searchInto(token, clientToken, query, tab, failed))
+	private LookupResult<SearchItem> doSearch(Session active, String query) throws Exception {
+		String token = active.tokens().get();
+		String clientToken = clientToken(active);
+		List<LookupResult<SearchItem>> parts = TABS.parallelStream()
+				.map(tab -> searchInto(token, clientToken, query, tab))
 				.toList();
-		// Every tab failing means the request itself is broken (bad token, stale hash, offline),
-		// not that the query has no results.
-		if (failed.get() == TABS.size())
-			throw new IOException("Spotify search failed for every result type");
-		List<SearchItem> out = new ArrayList<>();
-		for (List<SearchItem> part : parts) out.addAll(part);
-		return out;
+		return LookupResult.combine(parts);
 	}
 
 	private record Tab(String op, String hash, String section, boolean itemLevel, String label) {
@@ -519,16 +526,15 @@ public final class SpotifyService {
 			new Tab("searchPlaylists", "d520014e748f9ea44f7707d8df1819867ac1205e8b7f3e28f22fe5fc858921b1", "playlists", false, "Playlist"),
 			new Tab("searchArtists", "7bf95d754fdbe32c8b161fbbe54d1ae50974900df4dce4c8f1afcbcad153224d", "artists", false, "Artista"));
 
-	/** One search tab. A failure marks it and yields nothing, never discarding the other tabs. */
-	private List<SearchItem> searchInto(String token, String clientToken, String query, Tab tab,
-										AtomicInteger failed) {
+	/** Each tab reports its own success or failure, preserving other valid results. */
+	private LookupResult<SearchItem> searchInto(String token, String clientToken, String query, Tab tab) {
 		List<SearchItem> out = new ArrayList<>();
 		try {
-			JsonObject searchV2 = digObject(pathfinder(token, clientToken, tab.op(), tab.hash(), query), "data", "searchV2");
-			JsonArray items = digArray(searchV2, tab.section(), "items");
-			if (items == null) return out;
-			for (JsonElement element : items) {
-				// tracksV2 wraps each hit in an extra {item: ...} level; the other tabs do not.
+			JsonObject response = pathfinder(token, clientToken, tab.op(), tab.hash(), query);
+			JsonObject section = digObject(response, "data", "searchV2", tab.section());
+			if (section == null || !section.has("items") || !section.get("items").isJsonArray())
+				throw new IOException("Missing search result section");
+			for (JsonElement element : section.getAsJsonArray("items")) {
 				JsonObject wrapper = tab.itemLevel() ? digObject(element, "item") : asObject(element);
 				JsonObject data = digObject(wrapper, "data");
 				if (data == null) continue;
@@ -536,11 +542,13 @@ public final class SpotifyService {
 				if (uri.isEmpty()) continue;
 				out.add(new SearchItem(uri, str(data, "name"), subtitle(data, tab.label()), image(data)));
 			}
+			JsonArray errors = digArray(response, "errors");
+			return errors == null ? LookupResult.success(out)
+					: new LookupResult<>(out, LookupResult.Status.PARTIAL);
 		} catch (Exception ex) {
 			SpotifyMod.LOGGER.warn("Spotify search '{}' failed", tab.op(), ex);
-			failed.incrementAndGet();
+			return LookupResult.failure();
 		}
-		return out;
 	}
 
 	private JsonObject pathfinder(String token, String clientToken, String op, String hash, String query) throws IOException {
@@ -583,7 +591,7 @@ public final class SpotifyService {
 			ResponseBody responseBody = resp.body();
 			String text = responseBody == null ? "" : responseBody.string();
 			if (resp.code() != 200)
-				throw new IOException("Pathfinder " + op + " failed: HTTP " + resp.code() + " " + text);
+				throw new IOException("Pathfinder " + op + " failed: HTTP " + resp.code());
 			return JsonParser.parseString(text).getAsJsonObject();
 		}
 	}
@@ -593,10 +601,12 @@ public final class SpotifyService {
 	 * as librespot's ApiClient obtains it for its own calls. Cached; null when it could not be
 	 * fetched, in which case the request is sent without the header.
 	 */
-	private volatile String clientTokenCache;
+	private record CachedToken(Session session, String token) {}
+	private volatile CachedToken clientTokenCache;
 
-	private String clientToken() {
-		if (clientTokenCache != null) return clientTokenCache;
+	private String clientToken(Session active) {
+		CachedToken cached = clientTokenCache;
+		if (cached != null && cached.session() == active) return cached.token();
 		try {
 			ClientToken.ClientTokenRequest request = ClientToken.ClientTokenRequest.newBuilder()
 					.setRequestType(ClientToken.ClientTokenRequestType.REQUEST_CLIENT_DATA_REQUEST)
@@ -604,7 +614,7 @@ public final class SpotifyService {
 							.setClientId(MercuryRequests.KEYMASTER_CLIENT_ID)
 							.setClientVersion(Version.versionNumber())
 							.setConnectivitySdkData(Connectivity.ConnectivitySdkData.newBuilder()
-									.setDeviceId(session.deviceId())
+									.setDeviceId(active.deviceId())
 									.setPlatformSpecificData(Connectivity.PlatformSpecificData.newBuilder()
 											.setWindows(Connectivity.NativeWindowsData.newBuilder()
 													.setSomething1(10).setSomething3(21370).setSomething4(2)
@@ -620,14 +630,18 @@ public final class SpotifyService {
 			try (Response resp = httpClient.newCall(http).execute()) {
 				ResponseBody body = resp.body();
 				if (resp.code() == 200 && body != null) {
-					clientTokenCache = ClientToken.ClientTokenResponse.parseFrom(body.byteStream())
-							.getGrantedToken().getToken();
+					String token = ClientToken.ClientTokenResponse.parseFrom(body.byteStream())
+                        .getGrantedToken().getToken();
+                    if (!token.isBlank()) {
+                        if (active == session) clientTokenCache = new CachedToken(active, token);
+                        return token;
+                    }
 				}
 			}
 		} catch (Exception ex) {
 			SpotifyMod.LOGGER.warn("Could not obtain a Spotify client token; searching without it", ex);
 		}
-		return clientTokenCache;
+		return null;
 	}
 
 	/** What shows under the title: the artists, the playlist owner, or just the result type. */
@@ -740,10 +754,11 @@ public final class SpotifyService {
 			}
 			byte[] result = png;
 			Minecraft.getInstance().execute(() -> {
-				CoverTextures.put(url, result);
-				// Release the in-flight claim once the bytes are handled, so a URL whose texture
-				// the LRU later evicts can be fetched again when it scrolls back into view.
-				pendingImages.remove(url);
+				try {
+					CoverTextures.put(url, result);
+				} finally {
+					pendingImages.remove(url);
+				}
 			});
 		});
 	}
@@ -815,26 +830,36 @@ public final class SpotifyService {
 
 	public void close() {
 		submit(() -> {
-			if (player != null) {
-				player.close();
-				player = null;
-			}
-			displayName = null;
-			shuffle = false;
-			lyricsUri = "";
-			lyrics.set(Lyrics.NONE);
-			playhead.reset();
-			if (session != null) {
-				try {
-					session.close();
-				} catch (IOException ex) {
-					SpotifyMod.LOGGER.warn("Error closing Spotify session", ex);
-				}
-				session = null;
-			}
-			state.set(PlaybackState.EMPTY);
+			closeConnection();
 			return null;
 		}, null);
+	}
+
+	/** Always reset the state, even if a partially constructed player fails to close. */
+	private void closeConnection() {
+		Player oldPlayer = player;
+		Session oldSession = session;
+		player = null;
+		session = null;
+		displayName = null;
+		clientTokenCache = null;
+		shuffle = false;
+		lyricsUri = "";
+		lyrics.set(Lyrics.NONE);
+		synchronized (playhead) { playhead.reset(); }
+		endLoad();
+		state.set(PlaybackState.EMPTY);
+		try {
+			if (oldPlayer != null) oldPlayer.close();
+		} catch (Exception ex) {
+			SpotifyMod.LOGGER.warn("Error closing Spotify player", ex);
+		} finally {
+			try {
+				if (oldSession != null) oldSession.close();
+			} catch (Exception ex) {
+				SpotifyMod.LOGGER.warn("Error closing Spotify session", ex);
+			}
+		}
 	}
 
 	/** Runs a librespot task on the worker and reports success ({@code null}) or failure on the render thread. */
@@ -846,6 +871,8 @@ public final class SpotifyService {
 			} catch (Exception ex) {
 				error = ex;
 			}
+			if (error != null && onComplete == null)
+				SpotifyMod.LOGGER.warn("Spotify operation failed", error);
 			if (onComplete != null) {
 				Exception result = error;
 				Minecraft.getInstance().execute(() -> onComplete.accept(result));
@@ -872,7 +899,12 @@ public final class SpotifyService {
 				Thread.sleep(1000);
 			}
 		}
-		finishLogin();
+		try {
+			finishLogin();
+		} catch (Exception ex) {
+			closeConnection();
+			throw ex;
+		}
 	}
 
 	private void loginBlocking(Consumer<String> onAuthUrl) throws Exception {
@@ -885,10 +917,9 @@ public final class SpotifyService {
 			try {
 				session = builder.stored(credentials).create();
 			} catch (Exception ex) {
-				// Stored credentials are stale or revoked: drop them and do a fresh OAuth login.
-				SpotifyMod.LOGGER.warn("Stored Spotify credentials are no longer valid, re-authenticating", ex);
-				if (!credentials.delete())
-					SpotifyMod.LOGGER.warn("Could not delete stale credentials file: {}", credentials);
+				// Stored login failed; offer fresh OAuth without deleting cached credentials.
+				SpotifyMod.LOGGER.warn("Stored Spotify login failed, re-authenticating", ex);
+				// Keep saved credentials until successful re-authorization replaces them.
 			}
 		}
 
@@ -908,7 +939,12 @@ public final class SpotifyService {
 			session = builder.create();
 		}
 
-		finishLogin();
+		try {
+			finishLogin();
+		} catch (Exception ex) {
+			closeConnection();
+			throw ex;
+		}
 	}
 
 	private File credentialsFile() {
@@ -971,10 +1007,12 @@ public final class SpotifyService {
 	private final class PlaybackEvents implements Player.EventsListener {
 		@Override
 		public void onContextChanged(Player player, String contextUri) {
+			if (player != SpotifyService.this.player) return;
 		}
 
 		@Override
 		public void onTrackChanged(Player player, PlayableId id, MetadataWrapper wrapper, boolean transitioning) {
+			if (player != SpotifyService.this.player) return;
 			// The track-changed event often arrives before its metadata (wrapper == null). Record the
 			// URI from the id anyway so the UI stops showing "nothing playing"; onMetadataAvailable
 			// then fills in title/artist/duration.
@@ -990,59 +1028,72 @@ public final class SpotifyService {
 
 		@Override
 		public void onMetadataAvailable(Player player, MetadataWrapper wrapper) {
+			if (player != SpotifyService.this.player) return;
 			if (wrapper == null) return;
 			String uri = wrapper.id != null ? wrapper.id.toSpotifyUri() : state.get().uri();
-			state.updateAndGet(s -> trackState(s, uri, wrapper));
+			state.updateAndGet(s -> s.uri().isEmpty() || s.uri().equals(uri) ? trackState(s, uri, wrapper) : s);
 		}
 
 		@Override
 		public void onPlaybackEnded(Player player) {
+			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));
+			anchorPlayhead(state.get().positionMs());
 			endLoad();
 		}
 
 		@Override
 		public void onPlaybackPaused(Player player, long position) {
+			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withPlaying(false).withPosition(position));
 			anchorPlayhead(position);
 		}
 
 		@Override
 		public void onPlaybackResumed(Player player, long position) {
+			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withPlaying(true).withPosition(position));
 			anchorPlayhead(position);
 		}
 
 		@Override
 		public void onPlaybackFailed(Player player, Exception ex) {
+			if (player != SpotifyService.this.player) return;
 			SpotifyMod.LOGGER.warn("Spotify playback failed", ex);
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));
+			anchorPlayhead(state.get().positionMs());
 			endLoad();
 		}
 
 		@Override
 		public void onTrackSeeked(Player player, long position) {
+			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withPosition(position));
 			anchorPlayhead(position);
 		}
 
 		@Override
 		public void onPlaybackHaltStateChanged(Player player, boolean halted, long position) {
-			state.updateAndGet(s -> s.withBuffering(halted));
+			if (player != SpotifyService.this.player) return;
+			state.updateAndGet(s -> s.withBuffering(halted).withPosition(position));
+			anchorPlayhead(position);
 		}
 
 		@Override
 		public void onInactiveSession(Player player, boolean inactive) {
+			if (player != SpotifyService.this.player) return;
 		}
 
 		@Override
 		public void onVolumeChanged(Player player, float volume) {
+			if (player != SpotifyService.this.player) return;
 			// librespot already hands this over as a 0..1 fraction (value / VOLUME_MAX).
 			state.updateAndGet(s -> s.withVolume(Math.round(volume * 100f)));
 		}
 
 		@Override
 		public void onPanicState(Player player) {
+			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));
 			// A failed load panics the player without firing playbackFailed, so release the gate here too.
 			endLoad();
@@ -1050,11 +1101,13 @@ public final class SpotifyService {
 
 		@Override
 		public void onStartedLoading(Player player) {
+			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withBuffering(true));
 		}
 
 		@Override
 		public void onFinishedLoading(Player player) {
+			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withBuffering(false));
 			endLoad();
 		}
@@ -1114,33 +1167,9 @@ public final class SpotifyService {
 		return s == null ? "" : s;
 	}
 
-	private static final Set<String> SHARE_TYPES =
-			Set.of("track", "album", "playlist", "artist", "episode", "show");
-
-	/**
-	 * Accepts a {@code spotify:...} URI or an {@code open.spotify.com/...} share link and
-	 * returns the URI form. Throws if the input is neither.
-	 * Share links carry a locale prefix (e.g. {@code /intl-pt/track/<id>}), so we scan for the
-	 * type segment instead of assuming it is first.
-	 * shortcut: no support for spotify.link short links (they need an HTTP redirect).
-	 */
+	/** Accepts Spotify URIs and valid share links, including localized links. */
 	public static String toUri(String input) {
-		String s = input.trim();
-		if (s.startsWith("spotify:")) return s;
-
-		int idx = s.indexOf("open.spotify.com/");
-		if (idx != -1) {
-			String path = s.substring(idx + "open.spotify.com/".length());
-			int query = path.indexOf('?');
-			if (query != -1) path = path.substring(0, query);
-			String[] parts = path.split("/");
-			for (int i = 0; i + 1 < parts.length; i++) {
-				if (SHARE_TYPES.contains(parts[i]) && !parts[i + 1].isBlank())
-					return "spotify:" + parts[i] + ":" + parts[i + 1];
-			}
-		}
-
-		throw new IllegalArgumentException("Not a Spotify URI or link: " + input);
+		return SpotifyUri.parse(input);
 	}
 
 	private Player player() {
@@ -1169,17 +1198,13 @@ public final class SpotifyService {
 	 * {@code IndexOutOfBoundsException} in {@code StateWrapper.getCurrentTrack}. Gives up after a
 	 * while so a stuck load can't wedge playback forever.
 	 */
-	private void awaitIdleLoad() {
-		synchronized (this) {
-			long deadline = System.currentTimeMillis() + 15000;
-			while (loadingContext && System.currentTimeMillis() < deadline) {
-				try {
-					wait(200);
-				} catch (InterruptedException ex) {
-					Thread.currentThread().interrupt();
-					return;
-				}
-			}
+	private synchronized void awaitIdleLoad() throws InterruptedException {
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+		while (loadingContext) {
+			long remaining = deadline - System.nanoTime();
+			if (remaining <= 0) throw new IllegalStateException(
+					"A reprodução anterior ainda está carregando. Tente novamente.");
+			java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(this, remaining);
 		}
 	}
 

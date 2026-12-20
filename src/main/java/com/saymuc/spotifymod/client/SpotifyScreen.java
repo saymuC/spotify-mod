@@ -54,6 +54,7 @@ public class SpotifyScreen extends Screen {
 	private List<SearchItem> results = List.of();
 	/** The whole library Spotify returned; {@link #filterText} narrows it down into {@link #results}. */
 	private List<SearchItem> libraryItems = List.of();
+	private LookupResult.Status libraryStatus = LookupResult.Status.SUCCESS;
 	private String status = "";
 
 	private Mode mode = Mode.SEARCH;
@@ -194,13 +195,17 @@ public class SpotifyScreen extends Screen {
 		results = List.of();
 		if (list != null) list.setResults(results);
 		int id = ++request;
-		spotify.search(query, items -> {
-			if (id != request) return; // a newer request already answered
-			// null means the search failed; an empty list means it simply found nothing.
-			results = items == null ? List.of() : items;
-			status = items == null ? "Falha na busca. Tente novamente."
-					: items.isEmpty() ? "Nenhum resultado." : "";
+		spotify.search(query, result -> {
+			if (id != request) return;
+			results = result.items();
+			status = switch (result.status()) {
+				case FAILED -> "Falha na busca. Tente novamente.";
+				case PARTIAL -> "Resultados parciais. Algumas buscas falharam.";
+				case SUCCESS -> results.isEmpty() ? "Nenhum resultado." : "";
+			};
 			if (list != null) list.setResults(results);
+			if (result.status() == LookupResult.Status.PARTIAL)
+				SpotifyModClient.showToast(Component.literal(status));
 		});
 	}
 
@@ -227,12 +232,17 @@ public class SpotifyScreen extends Screen {
 	}
 
 	private void loadLibrary() {
+		libraryItems = List.of();
+		libraryStatus = LookupResult.Status.SUCCESS;
 		status = "Carregando suas playlists...";
 		int id = ++request;
-		spotify.library(items -> {
+		spotify.library(result -> {
 			if (id != request) return;
-			libraryItems = items;
+			libraryItems = result.items();
+			libraryStatus = result.status();
 			applyFilter();
+			if (libraryStatus == LookupResult.Status.PARTIAL)
+				SpotifyModClient.showToast(Component.literal(status));
 		});
 	}
 
@@ -243,7 +253,9 @@ public class SpotifyScreen extends Screen {
 				.filter(item -> item.title().toLowerCase(Locale.ROOT).contains(query)).toList();
 		results = shown;
 		if (list != null) list.setResults(shown);
-		if (!shown.isEmpty()) status = "";
+		if (libraryStatus == LookupResult.Status.FAILED) status = "Falha ao carregar biblioteca.";
+		else if (libraryStatus == LookupResult.Status.PARTIAL) status = "Biblioteca parcial. Algumas playlists falharam.";
+		else if (!shown.isEmpty()) status = "";
 		else status = libraryItems.isEmpty() ? "Nenhuma playlist encontrada." : "Nenhuma playlist com esse nome.";
 	}
 
@@ -257,11 +269,15 @@ public class SpotifyScreen extends Screen {
 		if (!openImage.isEmpty()) spotify.loadImage(openImage);
 
 		int id = ++request;
-		spotify.playlistTracks(playlist.uri(), items -> {
+		spotify.playlistTracks(playlist.uri(), result -> {
 			if (id != request) return;
-			status = items.isEmpty() ? "Playlist vazia." : "";
-			results = items;
-			if (list != null) list.setResults(items);
+			results = result.items();
+			status = switch (result.status()) {
+				case FAILED -> "Falha ao carregar playlist.";
+				case PARTIAL -> "Playlist parcial. Algumas faixas falharam.";
+				case SUCCESS -> results.isEmpty() ? "Playlist vazia." : "";
+			};
+			if (list != null) list.setResults(results);
 		});
 	}
 
@@ -277,7 +293,8 @@ public class SpotifyScreen extends Screen {
 		// shortcut: a track picked inside a playlist plays on its own instead of resuming the
 		// playlist at that point — librespot's Player.load has no start-at-track overload.
 		spotify.play(item.uri(), ex -> {
-			if (ex == null) SpotifyModClient.showToast(Component.literal("Tocando: " + item.title()));
+			if (ex == null) SpotifyModClient.showToast(Component.literal("Carregando: " + item.title()));
+			else SpotifyModClient.showToast(Component.literal("Falha ao iniciar reprodução.").withStyle(ChatFormatting.RED));
 		});
 	}
 
@@ -285,6 +302,7 @@ public class SpotifyScreen extends Screen {
 	private void renderContentHeader(GuiGraphics graphics) {
 		if (mode == Mode.PLAYLIST) {
 			int x = left + 90;
+			if (!openImage.isEmpty()) spotify.loadImage(openImage);
 			Identifier cover = openImage.isEmpty() ? null : CoverTextures.get(openImage);
 			if (cover != null) {
 				graphics.blit(cover, x, searchY + 1, x + 18, searchY + 19, 0f, 1f, 0f, 1f);

@@ -3,14 +3,13 @@
 Play your Spotify library inside the Minecraft client, using your real Spotify account.
 
 A Fabric client-side mod that embeds [librespot-java](https://github.com/librespot-org/librespot-java)
-(an unofficial Spotify Connect client) and exposes playback through a `/spotify` command.
+(an unofficial Spotify Connect client) and exposes playback through an in-game player and `/spotify` commands.
 
 ## Requirements
 
 - **Spotify Premium** — the account used must be Premium, otherwise streaming is blocked.
 - **JDK 25 or newer to run Gradle.** Fabric Loom for Minecraft 1.21.11 refuses to load on Java 21,
-  even though the mod itself is compiled for Java 21. Point `org.gradle.java.home` in
-  `gradle.properties` at a JDK 25+ install (or set `JAVA_HOME`).
+  even though the mod itself is compiled for Java 21. Set `JAVA_HOME` to a JDK 25+ install, or configure your local Gradle JVM.
 - Minecraft **1.21.11** + Fabric Loader and [Fabric API](https://modrinth.com/mod/fabric-api) to play.
 
 ## Build
@@ -21,13 +20,14 @@ A Fabric client-side mod that embeds [librespot-java](https://github.com/libresp
 ```
 
 In IntelliJ: open the folder as a Gradle project, set the Gradle JVM to a JDK 25+ install.
-The local Gradle used during development lives at `D:\Downloads\gradle-9.9.4-bin\gradle-9.9.4`.
+
 
 ## Usage
 
 Run these client-side (single player or on a server):
 
 ```
+/spotify ui                        # open player (default key: O)
 /spotify login                     # opens a screen to open/copy the auth link; approve once, then it stores credentials
 /spotify play spotify:track:<id>   # or a playlist/album URI, or an open.spotify.com link
 /spotify pause
@@ -45,12 +45,22 @@ again.
 
 ## Status / roadmap
 
-First cut: authentication + playback control via command.
+Implemented:
 
-- [ ] Keybinds (play/pause, next, previous, volume)
+- [x] In-game player with synchronized lyrics, covers and playback controls
+- [x] Search + library/playlist browser
+- [x] Automatic reconnect and keyboard shortcut to open the player
+- [ ] Dedicated keybinds (play/pause, next, previous, volume)
 - [ ] Now-playing HUD
-- [ ] Search + library/playlist browser
 - [ ] Config screen (device name, audio quality, output device)
+
+## Testing and builds
+
+- Run `bash scripts/check-core.sh` for offline behavioral checks (JDK 21+).
+- Run `./gradlew clean build` for full compilation, JUnit tests and packaging (JDK 25+).
+- The GitHub Actions workflow attempts a build on Windows and Linux and uploads test reports and JAR artifacts.
+- See [runtime acceptance checklist](docs/TESTING.md) for the real Minecraft and Spotify Premium checks.
+- Keep `config/spotify-mod/credentials.json` private; do not commit or share it.
 
 ## Unofficial Spotify endpoints
 
@@ -58,8 +68,7 @@ Playback (librespot) and browsing use Spotify's internal, undocumented APIs: Pat
 (`api-partner.spotify.com`) for search, spclient for the library and metadata, and
 `clienttoken.spotify.com` for the client token. Spotify does not support any of these, so any of
 them may change or start refusing requests without notice. When that happens a feature degrades
-gracefully instead of breaking the mod: a failed search says so, and an empty or partial library
-is shown as-is. A search that starts failing with HTTP 412 means Spotify rotated a persisted-query
+gracefully instead of breaking the mod: failed or partial searches and library lookups report their status without claiming that no results exist. A search that starts failing with HTTP 412 means Spotify rotated a persisted-query
 hash; copy the new hashes into `SpotifyService.TABS`.
 
 ## Disclaimer
