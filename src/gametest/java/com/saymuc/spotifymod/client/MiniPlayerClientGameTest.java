@@ -62,13 +62,25 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             });
             cursor(context, edit[0], edit[1]);
             context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
-            context.getInput().holdControl();
-            context.getInput().pressKey(GLFW.GLFW_KEY_A);
-            context.getInput().releaseControl();
+            // Select the existing text via vanilla's EditBox instead of assuming the
+            // synthetic GLFW modifier flags match the host OS. Typing still goes through
+            // Minecraft's real character input and widget event path.
+            context.runOnClient(client -> {
+                EditBox box = client.screen.children().stream().filter(EditBox.class::isInstance)
+                        .map(EditBox.class::cast).findFirst().orElseThrow();
+                check(box.isFocused(), "Device edit did not get mouse focus");
+                box.moveCursorToEnd(false);
+                box.setHighlightPos(0);
+            });
             context.getInput().typeChars("Fixture device");
+            context.runOnClient(client -> {
+                EditBox box = client.screen.children().stream().filter(EditBox.class::isInstance)
+                        .map(EditBox.class::cast).findFirst().orElseThrow();
+                check(box.getValue().equals("Fixture device"), "Character input did not replace the selected device name: " + box.getValue());
+            });
             clickButton(context, "Qualidade: Normal");
             check(store.get().audioQuality() == PlayerPreferences.Quality.HIGH, "Quality button did not update preference");
-            check(store.get().deviceName().equals("Fixture device"), "Device edit did not update preference");
+            check(store.get().deviceName().equals("Fixture device"), "Device edit did not update preference: " + store.get().deviceName());
             context.takeScreenshot("spotify-settings");
 
             // Edit the actual mapping via a real click + key press in the dedicated UI.

@@ -84,8 +84,12 @@ final class SpotifySettingsScreen extends Screen {
     private static <T extends Enum<T>> T next(T current, T[] values) { return values[(current.ordinal() + 1) % values.length]; }
 
     private void saveName() {
-        store.update(p -> p.withDevice(editingName, p.audioQuality()));
+        // Read the widget itself when committing, even if a platform input method
+        // has updated its value since the last responder callback.
+        String name = device == null ? editingName : device.getValue();
+        store.update(p -> p.withDevice(name, p.audioQuality()));
         editingName = store.get().deviceName();
+        if (device != null && !device.getValue().equals(editingName)) device.setValue(editingName);
     }
 
     @Override public void onClose() {
