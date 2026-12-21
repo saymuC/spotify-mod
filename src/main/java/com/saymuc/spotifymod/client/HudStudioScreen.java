@@ -26,6 +26,9 @@ final class HudStudioScreen extends Screen {
     private HudProfile.Box dragStart;
     private double startX,startY;
     private boolean resize;
+    private HudProfile.Canvas parentStart;
+    private PanelLayout.Placement parentPreview;
+    private boolean movingParent;
     private boolean dirty;
     private long lastSave;
     private Button paletteButton;
@@ -35,7 +38,7 @@ final class HudStudioScreen extends Screen {
     @Override protected void init() {
         flush();
         draft=store.get().profile();
-        side=Math.min(116,Math.max(92,width/4));
+        side=Math.min(132,Math.max(92,width/4));
         canvasX=side+12;canvasY=37;canvasW=Math.max(1,width-canvasX-8);canvasH=Math.max(1,height-128);
         inspectorY=canvasY+canvasH+15;
         int row=Math.min(17,Math.max(9,(height-66)/Element.values().length));
@@ -61,6 +64,12 @@ final class HudStudioScreen extends Screen {
         fieldX=canvasX+Math.min(65,Math.max(28,canvasW-103));fieldW=Math.max(43,Math.min(72,width-fieldX-58));
         foreground=colorField(inspectorY,false);
         background=colorField(inspectorY+21,true);
+        if(draft.format()==PlayerPreferences.Format.CUSTOM){
+            EditBox name=new EditBox(font,width/2-65,1,130,15,Component.literal("Nome do formato"));
+            name.setMaxLength(40);name.setValue(draft.name());
+            name.setResponder(v->{draft=draft.rename(v,draft.emoji());changed(true);});
+            addRenderableWidget(name);
+        }
         refresh();
     }
     private EditBox colorField(int y,boolean bg) {
@@ -78,6 +87,17 @@ final class HudStudioScreen extends Screen {
         }).bounds(resetX,y,47,18).build());
         int[] quick={0xFFFFFF,0x1DB954,0xFF784C,0xA88CFF,0x161A20};
         int swatchX=resetX+50;
+        if(swatchX+36<=width-6){
+            addRenderableWidget(Button.builder(Component.literal("RGB"),b->{
+                flush();Element target=selected;
+                minecraft.setScreen(new HudColorPickerScreen(this,(target==null?"Painel":target.label)+(bg?" · Fundo":" · Cor"),color(bg),
+                        rgb->store.update(p->p.withProfile(p.profile().withColor(target,bg,rgb)))));
+            }).bounds(swatchX,y,35,18).build());
+            swatchX+=38;
+        } else {
+            // Exact HEX is still available on narrow screens; click its label to open the picker.
+            field.setTooltip(Tooltip.create(Component.literal("Clique com botão direito para abrir a paleta")));
+        }
         for(int i=0;i<quick.length&&swatchX+14<=width-8;i++,swatchX+=16) {
             int color=quick[i];
             var b=addRenderableWidget(Button.builder(Component.literal("■").withStyle(style->style.withColor(color)), ignored->{
@@ -117,7 +137,7 @@ final class HudStudioScreen extends Screen {
     }
     private void toggle(Element e) {
         var b=PanelLayout.template(draft).box(e);
-        draft=draft.withBox(e,b.shown(!b.visible()));selected=e;changed(true);refresh();
+        draft=draft.withBox(e,b.visible()?b.shown(false):PanelLayout.showBox(draft,e));selected=e;changed(true);refresh();
     }
     private void changed(boolean force) {
         dirty=true;
@@ -129,20 +149,24 @@ final class HudStudioScreen extends Screen {
         store.update(p->p.withProfile(snapshot)); dirty=false;lastSave=System.nanoTime();
     }
     @Override public void tick(){if(dirty&&System.nanoTime()-lastSave>=150_000_000L)flush();}
-    @Override public void removed(){flush();dragStart=null;super.removed();}
+    @Override public void removed(){flush();dragStart=null;parentStart=null;parentPreview=null;super.removed();}
     @Override public void onClose(){flush();minecraft.setScreen(parent);}
     @Override public boolean isPauseScreen(){return false;}
 
     PanelLayout.Placement preview() {
         var t=PanelLayout.template(draft);
         double scale=Math.max(.01,Math.min(2.0,Math.min((canvasW-10.0)/t.width(),(canvasH-10.0)/t.height())));
+        if(draft.format()==PlayerPreferences.Format.CUSTOM){
+            var p=PanelLayout.place(t,Math.max(.01,scale*.82),store.get().hudPosition(),canvasW,canvasH);
+            return new PanelLayout.Placement(t,canvasX+p.x(),canvasY+p.y(),p.scale(),p.travelX(),p.travelY(),canvasX+p.marginX(),canvasY+p.marginY());
+        }
         double x=canvasX+(canvasW-t.width()*scale)/2,y=canvasY+(canvasH-t.height()*scale)/2;
         return new PanelLayout.Placement(t,x,y,scale,0,0,0,0);
     }
 
     @Override public void render(GuiGraphics g,int mx,int my,float partialTick) {
         g.fill(0,0,width,height,0xF0151A20);
-        g.drawCenteredString(font,title,width/2,5,0xFFF5F7F8);
+        if(draft.format()!=PlayerPreferences.Format.CUSTOM)g.drawCenteredString(font,title,width/2,5,0xFFF5F7F8);
         g.fill(5,36,side,Math.max(37,height-29),0xFF252F36);
         g.fill(canvasX,canvasY,canvasX+canvasW,canvasY+canvasH,0xFF10161B);
         for(int x=canvasX+8;x<canvasX+canvasW;x+=16)
@@ -151,6 +175,13 @@ final class HudStudioScreen extends Screen {
         var place=preview(); var prefs=store.get();
         if(!prefs.profile().equals(draft))prefs=prefs.withProfile(draft);
         panel.draw(g,place,SpotifyModClient.spotify(),prefs,false,true,-1,-1);
+        if(draft.format()==PlayerPreferences.Format.CUSTOM){
+            int x=(int)place.x(),y=(int)place.y(),r=(int)(place.x()+place.template().width()*place.scale()),b=(int)(place.y()+place.template().height()*place.scale());
+            g.fill(x,y,r,y+1,0xFF65D6A4);g.fill(x,b-1,r,b,0xFF65D6A4);
+            g.fill(x,y,x+1,b,0xFF65D6A4);g.fill(r-1,y,r,b,0xFF65D6A4);
+            g.fill(r-5,b-5,r,b,0xFF65D6A4);
+            g.drawString(font,draft.canvas().width()+" × "+draft.canvas().height(),x+2,y+2,0xFF65D6A4,false);
+        }
         if(selected!=null&&place.template().visible(selected)) {
             var b=place.template().rect(selected);
             int x=(int)Math.floor(place.x()+b.x()*place.scale()),y=(int)Math.floor(place.y()+b.y()*place.scale());
@@ -173,10 +204,18 @@ final class HudStudioScreen extends Screen {
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean doubleClick) {
+        if(e.button()==1&&((e.x()>=fieldX&&e.x()<fieldX+fieldW)&&(e.y()>=inspectorY&&e.y()<inspectorY+39))){
+            boolean bg=e.y()>=inspectorY+21;flush();Element target=selected;
+            minecraft.setScreen(new HudColorPickerScreen(this,(target==null?"Painel":target.label)+(bg?" · Fundo":" · Cor"),color(bg),
+                    rgb->store.update(p->p.withProfile(p.profile().withColor(target,bg,rgb)))));return true;
+        }
         if(super.mouseClicked(e,doubleClick))return true;
         if(e.button()!=0)return false;
         var p=preview();if(!p.contains(e.x(),e.y()))return false;
         double x=p.localX(e.x()),y=p.localY(e.y());
+        if(draft.format()==PlayerPreferences.Format.CUSTOM&&(y<PanelLayout.HEADER||x>=p.template().width()-7&&y>=p.template().height()-7)){
+            parentStart=draft.canvas();parentPreview=p;movingParent=y<PanelLayout.HEADER;startX=e.x();startY=e.y();selected=null;refresh();return true;
+        }
         // Selected element's handle wins if another element overlaps it.
         Element hit=null;
         if(selected!=null&&p.template().visible(selected)) {
@@ -191,6 +230,14 @@ final class HudStudioScreen extends Screen {
         startX=e.x();startY=e.y();return true;
     }
     @Override public boolean mouseDragged(MouseButtonEvent e,double dx,double dy) {
+        if(e.button()==0&&parentStart!=null&&parentPreview!=null){
+            double x=e.x()-startX,y=e.y()-startY;
+            if(movingParent){
+                var pos=parentPreview.positionAt(parentPreview.x()+x,parentPreview.y()+y,store.get().hudPosition());
+                store.update(p->p.withPosition(true,pos));
+            }else {draft=draft.withCanvas(parentStart.width()+(int)Math.round(x/parentPreview.scale()),parentStart.height()+(int)Math.round(y/parentPreview.scale()));changed(false);}
+            return true;
+        }
         if(e.button()!=0||dragStart==null||selected==null)return super.mouseDragged(e,dx,dy);
         var p=preview();double x=(e.x()-startX)/(p.template().width()*p.scale()),
                 y=(e.y()-startY)/((p.template().height()-PanelLayout.HEADER)*p.scale());
@@ -198,6 +245,7 @@ final class HudStudioScreen extends Screen {
         draft=draft.withBox(selected,box);changed(false);return true;
     }
     @Override public boolean mouseReleased(MouseButtonEvent e) {
+        if(e.button()==0&&parentStart!=null){parentStart=null;parentPreview=null;flush();return true;}
         if(e.button()==0&&dragStart!=null){dragStart=null;flush();return true;}
         return super.mouseReleased(e);
     }

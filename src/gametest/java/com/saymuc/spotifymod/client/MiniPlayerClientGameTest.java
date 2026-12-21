@@ -235,6 +235,17 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(SpotifyKeys.Action.MINI.mapping);
             check(store.get().hudEnabled(), "HUD key did not restore HUD");
 
+            context.getInput().pressKey(GLFW.GLFW_KEY_T);
+            context.waitForScreen(net.minecraft.client.gui.screens.ChatScreen.class);
+            context.runOnClient(client->{
+                check(MiniPlayers.needsCover(client,SpotifyModClient.spotify(),store.get()),"Chat hid HUD");
+                store.update(p->p.withScreenPlayer(false));
+                check(MiniPlayers.needsCover(client,SpotifyModClient.spotify(),store.get()),"Chat HUD incorrectly depends on menu overlay");
+                store.update(p->p.withScreenPlayer(true));
+            });
+            context.takeScreenshot("spotify-hud-chat");
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+            context.waitForScreen(null);
             // The earlier negative-path playlist checks intentionally cause offline failure toasts.
             // Clear these fixture notifications before the visual checks so they cannot cover the HUD.
             context.runOnClient(client->client.getToastManager().clear());
@@ -288,6 +299,8 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.waitForScreen(HudEditorScreen.class);
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
+
+            testCustomFormats(context);
 
             // ESC menu renders the SAME overlay; a real click proves it exists and captures input.
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
@@ -347,11 +360,54 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.waitFor(client->SpotifyModClient.spotify().state().uri().isEmpty(),200);
             context.runOnClient(client -> {
                 check(((PlaylistCache)field("playlistCache")).get("library",System.nanoTime())==null,"World disconnect retained playlist metadata");
+                check(((TrackCache<?>)field("lyricCache")).get(URI,System.nanoTime())==null,"World disconnect retained lyrics");
                 clearFixture();
                 store.update(p -> original);
                 SpotifyKeys.rebind(client, SpotifyKeys.Action.OPEN, SpotifyKeys.Action.OPEN.mapping.getDefaultKey());
             });
         }
+    }
+
+    private static void testCustomFormats(ClientGameTestContext context) {
+        var store=SpotifyModClient.preferences();var original=store.get();
+        context.runOnClient(client->client.setScreen(new HudFormatsScreen(null)));
+        context.waitForScreen(HudFormatsScreen.class);
+        clickButton(context,"Novo formato");
+        context.waitForScreen(HudStudioScreen.class);
+        check(store.get().profile().format()==PlayerPreferences.Format.CUSTOM,"New format not selected");
+        for(var e:HudProfile.Element.values())check(!PanelLayout.template(store.get().profile()).visible(e),"New canvas not empty");
+        context.runOnClient(client->{
+            var fields=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
+            fields.get(2).setValue("Fixture canvas");
+        });
+        clickButton(context,"[ ]");clickButton(context,"[ ]");
+        check(PanelLayout.template(store.get().profile()).visible(HudProfile.Element.COVER),"Custom cover not enabled");
+        check(PanelLayout.template(store.get().profile()).visible(HudProfile.Element.TITLE),"Custom title not enabled");
+        var field=context.computeOnClient(client->{
+            var f=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).findFirst().orElseThrow();
+            return new double[]{f.getX()+f.getWidth()/2.0,f.getY()+f.getHeight()/2.0};
+        });
+        cursor(context,field[0],field[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitForScreen(HudColorPickerScreen.class);
+        context.runOnClient(client->client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).findFirst().orElseThrow().setValue("#52AB91"));
+        check(store.get().profile().colors().override(HudProfile.Element.TITLE,false)==0xFF52AB91,"Palette HEX did not save");
+        context.takeScreenshot("spotify-hud-color-picker");
+        clickButton(context,"Concluir");context.waitForScreen(HudStudioScreen.class);
+        var panel=context.computeOnClient(client->((HudStudioScreen)client.screen).preview());
+        double x=panel.x()+(panel.template().width()-3)*panel.scale(),y=panel.y()+(panel.template().height()-3)*panel.scale();
+        cursor(context,x,y);context.getInput().holdMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
+        cursor(context,x-15,y-8);context.waitTicks(2);context.getInput().releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();
+        check(store.get().profile().canvas().width()<HudProfile.Canvas.DEFAULT.width(),"Custom parent did not resize");
+        check(PanelLayout.template(store.get().profile()).visible(HudProfile.Element.TITLE),"Resize lost title");
+        context.takeScreenshot("spotify-custom-format");
+        clickButton(context,"Concluir");context.waitForScreen(HudFormatsScreen.class);
+        clickButton(context,"Copiar JSON");
+        var parsed=HudProfileJson.importProfile(context.computeOnClient(client->client.keyboardHandler.getClipboard()));
+        check(parsed.name().equals("Fixture canvas")&&parsed.canvas().equals(store.get().profile().canvas()),"Custom format export missing data");
+        clickButton(context,"Colar JSON");
+        check(store.get().hudProfiles().profiles().size()==original.hudProfiles().profiles().size()+2,"Custom import not created");
+        clickButton(context,"Voltar");context.waitForScreen(null);
+        context.runOnClient(client->store.update(p->original));
     }
 
     private static void testStudio(ClientGameTestContext context) {
@@ -605,18 +661,19 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
 
         // Prime the same request state production uses, so rendering synchronized test lyrics
         // does not contact LRCLIB.
-        LyricsRequests requests = (LyricsRequests) field("lyricsRequests");
-        long now = System.nanoTime();
-        var ticket = requests.begin(URI, now);
-        check(ticket != null && requests.complete(ticket, false, now), "Could not seed lyrics fixture");
-        lyrics().set(new Lyrics(URI, false, List.of(new Lyrics.Line(0, "First fixture line"),
-                new Lyrics.Line(40000, "Synchronized test lyric with a long line that must remain readable even in compact mode"), new Lyrics.Line(80000, "Next fixture line"))));
+        @SuppressWarnings("unchecked") var cache=(TrackCache<Lyrics>)field("lyricCache");
+        long now=System.nanoTime();
+        var ticket=cache.begin(URI,now);
+        var fixture=new Lyrics(URI, false, List.of(new Lyrics.Line(0, "First fixture line"),
+                new Lyrics.Line(40000, "Synchronized test lyric with a long line that must remain readable even in compact mode"), new Lyrics.Line(80000, "Next fixture line")));
+        check(ticket!=null&&cache.complete(ticket,fixture,false,now),"Could not seed lyrics fixture");
+        lyrics().set(fixture);
     }
 
     private static void clearFixture() {
         state().set(PlaybackState.EMPTY);
         lyrics().set(Lyrics.NONE);
-        ((LyricsRequests) field("lyricsRequests")).reset();
+        ((TrackCache<?>) field("lyricCache")).clear();
         ((Playhead) field("playhead")).reset();
     }
 

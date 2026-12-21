@@ -54,23 +54,25 @@ final class PanelLayout {
         defaults.put(Element.ARTIST,new Rect(tx,ay,w-tx-7,11));
         for(int i=0;i<CONTROLS.length;i++) defaults.put(CONTROLS[i],new Rect(controlsX+i*controlW,controlsY,controlW-1,22));
         defaults.put(Element.LYRICS,new Rect(8,ly,w-16,20));
-        boolean simple=p.format()==PlayerPreferences.Format.SIMPLE;
+        boolean custom=p.format()==PlayerPreferences.Format.CUSTOM, simple=p.format()==PlayerPreferences.Format.SIMPLE;
         defaults.put(Element.PROGRESS,simple?new Rect(44,33,123,9):new Rect(8,h-13,w-16,11));
         defaults.put(Element.INDICATOR,simple?new Rect(173,28,15,15):new Rect(w-25,16,17,15));
+        int baseW=w,baseH=h;
+        if(custom){w=p.canvas().width();h=p.canvas().height();}
         var specs=new EnumMap<Element,HudProfile.Box>(Element.class);
         var boxes=new EnumMap<Element,Rect>(Element.class);
         for(var e:Element.values()) {
             var d=defaults.get(e);
             // Element coordinates exclude the header, which remains available to drag/edit.
-            var b=p.elements().getOrDefault(e,new HudProfile.Box((double)d.x/w,(double)(d.y-HEADER)/(h-HEADER),
-                    (double)d.w/w,(double)d.h/(h-HEADER),simple
+            var b=p.elements().getOrDefault(e,new HudProfile.Box((double)d.x/baseW,(double)(d.y-HEADER)/(baseH-HEADER),
+                    (double)d.w/baseW,(double)d.h/(baseH-HEADER),!custom&&(simple
                     ? e==Element.COVER||e==Element.TITLE||e==Element.PROGRESS||e==Element.INDICATOR
-                    : e!=Element.INDICATOR));
+                    : e!=Element.INDICATOR)));
             specs.put(e,b);
             int x=(int)Math.round(b.x()*w), y=HEADER+(int)Math.round(b.y()*(h-HEADER));
             boxes.put(e,new Rect(x,y,Math.max(1,Math.min(w-x,(int)Math.round(b.w()*w))),Math.max(1,Math.min(h-y,(int)Math.round(b.h()*(h-HEADER))))));
         }
-        return new Template(w,h,simple,Map.copyOf(boxes),Map.copyOf(specs));
+        return new Template(w,h,simple||custom,Map.copyOf(boxes),Map.copyOf(specs));
     }
     // Immutable profiles: cache geometry across frames, never rebuild on song ticks.
     private static final Template[] PRESETS=java.util.Arrays.stream(PlayerPreferences.Format.values())
@@ -78,13 +80,34 @@ final class PanelLayout {
     private static HudProfile cachedProfile;
     private static Template cachedTemplate;
     static synchronized Template template(HudProfile p) {
-        if(p.elements().isEmpty()) return PRESETS[p.format().ordinal()];
-        if(cachedProfile==null||p.format()!=cachedProfile.format()||!p.elements().equals(cachedProfile.elements())) {
+        if(p.elements().isEmpty()&&(p.format()!=PlayerPreferences.Format.CUSTOM||p.canvas().equals(HudProfile.Canvas.DEFAULT))) return PRESETS[p.format().ordinal()];
+        if(cachedProfile==null||p.format()!=cachedProfile.format()||!p.canvas().equals(cachedProfile.canvas())||!p.elements().equals(cachedProfile.elements())) {
             cachedTemplate=build(p); cachedProfile=p;
         }
         return cachedTemplate;
     }
     static Template template(PlayerPreferences.Format f) { return PRESETS[f.ordinal()]; }
+
+    /** New elements seek the nearest free slot; existing hidden elements retain saved coordinates. */
+    static HudProfile.Box showBox(HudProfile profile,Element element) {
+        var t=template(profile);var b=t.box(element).shown(true);
+        if(profile.format()!=PlayerPreferences.Format.CUSTOM||profile.elements().containsKey(element))return b;
+        if(free(t,element,b))return b;
+        HudProfile.Box best=null;double distance=Double.POSITIVE_INFINITY;
+        for(int y=0;y<=20;y++)for(int x=0;x<=20;x++){
+            var candidate=b.move(x*(1-b.w())/20,y*(1-b.h())/20);
+            double d=Math.pow(candidate.x()-b.x(),2)+Math.pow(candidate.y()-b.y(),2);
+            if(d<distance&&free(t,element,candidate)){best=candidate;distance=d;}
+        }
+        return best==null?b:best;
+    }
+    private static boolean free(Template t,Element e,HudProfile.Box b){
+        for(var other:Element.values())if(other!=e&&t.visible(other)){
+            var a=t.box(other);
+            if(b.x()<a.x()+a.w()&&b.x()+b.w()>a.x()&&b.y()<a.y()+a.h()&&b.y()+b.h()>a.y())return false;
+        }
+        return true;
+    }
 
     record Placement(Template template,double x,double y,double scale,double travelX,double travelY,double marginX,double marginY) {
         boolean contains(double px,double py) { return px>=x && px<x+template.width*scale && py>=y && py<y+template.height*scale; }

@@ -33,17 +33,17 @@ final class MiniPlayers {
                 return;
             }
             if(!editor&&!worldScreen(client,screen))return;
-            if(!editor&&!(screen instanceof BookEditScreen)&&!(screen instanceof AbstractSignEditScreen))
+            if(!editor&&!(screen instanceof ChatScreen)&&!(screen instanceof BookEditScreen)&&!(screen instanceof AbstractSignEditScreen))
                 SpotifyKeys.registerScreenTransport(client,screen,spotify,store,()->visible(client,screen,spotify,store.get()));
             PanelPointer pointer=new PanelPointer();
             PanelResize[] resizing={null};
             ScreenEvents.afterRender(screen).register((s,g,mx,my,delta)->{
                 if(!visible(client,s,spotify,store.get()))return;
                 var prefs=store.get();g.nextStratum();
-                SCREEN.draw(g,place(prefs,pointer,resizing[0],s),spotify,prefs,true,editor,editor,mx,my);
+                SCREEN.draw(g,place(prefs,pointer,resizing[0],s),spotify,prefs,!(s instanceof ChatScreen),editor,editor,mx,my);
             });
             ScreenMouseEvents.allowMouseClick(screen).register((s,event)->{
-                if(!visible(client,s,spotify,store.get()))return true;
+                if(s instanceof ChatScreen||!visible(client,s,spotify,store.get()))return true;
                 boolean carrying=s instanceof AbstractContainerScreen<?> c&&!c.getMenu().getCarried().isEmpty();
                 var prefs=store.get();var p=place(prefs,pointer,resizing[0],s);
                 if(!p.contains(event.x(),event.y()))return true;
@@ -100,13 +100,14 @@ final class MiniPlayers {
     }
     private static boolean visible(Minecraft c,Screen screen,SpotifyService s,PlayerPreferences p) {
         if(screen instanceof HudEditorScreen)return c.level!=null;
+        if(screen instanceof ChatScreen)return p.hudEnabled()&&c.level!=null&&!s.state().uri().isEmpty();
         return p.screenPlayerEnabled()&&worldScreen(c,screen)&&(s.isConnected()||!s.state().uri().isEmpty());
     }
     private static boolean worldScreen(Minecraft c,Screen screen) {
-        return c.level!=null&&!(screen instanceof ChatScreen)&&!(screen instanceof SpotifyScreen)
+        return c.level!=null&&!(screen instanceof SpotifyScreen)
                 &&!(screen instanceof SpotifySettingsScreen)&&!(screen instanceof SpotifyKeybindScreen)
                 &&!(screen instanceof SpotifyLoginScreen)&&!(screen instanceof HudStudioScreen)
-                &&(screen instanceof PauseScreen||screen.isInGameUi()||screen instanceof AbstractContainerScreen<?>
+                &&(screen instanceof ChatScreen||screen instanceof PauseScreen||screen.isInGameUi()||screen instanceof AbstractContainerScreen<?>
                 ||screen instanceof AbstractSignEditScreen||screen instanceof BookEditScreen||screen instanceof BookViewScreen);
     }
     private static PanelLayout.Placement place(PlayerPreferences prefs,PanelPointer pointer,PanelResize resize,Screen s) {

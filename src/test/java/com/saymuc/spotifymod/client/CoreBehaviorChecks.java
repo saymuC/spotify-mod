@@ -113,11 +113,11 @@ public final class CoreBehaviorChecks {
     static void playbackLoadGate() {
         PlaybackLoadGate gate = new PlaybackLoadGate();
         equal(PlaybackLoadGate.Decision.STARTED, gate.tryBegin(0));
-        equal(PlaybackLoadGate.Decision.BUSY, gate.tryBegin(14999 * MS));
-        equal(PlaybackLoadGate.Decision.STALLED, gate.tryBegin(15000 * MS));
-        equal(PlaybackLoadGate.Decision.STALLED, gate.tryBegin(30000 * MS));
+        equal(PlaybackLoadGate.Decision.BUSY, gate.tryBegin(44999 * MS));
+        equal(PlaybackLoadGate.Decision.STALLED, gate.tryBegin(45000 * MS));
+        equal(PlaybackLoadGate.Decision.STALLED, gate.tryBegin(60000 * MS));
         gate.end();
-        equal(PlaybackLoadGate.Decision.STARTED, gate.tryBegin(30000 * MS));
+        equal(PlaybackLoadGate.Decision.STARTED, gate.tryBegin(60000 * MS));
     }
 
     static void lyricsRetryAndStaleResponses() {
