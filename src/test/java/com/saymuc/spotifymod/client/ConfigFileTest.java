@@ -14,6 +14,13 @@ class ConfigFileTest {
     @TempDir Path directory;
     private Path path() { return directory.resolve("config.json"); }
 
+    @Test void transparentColorRoundTrip(){
+        var p=HudProfile.defaults(PlayerPreferences.Format.COMPACT,1).withColor(HudProfile.Element.PLAY,true,0);
+        var imported=HudProfileJson.importProfile(HudProfileJson.exportProfile(p));
+        assertEquals(0,imported.colors().resolve(HudProfile.Element.PLAY,true,0xFF334455));
+        assertEquals(p.colors(),imported.colors());
+    }
+
     @Test void missingFileUsesDefaults() throws Exception {
         assertEquals(PlayerPreferences.DEFAULT, ConfigFile.read(path()));
     }

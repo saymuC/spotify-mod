@@ -29,7 +29,7 @@ final class MiniPlayerPanel {
         try {
             pose.translate((float)place.x(),(float)place.y()); pose.scale((float)place.scale());
             boolean simple=geometry.simple();
-            if(!simple||custom.override(null,true)!=null)g.fill(0,0,w,h,panelBackground);
+            if(panelBackground!=0&&(!simple||custom.override(null,true)!=null))g.fill(0,0,w,h,panelBackground);
             if(!simple)g.fill(0,0,w,1,panelAccent);
             if(interactive&&(!simple||pencil||place.contains(mouseX,mouseY))) {
                 g.fill(1,1,w-1,13,colors.surface);
@@ -63,7 +63,8 @@ final class MiniPlayerPanel {
                 var b=geometry.control(i); boolean hover=interactive&&b.contains(lx,ly);
                 Element element=PanelLayout.CONTROLS[i];
                 int color=custom.resolve(element,false,(i==1&&state.playing()||i==5&&prefs.lyricsEnabled())?panelAccent:colors.text);
-                g.fill(b.x(),b.y(),b.x()+b.w(),b.y()+b.h(),custom.resolve(element,true,hover?colors.muted:colors.surface));
+                int background=custom.resolve(element,true,hover?colors.muted:colors.surface);
+                if(background!=0)g.fill(b.x(),b.y(),b.x()+b.w(),b.y()+b.h(),background);
                 boolean showLabel=prefs.showShortcutLabel(element);
                 int labelH=showLabel?Math.max(1,(b.h()*2)/5):0;
                 fitted(g,font,i==1&&state.playing()?"||":BUTTONS[i],new PanelLayout.Rect(b.x(),b.y(),b.w(),Math.max(1,b.h()-labelH)),color,1);
@@ -115,7 +116,7 @@ final class MiniPlayerPanel {
     }
     private static void fillCustom(GuiGraphics g,PanelLayout.Rect b,HudProfile.Colors colors,Element e) {
         Integer value=colors.override(e,true);
-        if(value!=null)g.fill(b.x(),b.y(),b.x()+b.w(),b.y()+b.h(),value);
+        if(value!=null&&value!=0)g.fill(b.x(),b.y(),b.x()+b.w(),b.y()+b.h(),value);
     }
     static void fitted(GuiGraphics g,Font font,String value,PanelLayout.Rect b,int color,float maxScale) {
         if(value.isEmpty()||b.w()<=0||b.h()<=0)return;

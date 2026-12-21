@@ -339,6 +339,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.takeScreenshot("spotify-pause-overlay");
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
+            testRoomNetwork(context);
             // Inventory is a real world-interaction screen, not a custom stand-in.
             context.getInput().pressKey(options -> options.keyInventory);
             context.waitFor(client -> client.screen instanceof AbstractContainerScreen<?>, 120);
@@ -391,6 +392,60 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         }
     }
 
+    /** Real Fabric client/server payload round trips in the integrated Minecraft world.
+     * Spotify audio is intentionally not used; the track data is synthetic. */
+    private static void testRoomNetwork(ClientGameTestContext context){
+        context.waitFor(client->PartyClient.get().available(),120);
+        context.runOnClient(client->PartyClient.get().refresh());
+        context.waitFor(client->PartyClient.get().snapshot()!=null,120);
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
+        clickButton(context,"♫ Salas de música");
+        context.waitForScreen(MusicRoomsScreen.class);
+        context.takeScreenshot("spotify-room-browser");
+        context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
+            com.saymuc.spotifymod.party.RoomProtocol.Action.CREATE).settings("Fixture room",8,
+            com.saymuc.spotifymod.party.RoomProtocol.Permission.ALLOW,"")));
+        context.waitFor(client->PartyClient.get().active(),120);
+        context.takeScreenshot("spotify-room-created");
+        clickButton(context,"Abrir player");
+        context.waitForScreen(SpotifyScreen.class);
+        context.runOnClient(client->{
+            state().set(PlaybackState.EMPTY.withTrack(URI,"Fixture track","Artist","",180000,""));
+            screenField(client.screen,"results",List.of(new SearchItem("spotify:track:0000000000000000000001","Synthetic track","Fixture","",180000)));
+            try{
+                var rebuild=net.minecraft.client.gui.screens.Screen.class.getDeclaredMethod("rebuildWidgets");
+                rebuild.setAccessible(true);rebuild.invoke(client.screen);
+            }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+        });
+        context.waitTicks(3);
+        var row=context.computeOnClient(client->new double[]{client.screen.width/2.0,(int)screenField(client.screen,"listTop",null)+16});
+        cursor(context,row[0],row[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitFor(client->PartyClient.get().active()&&PartyClient.get().room().current()!=null,120);
+        context.runOnClient(client->check(PartyClient.get().room().playing(),"Room did not start fixture"));
+        context.takeScreenshot("spotify-party-player");
+        clickButton(context,"● ♫");
+        context.waitForScreen(MusicRoomsScreen.class);
+        context.takeScreenshot("spotify-room-playing");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitForScreen(SpotifyScreen.class);
+        clickButton(context,"X");
+        context.waitForScreen(null);
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
+        context.runOnClient(client->check(PartyClient.get().active(),"Closing room window left membership"));
+        clickButton(context,"♫ Salas de música");
+        context.waitForScreen(MusicRoomsScreen.class);
+        context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
+            com.saymuc.spotifymod.party.RoomProtocol.Action.LEAVE)));
+        context.waitFor(client->!PartyClient.get().active(),120);
+        context.runOnClient(client->state().set(PlaybackState.EMPTY.withTrack(URI,"Fixture track","Offline artist","Test album",180000,"fixture").withPosition(42000).withPlaying(true).withVolume(35)));
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitForScreen(null);
+    }
+
     private static void testCustomFormats(ClientGameTestContext context) {
         var store=SpotifyModClient.preferences();var original=store.get();
         context.runOnClient(client->client.setScreen(new HudFormatsScreen(null)));
@@ -406,24 +461,18 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         clickButton(context,"[ ]");clickButton(context,"[ ]");
         check(PanelLayout.template(store.get().profile()).visible(HudProfile.Element.COVER),"Custom cover not enabled");
         check(PanelLayout.template(store.get().profile()).visible(HudProfile.Element.TITLE),"Custom title not enabled");
-        var field=context.computeOnClient(client->{
-            var f=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).findFirst().orElseThrow();
-            return new double[]{f.getX()+f.getWidth()/2.0,f.getY()+f.getHeight()/2.0};
-        });
-        cursor(context,field[0],field[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
-        context.waitForScreen(HudColorPickerScreen.class);
-        var square=context.computeOnClient(client->{
-            int w=client.screen.width,h=client.screen.height;
-            int size=Math.max(45,Math.min(122,Math.min((w-70)/2,h-83)));
-            int combined=size+18+Math.min(120,size+14);
-            return new double[]{(w-combined)/2+size*.7,29+size*.6};
-        });
-        cursor(context,square[0],square[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        clickButton(context,"RGB");
+        context.waitForScreen(HudStudioScreen.class);
+        var square=context.computeOnClient(client->((HudStudioScreen)client.screen).popupSquare());
+        check(square!=null,"RGB did not open inline");
+        cursor(context,square[0],square[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTicks(5);
         check(store.get().profile().colors().override(HudProfile.Element.TITLE,false)!=null,"Saturation square ignored pointer");
+        context.takeScreenshot("spotify-hud-color-picker");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.runOnClient(client->client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).findFirst().orElseThrow().setValue("#52AB91"));
         check(store.get().profile().colors().override(HudProfile.Element.TITLE,false)==0xFF52AB91,"Palette HEX did not save");
-        context.takeScreenshot("spotify-hud-color-picker");
-        clickButton(context,"Concluir");context.waitForScreen(HudStudioScreen.class);
+        clickButton(context,"Sem fundo");
+        check(store.get().profile().colors().override(HudProfile.Element.TITLE,true)==0,"Transparency was not persisted");
         var panel=context.computeOnClient(client->((HudStudioScreen)client.screen).preview());
         double x=panel.x()+(panel.template().width()-3)*panel.scale(),y=panel.y()+(panel.template().height()-3)*panel.scale();
         cursor(context,x,y);context.getInput().holdMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);context.waitTick();

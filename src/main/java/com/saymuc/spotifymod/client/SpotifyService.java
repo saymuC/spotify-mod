@@ -99,11 +99,14 @@ public final class SpotifyService {
     private final ExecutorService lyricAhead=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"spotify-lyrics-next");t.setDaemon(true);return t;});
     private final AtomicBoolean queueProbe=new AtomicBoolean(), recoveryProbe=new AtomicBoolean(), aheadBusy=new AtomicBoolean();
     private final PlaybackRecovery recovery=new PlaybackRecovery();
+    private final TransportWatchdog transport=new TransportWatchdog();
+    private final AtomicBoolean restoringTransport=new AtomicBoolean();
     private final ConnectionFeedback connectionFeedback=new ConnectionFeedback();
     private volatile long lastQueueProbe;
     private volatile PlaylistWindow playlistWindow;
     private volatile String intendedUri="",lastEndedUri="";
     private volatile long lastEndedAt;
+    private volatile PlaybackRecovery.Retry restorePosition;
     private volatile boolean userPaused;
     private volatile String connectionStatus="";
     String connectionStatus(){return connectionStatus;}
@@ -119,6 +122,7 @@ public final class SpotifyService {
 	private volatile boolean shuffle;
 	private final AtomicLong worldGeneration = new AtomicLong();
 	private final AtomicLong playlistRequest = new AtomicLong();
+    private final AtomicLong partyGeneration=new AtomicLong();
 	// Only report a playlist as started when librespot confirms its first track.
 	private record PlaylistStart(Player player,String uri,Consumer<Exception> callback,long started,long generation,long request) {}
 	private final AtomicReference<PlaylistStart> pendingPlaylist=new AtomicReference<>();
@@ -174,7 +178,7 @@ public final class SpotifyService {
             if(!userPaused)recovery.failed(intendedUri,state.get().positionMs(),now);
             if(recovery.exhausted())connectionStatus="Falha na reprodução — reconecte";
         }
-        pollRecovery(now);probeNext(now);
+        pollTransport(now);pollRecovery(now);if(transport.ready(now))probeNext(now);
 		var pending=pendingPlaylist.get();
 		if(pending!=null&&System.nanoTime()-pending.started()>45_000_000_000L)
 			completePlaylist(pending,new IllegalStateException("Spotify não confirmou a reprodução da playlist."));
@@ -306,15 +310,43 @@ public final class SpotifyService {
             finally{queueProbe.set(false);}
         });
     }
+    private void pollTransport(long now){
+        Session active=session;Player p=player;
+        if(active==null||p==null||!credentialsFile().isFile()||!transport.claim(now)||!restoringTransport.compareAndSet(false,true))return;
+        long generation=worldGeneration.get();
+        PlaybackState before=state.get();boolean resume=!userPaused&&(before.playing()||before.buffering())&&!PartyClient.get().active();
+        boolean previousShuffle=shuffle;
+        worker.execute(()->{
+            try{
+                if(active!=session||generation!=worldGeneration.get()||!recovery.disconnected())return;
+                SpotifyMod.LOGGER.warn("Native Spotify reconnect exceeded watchdog deadline; trying one stored-session recovery");
+                closeConnection();
+                if(generation!=worldGeneration.get())return;
+                loginStoredBlocking(generation);
+                if(generation!=worldGeneration.get()||player==null)return;
+                applyVolume(player,before.volume());shuffle=previousShuffle;
+                transport.established(System.nanoTime());
+                if(resume&&before.uri().startsWith("spotify:track:")){
+                    intendedUri=before.uri();recovery.failed(before.uri(),before.positionMs(),System.nanoTime());
+                    connectionStatus="Aguardando retomada...";
+                }
+                connectionNotice(generation,ConnectionFeedback.Event.RESTORED);
+            }catch(Exception ex){
+                connectionStatus="Reconexão não concluída — use Reconectar";
+                connectionNotice(generation,ConnectionFeedback.Event.FAILED);
+                SpotifyMod.LOGGER.warn("Bounded Spotify session recovery failed",ex);
+            }finally{restoringTransport.set(false);}
+        });
+    }
     private void pollRecovery(long now) {
-        if(player==null||session==null||userPaused||recovery.disconnected()||!recoveryProbe.compareAndSet(false,true))return;
+        if(PartyClient.get().active()||player==null||session==null||userPaused||recovery.disconnected()||!recoveryProbe.compareAndSet(false,true))return;
         var retry=recovery.poll(now);
         if(retry==null){recoveryProbe.set(false);return;}
         var p=player;var active=session;long generation=worldGeneration.get();
         worker.execute(()->{
             try {
                 if(p!=player||active!=session||generation!=worldGeneration.get()||userPaused||!retry.uri().equals(intendedUri))return;
-                if(recovery.disconnected()||active.reconnecting()||!p.isReady()){
+                if(transportDown()||active.reconnecting()||!p.isReady()){
                     recovery.defer(retry,System.nanoTime());return;
                 }
                 SpotifyMod.LOGGER.info("Recovering Spotify playback: mode={}, track={}",retry.advance()?"advance":"reload",retry.uri());
@@ -322,6 +354,7 @@ public final class SpotifyService {
                 recovery.loading(System.nanoTime());loadGate.end();loadGate.markLoading(System.nanoTime());
                 if(retry.advance())p.next();
                 else{
+                    restorePosition=retry;
                     p.load(retry.uri(),true,false);
                     var w=playlistWindow;if(w!=null&&w.active()&&w.current().equals(retry.uri()))w.reload(p::addToQueue);
                     // Native decoder may not be ready to seek here; restart the failed track safely.
@@ -378,6 +411,9 @@ public final class SpotifyService {
     }
 
 	public void play(String input, Consumer<Exception> onComplete) {
+        if(PartyClient.get().active()){
+            try{PartyClient.get().add(new SearchItem(toUri(input),input,"",""));}catch(IllegalArgumentException e){if(onComplete!=null)onComplete.accept(e);}return;
+        }
 		playlistRequest.incrementAndGet();
 		submit(() -> {
 			Player p = readyPlayer();
@@ -394,7 +430,7 @@ public final class SpotifyService {
 			}
             playingPlaylist="";playlistWindow=null;
             var previous=pendingPlaylist.get();if(previous!=null)completePlaylist(previous,new IllegalStateException("Reprodução substituída."));
-			intendedUri=uri;userPaused=false;recovery.cancel();connectionStatus="";
+			restorePosition=null;intendedUri=uri;userPaused=false;recovery.cancel();connectionStatus="";
 			// Keep the user's shuffle choice when starting something new.
 			try {
 				recovery.loading(System.nanoTime());
@@ -410,6 +446,7 @@ public final class SpotifyService {
 	/** Fetch every page (without depending on artwork/metadata), then explicitly queue the tracks.
 	 * The native playlist resolver can swallow a failed context load and return normally. */
 	void playPlaylist(String input,boolean random,Consumer<Exception> onComplete) {
+        if(PartyClient.get().active()){if(onComplete!=null)onComplete.accept(new IllegalStateException("Escolha faixas individuais na sala."));return;}
 		long request=playlistRequest.incrementAndGet(),generation=worldGeneration.get();
 		Session active=session;
 		http.execute(()->{
@@ -553,7 +590,44 @@ public final class SpotifyService {
 		});
 	}
 
+    boolean transportDown(){return recovery.disconnected()||!transport.ready(System.nanoTime());}
+    void partyStop(){
+        partyGeneration.incrementAndGet();playlistRequest.incrementAndGet();
+        submit(()->{playlistWindow=null;playingPlaylist="";pendingPlaylist.set(null);userPaused=true;recovery.cancel();
+            Player p=player;if(p!=null)p.pause();return null;},null);
+    }
+    void partyLoad(String uri,Consumer<Exception> result){
+        long token=partyGeneration.get();playlistRequest.incrementAndGet();
+        submit(()->{
+            if(token!=partyGeneration.get())return null;
+            Player p=readyPlayer();playlistWindow=null;playingPlaylist="";pendingPlaylist.set(null);
+            restorePosition=null;recovery.cancel();loadGate.end();loadGate.markLoading(System.nanoTime());
+            intendedUri=uri;userPaused=false;p.setShuffle(false);
+            try{p.load(uri,true,false);}catch(RuntimeException ex){loadGate.end();throw ex;}return null;
+        },result);
+    }
+    void partyAlign(String uri,long position,boolean playing,boolean seek){
+        long token=partyGeneration.get();
+        submit(()->{if(token!=partyGeneration.get())return null;Player p=readyPlayer();PlaybackState s=state.get();
+            if(!uri.equals(s.uri())||s.buffering())return null;
+            if(seek)p.seek((int)Math.min(Integer.MAX_VALUE,position));
+            if(playing!=s.playing()){if(playing)p.play();else p.pause();}return null;},null);
+    }
+    void resolvePartyTrack(SearchItem item,Consumer<com.saymuc.spotifymod.party.RoomProtocol.Track> result){
+        long generation=worldGeneration.get();Session current=session;
+        if(item.durationMs()>0){result.accept(new com.saymuc.spotifymod.party.RoomProtocol.Track(item.uri(),item.title(),item.subtitle(),item.imageUrl(),item.durationMs()));return;}
+        if(current==null){result.accept(null);return;}
+        http.execute(()->{
+            com.saymuc.spotifymod.party.RoomProtocol.Track track=null;
+            try{var meta=browser.trackMetadata(current,item.uri());
+                if(meta!=null)track=new com.saymuc.spotifymod.party.RoomProtocol.Track(item.uri(),meta.title(),meta.subtitle(),meta.imageUrl(),meta.durationMs());}
+            catch(Exception ex){SpotifyMod.LOGGER.debug("Room track metadata unavailable",ex);}
+            var resolved=track;Minecraft.getInstance().execute(()->{if(generation==worldGeneration.get()&&current==session)result.accept(resolved);});
+        });
+    }
+
 	public void pause() {
+        if(PartyClient.get().controls(com.saymuc.spotifymod.party.RoomProtocol.Action.PAUSE,0))return;
 		submit(() -> {
 			Player p = player;
 			userPaused=true;recovery.cancel();if (p != null) p.pause();
@@ -562,6 +636,7 @@ public final class SpotifyService {
 	}
 
 	public void resume() {
+        if(PartyClient.get().controls(com.saymuc.spotifymod.party.RoomProtocol.Action.RESUME,0))return;
 		submit(() -> {
 			Player p = player;
 			userPaused=false;if (p != null&&!recovery.disconnected()) p.play();
@@ -570,6 +645,7 @@ public final class SpotifyService {
 	}
 
 	public void next() {
+        if(PartyClient.get().controls(com.saymuc.spotifymod.party.RoomProtocol.Action.NEXT,0))return;
 		submit(() -> {
 			Player p = player;
 			previousPress.reset();
@@ -579,6 +655,7 @@ public final class SpotifyService {
 	}
 
 	public void previous() {
+        if(PartyClient.get().controls(com.saymuc.spotifymod.party.RoomProtocol.Action.PREVIOUS,0))return;
 		long pressedAt = System.nanoTime();
 		submit(() -> {
 			Player p = player;
@@ -595,6 +672,9 @@ public final class SpotifyService {
 	}
 
 	public void togglePlayback() {
+        if(PartyClient.get().active()){
+            PartyClient.get().controls(PartyClient.get().room().playing()?com.saymuc.spotifymod.party.RoomProtocol.Action.PAUSE:com.saymuc.spotifymod.party.RoomProtocol.Action.RESUME,0);return;
+        }
 		submit(() -> {
 			Player p = player;
 			previousPress.reset();
@@ -613,10 +693,11 @@ public final class SpotifyService {
 
 	private boolean canControlTrack(Player p) {
 		PlaybackState snapshot = state.get();
-		return p != null && !recovery.disconnected() && p.isReady() && !snapshot.uri().isEmpty() && !loadGate.isLoading();
+		return p != null && !transportDown() && p.isReady() && !snapshot.uri().isEmpty() && !loadGate.isLoading();
 	}
 
 	public void seek(long positionMs) {
+        if(PartyClient.get().controls(com.saymuc.spotifymod.party.RoomProtocol.Action.SEEK,positionMs))return;
 		submit(() -> {
 			Player p = player;
 			previousPress.reset();
@@ -627,6 +708,7 @@ public final class SpotifyService {
 	}
 
 	public void setShuffle(boolean on) {
+        if(PartyClient.get().active())return;
 		shuffle = on;
 		submit(() -> {
 			Player p = player;
@@ -659,8 +741,8 @@ public final class SpotifyService {
 	}
 
 	public void close() {
-		long generation=worldGeneration.incrementAndGet();
-        connectionFeedback.reset(generation);
+		long generation=worldGeneration.incrementAndGet();partyGeneration.incrementAndGet();
+        connectionFeedback.reset(generation);transport.reset();
 		playlistCache.clear();lyricCache.clear();
 		playlistRequest.incrementAndGet();
 		worker.execute(this::closeConnection);
@@ -676,7 +758,7 @@ public final class SpotifyService {
 		playingPlaylist="";
 		pendingPlaylist.set(null);
 		browser.clear();
-		playlistCache.clear();lyricCache.clear();recovery.reset();playlistWindow=null;intendedUri="";lastEndedUri="";userPaused=false;connectionStatus="";
+		playlistCache.clear();lyricCache.clear();recovery.reset();playlistWindow=null;restorePosition=null;intendedUri="";lastEndedUri="";userPaused=false;connectionStatus="";
 		shuffle = false;
 		previousPress.reset();
 		state.set(PlaybackState.EMPTY);
@@ -818,18 +900,19 @@ public final class SpotifyService {
             public void onConnectionDropped(){
                 if(active!=session||generation!=worldGeneration.get())return;
                 boolean first=!recovery.disconnected();
-                recovery.dropped();connectionStatus="Reconectando ao Spotify...";
+                transport.dropped(System.nanoTime());recovery.dropped();connectionStatus="Reconectando ao Spotify...";
                 connectionNotice(generation,ConnectionFeedback.Event.RECONNECTING);
                 if(first)SpotifyMod.LOGGER.warn("Spotify connection dropped; waiting for session recovery");
             }
             public void onConnectionEstablished(){
                 if(active!=session||generation!=worldGeneration.get())return;
-                recovery.established(System.nanoTime());connectionStatus=recovery.waiting()?"Aguardando retomada...":"";
+                transport.established(System.nanoTime());recovery.established(System.nanoTime());connectionStatus=recovery.waiting()?"Aguardando retomada...":"";
                 connectionNotice(generation,ConnectionFeedback.Event.RESTORED);
                 SpotifyMod.LOGGER.info("Spotify connection recovered");
             }
         });
         player = new Player(playerConf, session);
+        transport.established(System.nanoTime());
 		player.addEventsListener(new PlaybackEvents());
 		// Default to 20% so the mod doesn't blast at the account's previous volume.
 		player.setVolume(Player.VOLUME_MAX * 20 / 100);
@@ -1004,8 +1087,14 @@ public final class SpotifyService {
 			if (player != SpotifyService.this.player) return;
 			state.updateAndGet(s -> s.withBuffering(false));
             recovery.finished();if(!recovery.disconnected())connectionStatus="";
-			loadGate.end();
-			confirmPlaylist(player);
+            var resume=restorePosition;restorePosition=null;
+            if(resume!=null&&resume.position()>0)worker.execute(()->{
+                if(player==SpotifyService.this.player&&!userPaused&&resume.uri().equals(state.get().uri())&&!transportDown())
+                    try{player.seek((int)Math.min(resume.position(),Math.max(0,state.get().durationMs()-1000)));}
+                    catch(RuntimeException ex){SpotifyMod.LOGGER.debug("Could not restore playhead",ex);}
+            });
+            loadGate.end();
+            confirmPlaylist(player);
 		}
 	}
 
@@ -1086,7 +1175,7 @@ public final class SpotifyService {
 	 * {@code load} before that makes librespot throw on its own queue thread. Fail promptly instead.
 	 */
 	private Player readyPlayer() throws Exception {
-        if(recovery.disconnected()||session!=null&&session.reconnecting())throw new IllegalStateException("Spotify está reconectando; aguarde alguns segundos.");
+        if(transportDown()||session!=null&&session.reconnecting())throw new IllegalStateException("Spotify está reconectando; aguarde alguns segundos.");
 		Player p = player();
 		if (!p.isReady())
 			throw new IllegalStateException("Spotify ainda não está pronto, tente novamente em alguns segundos.");

@@ -8,7 +8,7 @@
 		"saymuC"
 	],
 	"license": "MIT",
-	"environment": "client",
+	"environment": "*",
 	"entrypoints": {
 		"main": [
 			"com.saymuc.spotifymod.SpotifyMod"

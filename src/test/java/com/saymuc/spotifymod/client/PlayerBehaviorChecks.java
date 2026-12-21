@@ -27,6 +27,23 @@ public final class PlayerBehaviorChecks {
         eq("#12AB34",HudProfile.Colors.hex(0xFF12AB34));
     }
 
+    static void transparentAndTransport(){
+        var profile=D.profile();
+        for(var e:HudProfile.Element.values()){
+            var changed=profile.withColor(e,true,0);
+            eq(0,changed.colors().resolve(e,true,0xFF223344));
+            eq(PanelLayout.template(profile).box(e),PanelLayout.template(changed).box(e));
+            eq(0xFF000000,changed.withColor(e,true,HudProfile.Colors.parse("#000000")).colors().resolve(e,true,0));
+            eq(null,changed.withColor(e,true,null).colors().override(e,true));
+        }
+        var w=new TransportWatchdog();
+        w.dropped(0);w.dropped(10);check(!w.claim(TransportWatchdog.TIMEOUT-1),"premature retry");
+        check(w.claim(TransportWatchdog.TIMEOUT)&&!w.claim(TransportWatchdog.TIMEOUT+1),"unbounded retry");
+        w.established(TransportWatchdog.TIMEOUT+10);check(!w.ready(TransportWatchdog.TIMEOUT+11),"no settle");
+        check(w.ready(TransportWatchdog.TIMEOUT+TransportWatchdog.SETTLE+10),"transport not restored");
+        w.reset();w.dropped(0);check(w.claim(TransportWatchdog.TIMEOUT),"world budget not reset");
+    }
+
     static void playlistQueue() {
         var tracks=java.util.List.of("spotify:track:a","spotify:track:b","spotify:track:a","spotify:track:c","spotify:episode:x","bad");
         var ordered=PlaylistPlayback.plan(tracks,false,new Random(7));
@@ -424,6 +441,7 @@ public final class PlayerBehaviorChecks {
     }
 
     public static void main(String[] args) {
+        transparentAndTransport();
         shortcutLabelPreferences();connectionNoticeOrdering();autoplayRecoveryAfterOutage();transientPlaylistRetry();playlistCatalogRetainsRows();nextLyricsCache();windowAndRecovery();customCanvasAndPalette();elementColors();playlistQueue();playingIndicator();simpleFormatAndPreservation();playlistCache();
         previousPress();
         keyPressPolicy();
@@ -434,6 +452,6 @@ public final class PlayerBehaviorChecks {
         resizeAndText();
         long start = System.nanoTime();
         boundedGeometryPerformance();
-        System.out.printf("PASS: 21 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
+        System.out.printf("PASS: 22 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
     }
 }
