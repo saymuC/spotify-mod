@@ -34,6 +34,10 @@ class AudiusApiTest {
         for(String u:new String[]{"http://example.com/","https://127.0.0.1/","https://[::1]/","https://10.0.0.2/","https://user@example.com/","https://example.com:99/"})
             assertThrows(IOException.class,()->AudiusApi.validateEndpoint(URI.create(u)),u);
     }
+    @Test void oversizedId3IsRejectedBeforeDecoderAllocation()throws Exception{
+        byte[] id3={'I','D','3',4,0,0,127,127,127,127};
+        assertThrows(IOException.class,()->AudiusMp3.decode(new ByteArrayInputStream(id3)));
+    }
     @Test void actualMp3DecodesIntoPcm()throws Exception{
         try(InputStream in=getClass().getResourceAsStream("/audius-sine-fixture.mp3")){
             assertNotNull(in);

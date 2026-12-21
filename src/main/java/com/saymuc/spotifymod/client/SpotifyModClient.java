@@ -38,8 +38,8 @@ public class SpotifyModClient implements ClientModInitializer {
             PartyClient.get().tick();
             showConnectionNotice(client);
 			SpotifyKeys.tick(client, spotify, preferences);
-			if (MiniPlayers.needsCover(client, spotify, preferences.get())) spotify.ensureCover();
-			if (MiniPlayers.needsLyrics(client, spotify, preferences.get())) spotify.ensureLyrics();
+			if (!PartyClient.get().audius() && MiniPlayers.needsCover(client, spotify, preferences.get())) spotify.ensureCover();
+			if (!PartyClient.get().audius() && MiniPlayers.needsLyrics(client, spotify, preferences.get())) spotify.ensureLyrics();
 		});
 	}
 

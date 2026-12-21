@@ -229,7 +229,8 @@ Todas as pessoas reproduzem o próprio stream MP3 autorizado pela API oficial
 ou transmitir áudio pelo host/relay. As salas Audius não importam, pesquisam,
 traduzem ou reproduzem faixas do Spotify: cada sala tem uma fonte imutável.
 
-O áudio é decodificado incrementalmente com JLayer e uma saída JavaSound;
+O áudio é decodificado incrementalmente com o JLayer (fork GDX já incluído no
+librespot) e uma saída JavaSound;
 há um stream por cliente, buffer de entrada de 32 KiB e buffer PCM solicitado
 de aproximadamente 125 ms (o mixer pode escolher outro tamanho). O áudio não
 é gravado no disco. A entrada tardia e o seek avançam por frames decodificados
