@@ -489,14 +489,14 @@ public class SpotifyScreen extends Screen {
 		}
 
 		PlaybackState state = spotify.viewState();
-        if(PartyClient.get().active())graphics.drawString(font,trim("Sala: "+PartyClient.get().room().name()+(spotify.hasPremium()?" · + fila":" · sem áudio"),Math.max(0,right-left-229)),left,6,0xFF65D6A4);
+        if(PartyClient.get().active())graphics.drawString(font,trim("Sala: "+PartyClient.get().room().name()+(spotify.hasPremium()?" · + fila":" · áudio local"),Math.max(0,right-left-229)),left,6,0xFF65D6A4);
 		renderNowPlaying(graphics, state);
 		boolean globalAllowed=!PartyClient.get().active()||PartyClient.get().host();
         if(previousButton!=null)previousButton.active=globalAllowed;
         if(nextButton!=null)nextButton.active=globalAllowed;
         if(playPauseButton!=null)playPauseButton.active=globalAllowed;
         if (seekSlider != null){seekSlider.active=globalAllowed;seekSlider.sync();}
-		if (volumeSlider != null) {volumeSlider.active=spotify.hasPremium()||!PartyClient.get().active();volumeSlider.sync();}
+		if (volumeSlider != null) {volumeSlider.active=true;volumeSlider.sync();}
 		if (playPauseButton != null) playPauseButton.setMessage(Component.literal(state.playing() ? "⏸" : "▶"));
 		if (shuffleButton != null) shuffleButton.setMessage(shuffleLabel());
 		if(playlistPlay!=null) {
@@ -533,7 +533,7 @@ public class SpotifyScreen extends Screen {
 		}
 		graphics.drawString(this.font, Component.literal(trim(state.title(), maxW)), tx, cy + 12, 0xFFFFFFFF);
 		graphics.drawString(this.font, Component.literal(trim(state.artist(), maxW)), tx, cy + 24, 0xFFA0A0A0);
-		String health=PartyClient.get().active()&&!spotify.hasPremium()?"Convidado · sem áudio":spotify.connectionStatus();
+		String health=PartyClient.get().active()&&!spotify.hasPremium()?PartyClient.get().localAudioLabel():spotify.connectionStatus();
         if(!health.isBlank()||state.buffering())
             graphics.drawString(this.font, Component.literal(trim(health.isBlank()?"Carregando...":health,Math.max(0,maxW))), tx, cy + 36, 0xFFFFC04D);
 		renderLyrics(graphics, state);
@@ -676,14 +676,14 @@ public class SpotifyScreen extends Screen {
 	private final class VolumeSlider extends AbstractSliderButton {
 		private boolean dragging;
 		private VolumeSlider(int x, int y, int width, int height) {
-			super(x, y, width, height, Component.empty(), spotify.state().volume() / 100.0);
+			super(x, y, width, height, Component.empty(), spotify.viewState().volume() / 100.0);
 			updateMessage();
 		}
 
 		@Override public void onClick(MouseButtonEvent event, boolean doubleClick) { dragging = true; super.onClick(event,doubleClick); }
 		@Override public void onRelease(MouseButtonEvent event) { dragging = false; super.onRelease(event); }
 		void sync() {
-			double current = spotify.state().volume()/100.0;
+			double current = spotify.viewState().volume()/100.0;
 			if (!dragging && this.value != current) { this.value = current; updateMessage(); }
 		}
 		@Override

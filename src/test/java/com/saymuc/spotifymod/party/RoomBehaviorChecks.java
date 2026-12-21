@@ -188,8 +188,26 @@ public final class RoomBehaviorChecks {
             check(room(restarted,A)==null,"host losing premium closes without eligible successor");
         }finally{java.nio.file.Files.deleteIfExists(path);java.nio.file.Files.deleteIfExists(path.getParent());}
     }
+    public static void creationSeedAndRelay(){
+        var now=new AtomicLong(1000);var m=manager(now);
+        var seed=Command.of(Action.CREATE).settings("Seed room",8,Permission.ALLOW,"").track(TRACK).value(42_000).flag(true);
+        ok(m,A,seed);Room r=room(m,A);
+        check(r.current().track().equals(TRACK)&&r.positionMs()==42_000&&r.playing(),"atomic create with current song");
+        now.addAndGet(500);check(room(m,A).positionMs()==42_500,"creation timeline advances");
+        ok(m,A,Command.of(Action.PAUSE));ok(m,B,join(r.id(),""));check(!room(m,B).playing(),"guest sees paused room");
+        ok(m,A,Command.of(Action.CLOSE).flag(true));
+        ok(m,A,Command.of(Action.CREATE).settings("Paused",8,Permission.ALLOW,"").track(TRACK).value(77_000).flag(false));
+        now.addAndGet(1000);check(room(m,A).positionMs()==77_000&&!room(m,A).playing(),"paused import stays paused");
+        var u=RelayWire.endpoint("https://room.example.com");var a=RelayWire.token("seed",u);
+        check(a.equals(RelayWire.token("seed",RelayWire.endpoint("https://room.example.com/"))),"stable relay token");
+        check(!a.equals(RelayWire.token("seed",RelayWire.endpoint("https://other.example.com"))),"separate endpoint identities");
+        for(String invalid:List.of("http://example.com","https://user:pass@example.com","https://example.com/x","https://example.com?secret=x")){
+            try{RelayWire.endpoint(invalid);throw new AssertionError("unsafe relay endpoint "+invalid);}catch(IllegalArgumentException expected){}
+        }
+        check(RelayWire.endpoint("http://127.0.0.1:8788").getPath().equals("/v1/room"),"loopback endpoint");
+    }
     public static void main(String[] args)throws Exception{
-        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();acknowledgmentsAndFanout();concurrentLastSeat();load();guestsAndModeration();
-        System.out.println("PASS: 10 music-room behavioral scenarios");
+        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();acknowledgmentsAndFanout();concurrentLastSeat();load();guestsAndModeration();creationSeedAndRelay();
+        System.out.println("PASS: 11 music-room behavioral scenarios");
     }
 }

@@ -32,7 +32,7 @@ public class SpotifyModClient implements ClientModInitializer {
 		SpotifyKeys.register();
         PartyClient.register();
 		MiniPlayers.register(spotify, preferences);
-		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {spotify.close();preferences.close();});
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {PartyClient.get().shutdown();spotify.close();preferences.close();});
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			spotify.tick();
             PartyClient.get().tick();

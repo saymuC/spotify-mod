@@ -693,6 +693,7 @@ public final class SpotifyService {
 	}
 
 	public void adjustVolume(boolean increase) {
+        if(PartyClient.get().localGuest()){PartyClient.get().localVolume(VolumeSteps.adjust(PartyClient.get().localVolume(),increase));return;}
 		submit(() -> {
 			Player p = player;
 			if (hasPremium()&&p != null) applyVolume(p, VolumeSteps.adjust(state.get().volume(), increase));
@@ -735,6 +736,7 @@ public final class SpotifyService {
 	}
 
 	public void setVolume(int percent) {
+        if(PartyClient.get().localGuest()){PartyClient.get().localVolume(percent);return;}
 		submit(() -> {
 			Player p = player;
 			if (hasPremium()&&p != null) applyVolume(p, percent);

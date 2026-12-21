@@ -341,6 +341,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
             testRoomNetwork(context);
+            testRelayNetwork(context);
             // Inventory is a real world-interaction screen, not a custom stand-in.
             context.getInput().pressKey(options -> options.keyInventory);
             context.waitFor(client -> client.screen instanceof AbstractContainerScreen<?>, 120);
@@ -456,6 +457,54 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitForScreen(null);
+    }
+
+    /** Real HTTP room transport from a running Minecraft client, independent of Fabric packets.
+     * Host is a synthetic external client; no Spotify account or audio is required. */
+    private static void testRelayNetwork(ClientGameTestContext context){
+        final String key="fixture-relay-key-1234", token="a".repeat(64);
+        final String uri="spotify:track:0000000000000000000001";
+        java.nio.file.Path dir=null;
+        try{
+            dir=java.nio.file.Files.createTempDirectory("relay-client-fixture");
+            try(var relay=new com.saymuc.spotifymod.party.RoomRelay(new java.net.InetSocketAddress("127.0.0.1",0),key,dir.resolve("bans.txt"))){
+                relay.start();
+                String endpoint="http://127.0.0.1:"+relay.port();
+                var track=new com.saymuc.spotifymod.party.RoomProtocol.Track(uri,"Relay fixture","Offline artist","",180000);
+                var command=com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.CREATE)
+                    .settings("External fixture",8,com.saymuc.spotifymod.party.RoomProtocol.Permission.ALLOW,"").track(track).value(42000).flag(true);
+                var gson=new com.google.gson.Gson();
+                var req=java.net.http.HttpRequest.newBuilder(java.net.URI.create(endpoint+"/v1/room"))
+                    .header("Authorization","Bearer "+token).header("X-Room-Key",key)
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(gson.toJson(new com.saymuc.spotifymod.party.RelayWire.Request("External host",command,true)))).build();
+                var reply=java.net.http.HttpClient.newHttpClient().send(req,java.net.http.HttpResponse.BodyHandlers.ofString());
+                check(reply.statusCode()==200,"Relay fixture host failed");
+                var room=gson.fromJson(reply.body(),com.saymuc.spotifymod.party.RelayWire.Response.class).snapshot().room();
+                check(room!=null&&room.current()!=null&&room.positionMs()>=42000,"Seeded room missing current track");
+                context.runOnClient(client->{
+                    try{PartyClient.get().configureRelay(endpoint,key);PartyClient.get().open(null);}
+                    catch(java.io.IOException e){throw new AssertionError(e);}
+                });
+                context.waitForScreen(MusicRoomsScreen.class);
+                context.waitFor(client->PartyClient.get().snapshot()!=null&&PartyClient.get().viaRelay()&&PartyClient.get().snapshot().rooms().stream().anyMatch(r->r.id().equals(room.id())),200);
+                context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
+                    com.saymuc.spotifymod.party.RoomProtocol.Action.JOIN).target(room.id()).settings(null,0,null,"")));
+                context.waitFor(client->PartyClient.get().active(),200);
+                context.runOnClient(client->{
+                    check(PartyClient.get().room().current().track().uri().equals(uri),"Relay track missing");
+                    check(SpotifyModClient.spotify().viewState().positionMs()>=42000,"Relay timeline not carried");
+                    check(!PartyClient.get().host(),"External identity was confused with Minecraft identity");
+                });
+                context.takeScreenshot("spotify-external-relay-room");
+                context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.LEAVE)));
+                context.waitFor(client->!PartyClient.get().active(),200);
+                context.runOnClient(client->{
+                    try{PartyClient.get().configureRelay("","");client.setScreen(null);}
+                    catch(java.io.IOException e){throw new AssertionError(e);}
+                });
+            }
+        }catch(Exception e){throw new AssertionError(e);}
+        finally{if(dir!=null)try{java.nio.file.Files.deleteIfExists(dir.resolve("bans.txt"));java.nio.file.Files.deleteIfExists(dir);}catch(java.io.IOException ignored){}}
     }
 
     private static void testCustomFormats(ClientGameTestContext context) {

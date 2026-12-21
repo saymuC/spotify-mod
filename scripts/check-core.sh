@@ -11,6 +11,11 @@ java -cp "$out" com.saymuc.spotifymod.client.CoreBehaviorChecks
 java -cp "$out" com.saymuc.spotifymod.client.PlayerBehaviorChecks
 party=com/saymuc/spotifymod/party
 java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -d "$out" \
-    src/main/java/"$party"/{RoomProtocol,RoomManager,RoomBans,PlaybackSync}.java \
+    src/main/java/"$party"/{RoomProtocol,RoomManager,RoomBans,PlaybackSync,RelayWire}.java \
     src/test/java/"$party"/RoomBehaviorChecks.java
 java -cp "$out" com.saymuc.spotifymod.party.RoomBehaviorChecks
+
+java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -d "$out" \
+    src/main/java/"$pkg"/{RoomCreateSeed,RoomLocalAudio}.java \
+    src/test/java/"$pkg"/RoomLocalAudioChecks.java
+java -cp "$out" com.saymuc.spotifymod.client.RoomLocalAudioChecks
