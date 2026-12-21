@@ -25,7 +25,8 @@ public final class SpotifyKeys {
         TOGGLE("toggle", GLFW.GLFW_KEY_KP_5),
         VOLUME_UP("volume_up", GLFW.GLFW_KEY_KP_ADD),
         VOLUME_DOWN("volume_down", GLFW.GLFW_KEY_KP_SUBTRACT),
-        LYRICS("lyrics", GLFW.GLFW_KEY_KP_DECIMAL);
+        LYRICS("lyrics", GLFW.GLFW_KEY_KP_DECIMAL),
+        ROOMS("rooms", GLFW.GLFW_KEY_F7);
 
         final String id;
         final int defaultKey;
@@ -59,8 +60,9 @@ public final class SpotifyKeys {
     private static void execute(Action action,Minecraft client,SpotifyService spotify,PreferencesStore prefs) {
         switch(action) {
             case OPEN -> client.setScreen(SpotifyScreen.forWorld());
-            case MINI -> prefs.update(p -> p.withHud(!p.hudEnabled()));
-            case EDIT -> client.setScreen(new HudEditorScreen(null));
+            case ROOMS -> PartyClient.get().open(null);
+            case MINI -> {if(spotify.playerMenusAllowed())prefs.update(p -> p.withHud(!p.hudEnabled()));}
+            case EDIT -> {if(spotify.playerMenusAllowed())client.setScreen(new HudEditorScreen(null));}
             default -> transport(action,spotify,prefs);
         }
     }
@@ -70,8 +72,8 @@ public final class SpotifyKeys {
     public static boolean gameplayKey(Minecraft client,int glfwAction,KeyEvent event) {
         if(client.player==null||client.level==null)return false;
         if(client.screen!=null) {
-            return glfwAction==GLFW.GLFW_REPEAT&&client.screen instanceof SpotifyScreen
-                    &&Action.OPEN.mapping.matches(event)&&!(client.screen.getFocused() instanceof EditBox);
+            return glfwAction==GLFW.GLFW_REPEAT&&((client.screen instanceof SpotifyScreen&&Action.OPEN.mapping.matches(event))
+                    ||((client.screen instanceof SpotifyScreen||client.screen instanceof MusicRoomsScreen)&&Action.ROOMS.mapping.matches(event)))&&!(client.screen.getFocused() instanceof EditBox);
         }
         Action matched=actionFor(event,Action.values());
         if(matched==null)return false;
@@ -101,6 +103,7 @@ public final class SpotifyKeys {
     }
 
     private static void transport(Action action,SpotifyService spotify,PreferencesStore prefs) {
+        if(!spotify.playerMenusAllowed())return;
         switch(action) {
             case NEXT -> spotify.next();
             case PREVIOUS -> spotify.previous();

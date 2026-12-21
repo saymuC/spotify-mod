@@ -15,7 +15,7 @@ public final class RoomBehaviorChecks {
     private static void check(boolean condition,String s){if(!condition)throw new AssertionError(s);}
     private static void ok(RoomManager m,UUID actor,Command c){String err=m.execute(actor,c);check(err.isEmpty(),c.action()+": "+err);}
     private static void denied(RoomManager m,UUID actor,Command c){check(!m.execute(actor,c).isEmpty(),"unexpected success "+c.action());}
-    private static RoomManager manager(AtomicLong clock){var m=new RoomManager(clock::get);m.connect(A,"Host");m.connect(B,"Friend");m.connect(C,"Guest");return m;}
+    private static RoomManager manager(AtomicLong clock){var m=new RoomManager(clock::get);m.connect(A,"Host");m.connect(B,"Friend");m.connect(C,"Guest");for(UUID id:List.of(A,B,C))ok(m,id,Command.of(Action.CAPABILITY).flag(true));return m;}
     private static UUID create(RoomManager m,UUID host,int cap,Permission p,String pin){ok(m,host,Command.of(Action.CREATE).settings("Fixture room",cap,p,pin));return room(m,host).id();}
     private static Room room(RoomManager m,UUID id){return m.snapshot(id,"",0).room();}
     private static Command join(UUID id,String pin){return Command.of(Action.JOIN).target(id).settings(null,0,null,pin);}
@@ -29,6 +29,7 @@ public final class RoomBehaviorChecks {
         ok(m,A,Command.of(Action.TRANSFER).target(B));denied(m,A,Command.of(Action.CLOSE).flag(true));
         ok(m,B,Command.of(Action.KICK).target(C));check(room(m,C)==null,"kick");
         denied(m,C,Command.of(Action.ADD).track(TRACK));
+        denied(m,C,join(r,"123456"));now.addAndGet(9_999);denied(m,C,join(r,"123456"));now.incrementAndGet();
         denied(m,C,join(r,"0505"));ok(m,C,join(r,"123456"));
         ok(m,B,Command.of(Action.LEAVE));check(room(m,A).host().equals(A),"oldest active host");
         denied(m,A,Command.of(Action.CLOSE));ok(m,A,Command.of(Action.CLOSE).flag(true));
@@ -78,6 +79,7 @@ public final class RoomBehaviorChecks {
         ok(m,B,join(r,"1234"));ok(m,C,join(r,"1234"));ok(m,A,Command.of(Action.ADD).track(TRACK));
         m.disconnect(A);now.addAndGet(20_000);m.tick();check(room(m,B).host().equals(A)&&room(m,B).positionMs()==20_000,"host outage continuity");
         m.connect(A,"Host");check(room(m,A).id().equals(r),"resume without PIN");
+        ok(m,A,Command.of(Action.CAPABILITY).flag(true));
         m.disconnect(A);now.addAndGet(30_000);m.tick();check(room(m,B).host().equals(B)&&room(m,B).positionMs()==50_000,"host transfer");
         m.connect(A,"Host");check(room(m,A)==null,"expired seat");
         ok(m,A,join(r,"1234"));check(room(m,A).host().equals(B),"original not re-promoted");
@@ -129,7 +131,7 @@ public final class RoomBehaviorChecks {
     public static void load(){
         var now=new AtomicLong();var m=new RoomManager(now::get);long start=System.nanoTime();
         // 1000 authenticated sessions, 32-player room groups; simulated 24h churn, not a real soak.
-        List<UUID> ids=new ArrayList<>();for(int i=0;i<1000;i++){UUID id=new UUID(0,i+1);ids.add(id);m.connect(id,"Player"+i);}
+        List<UUID> ids=new ArrayList<>();for(int i=0;i<1000;i++){UUID id=new UUID(0,i+1);ids.add(id);m.connect(id,"Player"+i);ok(m,id,Command.of(Action.CAPABILITY).flag(true));}
         for(int i=0;i<ids.size();i+=32){UUID host=ids.get(i),r=create(m,host,32,Permission.ALLOW,"");for(int j=i+1;j<Math.min(i+32,ids.size());j++)ok(m,ids.get(j),join(r,""));ok(m,host,Command.of(Action.ADD).track(TRACK));}
         for(int h=0;h<24;h++){now.addAndGet(3_600_000);m.tick();for(int i=0;i<ids.size();i+=32)ok(m,ids.get(i),Command.of(Action.ADD).track(TRACK));}
         for(UUID id:ids)m.disconnect(id);now.addAndGet(31_000);m.tick();m.connect(A,"Host");check(m.snapshot(A,"",0).rooms().isEmpty(),"load cleanup");
@@ -137,8 +139,57 @@ public final class RoomBehaviorChecks {
         System.out.println("Room core 1000 sessions / 24 simulated hours: "+ms+" ms");
         check(ms<10_000,"room model performance regression");
     }
+    public static void guestsAndModeration()throws Exception{
+        var now=new AtomicLong();
+        var path=java.nio.file.Files.createTempDirectory("room-bans-check").resolve("bans.txt");
+        try{
+            var m=new RoomManager(now::get,new RoomBans(path));
+            m.connect(A,"Host");m.connect(B,"Guest");m.connect(C,"Eligible");
+            denied(m,B,Command.of(Action.CREATE).settings("Guest room",8,Permission.ALLOW,""));
+            ok(m,A,Command.of(Action.CAPABILITY).flag(true));ok(m,C,Command.of(Action.CAPABILITY).flag(true));
+            UUID r=create(m,A,4,Permission.APPROVAL_REQUIRED,"");
+            ok(m,B,join(r,""));ok(m,C,join(r,""));
+            check(room(m,B).members().stream().filter(p->p.id().equals(B)).findFirst().orElseThrow().status()==Status.GUEST,"guest status");
+            denied(m,A,Command.of(Action.TRANSFER).target(B));
+            denied(m,B,Command.of(Action.BAN).target(C));
+            denied(m,B,Command.of(Action.ADD).track(TRACK));
+            ok(m,B,Command.of(Action.SUGGEST).track(TRACK));
+            check(room(m,B).suggestions().isEmpty()&&room(m,A).suggestions().size()==1&&room(m,A).current()==null,"suggestion host-only, no audio without resolution");
+            var suggestion=room(m,A).suggestions().getFirst().id();
+            denied(m,B,Command.of(Action.RESOLVE).target(suggestion).track(TRACK).flag(true));
+            denied(m,A,Command.of(Action.RESOLVE).target(suggestion).track(SECOND).flag(true));
+            ok(m,A,Command.of(Action.RESOLVE).target(suggestion).track(TRACK).flag(true));
+            check(room(m,A).requests().size()==1&&room(m,A).current()==null,"approval after resolution");
+            ok(m,A,Command.of(Action.APPROVE).target(suggestion));
+            check(room(m,B).current().track().equals(TRACK),"guest sees metadata");
+            ok(m,B,Command.of(Action.SUGGEST).track(SECOND));now.addAndGet(30_001);m.tick();
+            check(room(m,A).suggestions().isEmpty(),"metadata timeout");
+            ok(m,A,Command.of(Action.SETTINGS).settings("Fixture room",4,Permission.ALLOW,null));
+            ok(m,B,Command.of(Action.SUGGEST).track(SECOND));var secondSuggestion=room(m,A).suggestions().getFirst().id();
+            ok(m,A,Command.of(Action.RESOLVE).target(secondSuggestion).track(SECOND).flag(true));
+            check(room(m,B).queue().size()==1,"guest suggestion allowed automatically");
+            ok(m,B,Command.of(Action.SUGGEST).track(TRACK));var failedSuggestion=room(m,A).suggestions().getFirst().id();
+            ok(m,A,Command.of(Action.RESOLVE).target(failedSuggestion).flag(false));
+            check(room(m,A).suggestions().isEmpty(),"metadata failure removes suggestion");
+            ok(m,A,Command.of(Action.SETTINGS).settings("Fixture room",4,Permission.DENY,null));
+            denied(m,B,Command.of(Action.SUGGEST).track(TRACK));
+            ok(m,A,Command.of(Action.KICK).target(B));denied(m,B,join(r,""));
+            m.disconnect(B);m.connect(B,"Guest");denied(m,B,join(r,""));
+            now.addAndGet(10_000);ok(m,B,join(r,""));
+            ok(m,A,Command.of(Action.BAN).target(B));denied(m,B,join(r,""));
+            m.disconnect(C);m.connect(C,"Eligible");denied(m,A,Command.of(Action.TRANSFER).target(C));
+            ok(m,C,Command.of(Action.CAPABILITY).flag(true));ok(m,A,Command.of(Action.TRANSFER).target(C));ok(m,B,join(r,""));
+            ok(m,C,Command.of(Action.LEAVE));check(room(m,A).host().equals(A)&&room(m,B)==null,"new host's bans enforced on transfer");
+            ok(m,A,Command.of(Action.CLOSE).flag(true));now.addAndGet(61_000);
+            UUID second=create(m,A,3,Permission.ALLOW,"");denied(m,B,join(second,""));
+            var restarted=new RoomManager(now::get,new RoomBans(path));restarted.connect(A,"Host");restarted.connect(B,"Guest");
+            ok(restarted,A,Command.of(Action.CAPABILITY).flag(true));UUID third=create(restarted,A,2,Permission.ALLOW,"");denied(restarted,B,join(third,""));
+            ok(restarted,A,Command.of(Action.CAPABILITY).flag(false));now.addAndGet(30_001);restarted.tick();
+            check(room(restarted,A)==null,"host losing premium closes without eligible successor");
+        }finally{java.nio.file.Files.deleteIfExists(path);java.nio.file.Files.deleteIfExists(path.getParent());}
+    }
     public static void main(String[] args)throws Exception{
-        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();acknowledgmentsAndFanout();concurrentLastSeat();load();
-        System.out.println("PASS: 9 music-room behavioral scenarios");
+        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();acknowledgmentsAndFanout();concurrentLastSeat();load();guestsAndModeration();
+        System.out.println("PASS: 10 music-room behavioral scenarios");
     }
 }

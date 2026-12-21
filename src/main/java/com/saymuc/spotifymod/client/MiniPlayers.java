@@ -85,7 +85,7 @@ final class MiniPlayers {
             case PREVIOUS->spotify.previous();case TOGGLE->spotify.togglePlayback();case NEXT->spotify.next();
             case VOLUME_DOWN->spotify.adjustVolume(false);case VOLUME_UP->spotify.adjustVolume(true);
             case LYRICS->store.update(v->v.withLyrics(!v.lyricsEnabled()));
-            case SEEK->spotify.seek((long)(p.seekFraction(x)*spotify.state().durationMs()));default->{}
+            case SEEK->spotify.seek((long)(p.seekFraction(x)*spotify.viewState().durationMs()));default->{}
         }
     }
     static boolean needsCover(Minecraft c,SpotifyService s,PlayerPreferences p) {
@@ -96,12 +96,12 @@ final class MiniPlayers {
         return c.screen instanceof SpotifyScreen||p.lyricsEnabled()&&needsCover(c,s,p);
     }
     private static boolean hudVisible(Minecraft c,SpotifyService s,PlayerPreferences p) {
-        return p.hudEnabled()&&c.level!=null&&c.screen==null&&!s.state().uri().isEmpty();
+        return p.hudEnabled()&&c.level!=null&&c.screen==null&&!s.viewState().uri().isEmpty();
     }
     private static boolean visible(Minecraft c,Screen screen,SpotifyService s,PlayerPreferences p) {
-        if(screen instanceof HudEditorScreen)return c.level!=null;
-        if(screen instanceof ChatScreen)return p.hudEnabled()&&c.level!=null&&!s.state().uri().isEmpty();
-        return p.screenPlayerEnabled()&&worldScreen(c,screen)&&(s.isConnected()||!s.state().uri().isEmpty());
+        if(screen instanceof HudEditorScreen)return c.level!=null&&s.playerMenusAllowed();
+        if(screen instanceof ChatScreen)return p.hudEnabled()&&c.level!=null&&!s.viewState().uri().isEmpty();
+        return p.screenPlayerEnabled()&&worldScreen(c,screen)&&s.playerMenusAllowed();
     }
     private static boolean worldScreen(Minecraft c,Screen screen) {
         return c.level!=null&&!(screen instanceof SpotifyScreen)

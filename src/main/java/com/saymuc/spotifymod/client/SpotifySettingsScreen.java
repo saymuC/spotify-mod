@@ -12,7 +12,7 @@ final class SpotifySettingsScreen extends Screen {
     private final PreferencesStore store = SpotifyModClient.preferences();
     private EditBox device;
     private String editingName;
-    private Button quality, hud, overlays, lyrics, format, size, shortcutLabels;
+    private Button quality, hud, overlays, lyrics, format, size, shortcutLabels, position;
 
     SpotifySettingsScreen(Screen parent) {
         super(Component.literal("Configurações do Spotify"));
@@ -53,7 +53,7 @@ final class SpotifySettingsScreen extends Screen {
         lyrics = addRenderableWidget(Button.builder(Component.empty(), b -> {
             store.update(p -> p.withLyrics(!p.lyricsEnabled())); refresh();
         }).bounds(x, y + 106, half, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Posicionar HUD"), b -> {
+        position=addRenderableWidget(Button.builder(Component.literal("Posicionar HUD"), b -> {
             saveName(); minecraft.setScreen(new HudEditorScreen(this));
         }).bounds(x + half + 4, y + 106, w - half - 4, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Atalhos / teclas"), b -> {
@@ -67,7 +67,12 @@ final class SpotifySettingsScreen extends Screen {
         refresh();
     }
 
+    @Override public void tick(){
+        boolean allowed=SpotifyModClient.spotify().playerMenusAllowed();
+        if(hud!=null)for(Button control:new Button[]{hud,overlays,format,size,lyrics,shortcutLabels,position})control.active=allowed;
+    }
     private void refresh() {
+        tick();
         var p = store.get();
         quality.setMessage(Component.literal("Qualidade: " + switch (p.audioQuality()) {
             case NORMAL -> "Normal"; case HIGH -> "Alta"; case VERY_HIGH -> "Muito alta";

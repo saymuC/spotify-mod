@@ -93,6 +93,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.waitForScreen(SpotifyScreen.class);
             context.runOnClient(client->check(client.screen!=cached&&screenField(client.screen,"searchText",null).equals(""),
                     "World reset retained old search state"));
+            context.runOnClient(client->state().set(PlaybackState.EMPTY.withUri(URI)));
             clickButton(context, "Configurações");
             context.waitForScreen(SpotifySettingsScreen.class);
 
@@ -398,11 +399,20 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.waitFor(client->PartyClient.get().available(),120);
         context.runOnClient(client->PartyClient.get().refresh());
         context.waitFor(client->PartyClient.get().snapshot()!=null,120);
+        context.runOnClient(client->check(Arrays.stream(client.options.keyMappings).anyMatch(k->k==SpotifyKeys.Action.ROOMS.mapping),"Missing native rooms mapping"));
+        context.getInput().pressKey(SpotifyKeys.Action.ROOMS.mapping);
+        context.waitForScreen(MusicRoomsScreen.class);
+        context.takeScreenshot("spotify-room-browser");
+        context.getInput().pressKey(SpotifyKeys.Action.ROOMS.mapping);
+        context.waitForScreen(null);
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
         clickButton(context,"♫ Salas de música");
         context.waitForScreen(MusicRoomsScreen.class);
-        context.takeScreenshot("spotify-room-browser");
+        // Fixture only: exercise capability over the actual Minecraft transport, without impersonating a Spotify login.
+        context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
+            com.saymuc.spotifymod.party.RoomProtocol.Action.CAPABILITY).flag(true)));
+        context.waitTicks(5);
         context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
             com.saymuc.spotifymod.party.RoomProtocol.Action.CREATE).settings("Fixture room",8,
             com.saymuc.spotifymod.party.RoomProtocol.Permission.ALLOW,"")));
@@ -424,7 +434,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.waitFor(client->PartyClient.get().active()&&PartyClient.get().room().current()!=null,120);
         context.runOnClient(client->check(PartyClient.get().room().playing(),"Room did not start fixture"));
         context.takeScreenshot("spotify-party-player");
-        clickButton(context,"● ♫");
+        clickButton(context,"Salas de música");
         context.waitForScreen(MusicRoomsScreen.class);
         context.takeScreenshot("spotify-room-playing");
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
@@ -439,6 +449,8 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
             com.saymuc.spotifymod.party.RoomProtocol.Action.LEAVE)));
         context.waitFor(client->!PartyClient.get().active(),120);
+        context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
+            com.saymuc.spotifymod.party.RoomProtocol.Action.CAPABILITY).flag(false)));
         context.runOnClient(client->state().set(PlaybackState.EMPTY.withTrack(URI,"Fixture track","Offline artist","Test album",180000,"fixture").withPosition(42000).withPlaying(true).withVolume(35)));
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);

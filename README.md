@@ -170,11 +170,20 @@ Use at your own risk, with your own account.
 ## Salas de música (experimental)
 
 Instale a mesma versão do mod nos clientes **e no servidor Fabric** (ou use um mundo
-integrado/LAN). Abra **♫ Salas de música** pelo ESC ou pelo player. Cada cliente
-continua reproduzindo sua própria sessão Spotify: a conexão Minecraft transmite
-somente comandos e metadados. Um cliente sem sessão de reprodução não deve ser
-usado para distribuir áudio a terceiros. Contas diferentes, acesso às faixas e
-compatibilidade com o provedor são requisitos da reprodução real.
+integrado/LAN). Servidores vanilla ou sem o mod **não** suportam salas, mesmo se
+todos os clientes tiverem o mod. Abra **Salas de música** pelo ESC, player ou
+**F7** (configurável no mod e nos Controles do Minecraft). O protocolo de salas
+v2 requer a mesma versão em ambos os lados.
+
+O Host precisa de uma sessão Spotify Premium; cada ouvinte também usa sua própria
+sessão autorizada. Convidados sem conta/Premium podem entrar, acompanhar metadados,
+editar a HUD e sugerir faixas pelo link/URI, mas não recebem áudio. O Host consulta
+a duração/metadados usando sua sessão e aplica a permissão da fila. A resolução é
+limitada a uma sugestão por vez, com expiração e limites de fila. Não há circulação
+de áudio nem credenciais; o servidor recebe apenas comandos e metadados.
+O cliente verifica o atributo de produto informado pelo Spotify; o servidor Minecraft
+recebe uma indicação do cliente, **não** uma prova criptográfica de Premium.
+Clientes modificados podem falsear essa indicação, mas não ganham acesso ao Spotify.
 
 O servidor é a autoridade: criação, senha numérica (PBKDF2 com salt), capacidade,
 fila, aprovação, administração, timestamps monotônicos, revisões e uma reserva
@@ -184,7 +193,13 @@ temporárias e restritas ao servidor atual; não há backend público entre serv
 nem integração com amigos Microsoft/Xbox. A aba Amigos usa a lista de jogadores
 marcados pelo próprio jogador durante a execução do serviço (inclusive após reconectar). Os convites são
 enviados através do servidor, sem revelar PIN. A sincronização corrige a posição
-local somente quando necessário; volume e silenciamento são locais.
+local somente quando necessário; volume é local (controle no player/miniplayer).
+O Host pode expulsar (10 s de bloqueio de reentrada), transferir apenas para um
+participante conectado que informou Premium, ou banir com confirmação. Os banimentos
+são vinculados ao UUID Minecraft do Host e persistidos em `spotify-room-bans.txt`
+na pasta do mundo, inclusive para novas salas dele e após reiniciar o servidor.
+Eles não são globais entre servidores; não há interface de desbanimento nesta versão.
+Se não houver sucessor elegível, a sala é encerrada após a tolerância de reconexão.
 
 O teste de integração usa um mundo Minecraft real com metadados sintéticos e
 pacotes Fabric. O modelo de salas é testado também sem o jogo, inclusive
