@@ -16,6 +16,7 @@ final class HudColorPickerScreen extends Screen {
     private EditBox hex;
     private boolean refreshing;
     private int x,y,size,hueX,gridX,gridY,radius,drag;
+    private java.util.List<ColorPickerModel.Cell> cells=java.util.List.of();
     HudColorPickerScreen(Screen parent,String label,int color,IntConsumer apply){
         super(Component.literal(label));this.parent=parent;this.apply=apply;setRgb(color);
     }
@@ -24,7 +25,7 @@ final class HudColorPickerScreen extends Screen {
     @Override protected void init(){
         size=Math.max(45,Math.min(122,Math.min((width-70)/2,height-83)));
         int combined=size+18+Math.min(120,size+14);x=(width-combined)/2;y=29;hueX=x+size+5;
-        gridX=hueX+15+(combined-size-18)/2;gridY=y+size/2-3;radius=Math.max(3,Math.min(9,size/14));
+        gridX=hueX+15+(combined-size-18)/2;gridY=y+size/2-3;radius=Math.max(3,Math.min(9,size/14));cells=ColorPickerModel.cells(radius);
         hex=new EditBox(font,x,y+size+9,82,19,Component.literal("HEX"));hex.setMaxLength(7);
         hex.setValue(HudProfile.Colors.hex(color()));
         hex.setResponder(s->{if(refreshing)return;Integer n=HudProfile.Colors.parse(s);if(n!=null){setRgb(n);apply.accept(n);}});
@@ -43,7 +44,7 @@ final class HudColorPickerScreen extends Screen {
         int cx=x+(int)Math.round(saturation*(size-1)),cy=y+(int)Math.round((1-value)*(size-1));
         g.fill(cx-3,cy-1,cx+4,cy+2,0xFFFFFFFF);g.fill(cx-1,cy-3,cx+2,cy+4,0xFF000000);
         int hy=y+(int)Math.round(hue*(size-1));g.fill(hueX-1,hy,hueX+11,hy+2,0xFFFFFFFF);
-        for(var cell:ColorPickerModel.cells(radius))drawHex(g,gridX+cell.x(),gridY+cell.y(),radius,cell.color());
+        for(var cell:cells)drawHex(g,gridX+cell.x(),gridY+cell.y(),radius,cell.color());
         int grayY=y+size-8;for(int i=0;i<6;i++){
             int c=ColorPickerModel.rgb(0,0,i/5.0);g.fill(gridX-30+i*10,grayY,gridX-21+i*10,grayY+8,c);
         }
@@ -70,7 +71,7 @@ final class HudColorPickerScreen extends Screen {
         if(my>=grayY&&my<grayY+8&&mx>=gridX-30&&mx<gridX+30){
             setRgb(ColorPickerModel.rgb(0,0,(int)((mx-gridX+30)/10)/5.0));update();return true;
         }
-        for(var cell:ColorPickerModel.cells(radius)){
+        for(var cell:cells){
             if(ColorPickerModel.hit((int)(mx-gridX-cell.x()),(int)(my-gridY-cell.y()),radius)){
                 setRgb(cell.color());update();return true;
             }

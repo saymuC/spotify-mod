@@ -11,6 +11,8 @@ final class PlaybackRecovery {
     synchronized void dropped(){disconnected=true;}
     synchronized void established(long now){disconnected=false;if(pending!=null)retryAt=now+RETRY_DELAY;}
     synchronized boolean disconnected(){return disconnected;}
+    synchronized boolean waiting(){return pending!=null;}
+    synchronized void panic(String uri,long position,long now,boolean active){if(active||waiting())failed(uri,position,now);}
     synchronized void loading(long now){if(!loading){loading=true;loadingSince=now;stalled=false;}}
     synchronized boolean stalled(long now){
         if(!loading||stalled||now-loadingSince<LOAD_TIMEOUT)return false;
@@ -25,6 +27,10 @@ final class PlaybackRecovery {
     synchronized Retry poll(long now){
         if(disconnected||loading||pending==null||now-retryAt<0)return null;
         Retry r=pending;pending=null;attempts++;return r;
+    }
+    synchronized void defer(Retry retry,long now){
+        if(attempts>0)attempts--;
+        pending=retry;retryAt=now+RETRY_DELAY;
     }
     synchronized void finished(){loading=false;stalled=false;pending=null;attempts=0;exhausted=false;}
     synchronized void cancel(){loading=false;stalled=false;pending=null;attempts=0;exhausted=false;}

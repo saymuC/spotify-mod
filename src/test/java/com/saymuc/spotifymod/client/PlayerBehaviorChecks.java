@@ -311,6 +311,11 @@ public final class PlayerBehaviorChecks {
         recovery.failed(uri,0,15_000_000_000L);eq(null,recovery.poll(24_999_999_999L));check(recovery.poll(25_000_000_000L)!=null,"Second retry missing");
         recovery.failed(uri,0,25_000_000_001L);eq(true,recovery.exhausted());eq(null,recovery.poll(Long.MAX_VALUE));recovery.finished();eq(false,recovery.exhausted());
         recovery.failed(uri,1,0);recovery.cancel();eq(null,recovery.poll(30_000_000_000L));
+        recovery.panic(uri,123,0,false);eq(null,recovery.poll(30_000_000_000L));
+        recovery.panic(uri,123,0,true);
+        var retry=recovery.poll(5_000_000_000L);check(retry!=null,"Panic while playing did not recover");
+        for(int i=0;i<5;i++){recovery.defer(retry,(i+1)*5_000_000_000L);retry=recovery.poll((i+2)*5_000_000_000L);check(retry!=null,"Readiness consumed retry");}
+        recovery.finished();eq(false,recovery.waiting());
     }
     static void customCanvasAndPalette() {
         var p=HudProfile.custom("Meu formato");var t=PanelLayout.template(p);
@@ -320,6 +325,10 @@ public final class PlayerBehaviorChecks {
         }
         t=PanelLayout.template(p);var cover=t.rect(HudProfile.Element.COVER);var title=t.rect(HudProfile.Element.TITLE);
         check(cover.x()+cover.w()<=title.x()||title.x()+title.w()<=cover.x()||cover.y()+cover.h()<=title.y()||title.y()+title.h()<=cover.y(),"Unexpected overlap");
+        var oldTitle=t.box(HudProfile.Element.TITLE);
+        var colliding=oldTitle.move(t.box(HudProfile.Element.COVER).x(),t.box(HudProfile.Element.COVER).y());
+        var fitted=PanelLayout.fitBox(p,HudProfile.Element.TITLE,colliding);
+        check(!fitted.equals(colliding),"No attempt to avoid overlapping an element");
         var elements=p.elements();p=p.withCanvas(320,240);t=PanelLayout.template(p);eq(elements,p.elements());eq(320,t.width());eq(240,t.height());
         for(var e:HudProfile.Element.values()){var r=t.rect(e);check(r.x()>=0&&r.y()>=0&&r.x()+r.w()<=t.width()&&r.y()+r.h()<=t.height(),"Clipped element");}
         eq(96,p.withCanvas(-5,999).canvas().width());eq(240,p.withCanvas(-5,999).canvas().height());

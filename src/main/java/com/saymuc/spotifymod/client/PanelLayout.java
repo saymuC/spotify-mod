@@ -92,6 +92,12 @@ final class PanelLayout {
     static HudProfile.Box showBox(HudProfile profile,Element element) {
         var t=template(profile);var b=t.box(element).shown(true);
         if(profile.format()!=PlayerPreferences.Format.CUSTOM||profile.elements().containsKey(element))return b;
+        return fitBox(profile,element,b);
+    }
+    /** Keep free placement when space exists, otherwise choose the nearest available position. */
+    static HudProfile.Box fitBox(HudProfile profile,Element element,HudProfile.Box b){
+        if(profile.format()!=PlayerPreferences.Format.CUSTOM)return b;
+        var t=template(profile);
         if(free(t,element,b))return b;
         HudProfile.Box best=null;double distance=Double.POSITIVE_INFINITY;
         for(int y=0;y<=20;y++)for(int x=0;x<=20;x++){
@@ -104,7 +110,8 @@ final class PanelLayout {
     private static boolean free(Template t,Element e,HudProfile.Box b){
         for(var other:Element.values())if(other!=e&&t.visible(other)){
             var a=t.box(other);
-            if(b.x()<a.x()+a.w()&&b.x()+b.w()>a.x()&&b.y()<a.y()+a.h()&&b.y()+b.h()>a.y())return false;
+            double gapX=1.0/t.width(),gapY=1.0/(t.height()-HEADER);
+            if(b.x()<a.x()+a.w()+gapX&&b.x()+b.w()+gapX>a.x()&&b.y()<a.y()+a.h()+gapY&&b.y()+b.h()+gapY>a.y())return false;
         }
         return true;
     }

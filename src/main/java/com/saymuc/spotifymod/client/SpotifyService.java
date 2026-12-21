@@ -97,9 +97,9 @@ public final class SpotifyService {
     private final TrackCache<Lyrics> lyricCache=new TrackCache<>();
     private final ExecutorService lyricCurrent=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"spotify-lyrics-current");t.setDaemon(true);return t;});
     private final ExecutorService lyricAhead=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"spotify-lyrics-next");t.setDaemon(true);return t;});
-    private final AtomicBoolean queueProbe=new AtomicBoolean(), recoveryProbe=new AtomicBoolean();
+    private final AtomicBoolean queueProbe=new AtomicBoolean(), recoveryProbe=new AtomicBoolean(), aheadBusy=new AtomicBoolean();
     private final PlaybackRecovery recovery=new PlaybackRecovery();
-    private long lastQueueProbe;
+    private volatile long lastQueueProbe;
     private volatile PlaylistWindow playlistWindow;
     private volatile String intendedUri="";
     private volatile boolean userPaused;
@@ -274,11 +274,16 @@ public final class SpotifyService {
                 // Read the actual native queue, including user-added and shuffled tracks.
                 var next=p.tracks(true).next;
                 if(next.isEmpty())return;
-                var id=PlayableId.from(next.getFirst());
+                PlayableId id=null;
+                for(var candidate:next){
+                    try{var playable=PlayableId.from(candidate);if(playable!=null&&playable.toSpotifyUri().startsWith("spotify:track:")){id=playable;break;}}
+                    catch(RuntimeException ignored){/* Delimiters or unavailable tracks are not lyrics candidates. */}
+                }
                 if(id==null)return;
                 String uri=id.toSpotifyUri();
                 if(!uri.startsWith("spotify:track:")||uri.equals(state.get().uri()))return;
-                var ticket=lyricCache.begin(uri,System.nanoTime());if(ticket==null)return;
+                if(!aheadBusy.compareAndSet(false,true))return;
+                var ticket=lyricCache.begin(uri,System.nanoTime());if(ticket==null){aheadBusy.set(false);return;}
                 lyricAhead.execute(()->{
                     try {
                         if(active!=session||recovery.disconnected()){lyricCache.cancel(ticket);return;}
@@ -288,7 +293,7 @@ public final class SpotifyService {
                     } catch(Exception ex){
                         SpotifyMod.LOGGER.debug("Could not prefetch next lyrics for {}",uri,ex);
                         finishLyrics(ticket,new Lyrics(uri,false,List.of(),true));
-                    }
+                    }finally{aheadBusy.set(false);}
                 });
             } catch(RuntimeException ex){SpotifyMod.LOGGER.debug("Spotify queue unavailable",ex);}
             finally{queueProbe.set(false);}
@@ -303,7 +308,7 @@ public final class SpotifyService {
             try {
                 if(p!=player||active!=session||generation!=worldGeneration.get()||userPaused||!retry.uri().equals(intendedUri))return;
                 if(recovery.disconnected()||active.reconnecting()||!p.isReady()){
-                    recovery.failed(retry.uri(),retry.position(),System.nanoTime());return;
+                    recovery.defer(retry,System.nanoTime());return;
                 }
                 SpotifyMod.LOGGER.info("Retrying Spotify track after connection/load failure: {}",retry.uri());
                 connectionStatus="Recuperando reprodução...";
@@ -354,8 +359,6 @@ public final class SpotifyService {
 	public void play(String input, Consumer<Exception> onComplete) {
 		playlistRequest.incrementAndGet();
 		submit(() -> {
-			playingPlaylist="";playlistWindow=null;
-			var previous=pendingPlaylist.get();if(previous!=null)completePlaylist(previous,new IllegalStateException("Reprodução substituída."));
 			Player p = readyPlayer();
 			String uri = toUri(input);
 			previousPress.reset();
@@ -368,6 +371,8 @@ public final class SpotifyService {
 				}
 				case STARTED -> { }
 			}
+            playingPlaylist="";playlistWindow=null;
+            var previous=pendingPlaylist.get();if(previous!=null)completePlaylist(previous,new IllegalStateException("Reprodução substituída."));
 			intendedUri=uri;userPaused=false;recovery.cancel();connectionStatus="";
 			// Keep the user's shuffle choice when starting something new.
 			try {
@@ -840,6 +845,7 @@ public final class SpotifyService {
 			if (player != SpotifyService.this.player) return;
             if(id!=null){
                 String uri=id.toSpotifyUri();intendedUri=uri;userPaused=false;
+                if(!uri.equals(state.get().uri()))lastQueueProbe=0;
                 var w=playlistWindow;
                 if(w!=null)worker.execute(()->{
                     if(player!=SpotifyService.this.player||playlistWindow!=w)return;
@@ -919,6 +925,8 @@ public final class SpotifyService {
 		@Override
 		public void onPlaybackHaltStateChanged(Player player, boolean halted, long position) {
 			if (player != SpotifyService.this.player) return;
+            if(halted&&!userPaused){recovery.loading(System.nanoTime());loadGate.markLoading(System.nanoTime());}
+            else if(!halted){recovery.finished();loadGate.end();connectionStatus="";}
 			state.updateAndGet(s -> s.withBuffering(halted).withPosition(position));
 			anchorPlayhead(position);
 		}
@@ -939,9 +947,12 @@ public final class SpotifyService {
 		@Override
 		public void onPanicState(Player player) {
 			if (player != SpotifyService.this.player) return;
+            var before=state.get();
+            boolean wasActive=before.playing()||before.buffering()||loadGate.isLoading();
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));
 			failPendingPlaylist(player,new IllegalStateException("Spotify recusou a reprodução da playlist."));
-            if(!userPaused)recovery.failed(intendedUri,0,System.nanoTime());
+            if(!userPaused)recovery.panic(intendedUri,before.positionMs(),System.nanoTime(),wasActive);
+            if(recovery.waiting())connectionStatus="Falha de áudio — aguardando recuperação";
 			// A failed load panics the player without firing playbackFailed, so release the gate here too.
 			loadGate.end();
 		}
@@ -949,7 +960,7 @@ public final class SpotifyService {
 		@Override
 		public void onStartedLoading(Player player) {
 			if (player != SpotifyService.this.player) return;
-			recovery.loading(System.nanoTime());loadGate.end();loadGate.markLoading(System.nanoTime());
+			recovery.loading(System.nanoTime());loadGate.markLoading(System.nanoTime());
             state.updateAndGet(s -> s.withBuffering(true));
 		}
 

@@ -243,6 +243,8 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 check(MiniPlayers.needsCover(client,SpotifyModClient.spotify(),store.get()),"Chat HUD incorrectly depends on menu overlay");
                 store.update(p->p.withScreenPlayer(true));
             });
+            context.getInput().pressKey(GLFW.GLFW_KEY_M);
+            check(store.get().hudEnabled(),"Chat text triggered a HUD shortcut");
             context.takeScreenshot("spotify-hud-chat");
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
@@ -389,6 +391,14 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         });
         cursor(context,field[0],field[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
         context.waitForScreen(HudColorPickerScreen.class);
+        var square=context.computeOnClient(client->{
+            int w=client.screen.width,h=client.screen.height;
+            int size=Math.max(45,Math.min(122,Math.min((w-70)/2,h-83)));
+            int combined=size+18+Math.min(120,size+14);
+            return new double[]{(w-combined)/2+size*.7,29+size*.6};
+        });
+        cursor(context,square[0],square[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        check(store.get().profile().colors().override(HudProfile.Element.TITLE,false)!=null,"Saturation square ignored pointer");
         context.runOnClient(client->client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).findFirst().orElseThrow().setValue("#52AB91"));
         check(store.get().profile().colors().override(HudProfile.Element.TITLE,false)==0xFF52AB91,"Palette HEX did not save");
         context.takeScreenshot("spotify-hud-color-picker");

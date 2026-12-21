@@ -246,7 +246,14 @@ final class HudStudioScreen extends Screen {
     }
     @Override public boolean mouseReleased(MouseButtonEvent e) {
         if(e.button()==0&&parentStart!=null){parentStart=null;parentPreview=null;flush();return true;}
-        if(e.button()==0&&dragStart!=null){dragStart=null;flush();return true;}
+        if(e.button()==0&&dragStart!=null){
+            dragStart=null;
+            if(selected!=null&&draft.format()==PlayerPreferences.Format.CUSTOM){
+                var box=PanelLayout.template(draft).box(selected);
+                draft=draft.withBox(selected,PanelLayout.fitBox(draft,selected,box));changed(false);
+            }
+            flush();return true;
+        }
         return super.mouseReleased(e);
     }
     @Override public boolean keyPressed(KeyEvent e) {
