@@ -2,23 +2,26 @@ package com.saymuc.spotifymod.client;
 
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.EnumSet;
 import java.util.UUID;
 
 /** Immutable, renderer-independent profile. Coordinates are relative to the panel, not screen pixels. */
 record HudProfile(String id, String name, String emoji, PlayerPreferences.Format format, double scale,
                   Palette palette, Map<Element, Box> elements, Colors colors,
-                  Map<PlayerPreferences.Format, Appearance> savedFormats, Canvas canvas) {
+                  Map<PlayerPreferences.Format, Appearance> savedFormats, Canvas canvas, Set<Element> hiddenShortcutLabels) {
     HudProfile(String id, String name, String emoji, PlayerPreferences.Format format, double scale, Palette palette, Map<Element,Box> elements) {
-        this(id,name,emoji,format,scale,palette,elements,Colors.DEFAULT,Map.of(),Canvas.DEFAULT);
+        this(id,name,emoji,format,scale,palette,elements,Colors.DEFAULT,Map.of(),Canvas.DEFAULT,Set.of());
     }
     record Canvas(int width,int height) {
         static final Canvas DEFAULT=new Canvas(184,99);
         Canvas {width=Math.max(96,Math.min(320,width));height=Math.max(52,Math.min(240,height));}
     }
-    record Appearance(Map<Element,Box> elements, Colors colors) {
+    record Appearance(Map<Element,Box> elements, Colors colors, Set<Element> hiddenShortcutLabels) {
         Appearance {
             elements=immutableBoxes(elements);
             if(colors==null)colors=Colors.DEFAULT;
+            hiddenShortcutLabels=shortcutSet(hiddenShortcutLabels);
         }
     }
     private static Map<Element,Box> immutableBoxes(Map<Element,Box> elements) {
@@ -33,6 +36,7 @@ record HudProfile(String id, String name, String emoji, PlayerPreferences.Format
         LYRICS("Letra / volume"), PROGRESS("Progresso"), INDICATOR("Barras animadas");
         final String label;
         Element(String label) { this.label = label; }
+        boolean hasShortcut(){return switch(this){case PREVIOUS,PLAY,NEXT,VOLUME_DOWN,VOLUME_UP,LYRICS_BUTTON->true;default->false;};}
     }
     enum Palette {
         MINT("Menta", 0xEC141A20, 0xFF283139, 0xFF65D6A4, 0xFFF5F7F8, 0xFFBCC8CC),
@@ -101,6 +105,7 @@ record HudProfile(String id, String name, String emoji, PlayerPreferences.Format
         saved.remove(format);
         savedFormats=Map.copyOf(saved);
         if(canvas==null)canvas=Canvas.DEFAULT;
+        hiddenShortcutLabels=shortcutSet(hiddenShortcutLabels);
     }
     static HudProfile defaults(PlayerPreferences.Format format, double scale) {
         return new HudProfile("default","Padrão","♪",format,scale,Palette.MINT,Map.of());
@@ -114,25 +119,37 @@ record HudProfile(String id, String name, String emoji, PlayerPreferences.Format
     static double bounded(double v,double min,double max,double fallback) {
         return Double.isFinite(v)?Math.max(min,Math.min(max,v)):fallback;
     }
-    HudProfile copyAs(String name,String emoji) { return new HudProfile(UUID.randomUUID().toString(),name,emoji,format,scale,palette,elements,colors,savedFormats,canvas); }
-    HudProfile rename(String name,String emoji) { return new HudProfile(id,name,emoji,format,scale,palette,elements,colors,savedFormats,canvas); }
-    HudProfile withScale(double value) { return new HudProfile(id,name,emoji,format,value,palette,elements,colors,savedFormats,canvas); }
+    HudProfile copyAs(String name,String emoji) { return new HudProfile(UUID.randomUUID().toString(),name,emoji,format,scale,palette,elements,colors,savedFormats,canvas,hiddenShortcutLabels); }
+    HudProfile rename(String name,String emoji) { return new HudProfile(id,name,emoji,format,scale,palette,elements,colors,savedFormats,canvas,hiddenShortcutLabels); }
+    HudProfile withScale(double value) { return new HudProfile(id,name,emoji,format,value,palette,elements,colors,savedFormats,canvas,hiddenShortcutLabels); }
     HudProfile withFormat(PlayerPreferences.Format value,double scale) {
         if(value==null||value==format)return withScale(scale);
         var saved=new EnumMap<PlayerPreferences.Format,Appearance>(PlayerPreferences.Format.class);
         saved.putAll(savedFormats);
-        if(!elements.isEmpty()||!colors.equals(Colors.DEFAULT))saved.put(format,new Appearance(elements,colors));
+        if(!elements.isEmpty()||!colors.equals(Colors.DEFAULT)||!hiddenShortcutLabels.isEmpty())saved.put(format,new Appearance(elements,colors,hiddenShortcutLabels));
         var next=saved.remove(value);
         return new HudProfile(id,name,emoji,value,scale,palette,next==null?Map.of():next.elements(),
-                next==null?Colors.DEFAULT:next.colors(),saved,canvas);
+                next==null?Colors.DEFAULT:next.colors(),saved,canvas,next==null?Set.of():next.hiddenShortcutLabels());
     }
-    HudProfile withPalette(Palette value) { return new HudProfile(id,name,emoji,format,scale,value,elements,colors,savedFormats,canvas); }
+    HudProfile withPalette(Palette value) { return new HudProfile(id,name,emoji,format,scale,value,elements,colors,savedFormats,canvas,hiddenShortcutLabels); }
     HudProfile withBox(Element e,Box box) {
         EnumMap<Element,Box> copy = new EnumMap<>(Element.class); copy.putAll(elements); copy.put(e,box);
-        return new HudProfile(id,name,emoji,format,scale,palette,copy,colors,savedFormats,canvas);
+        return new HudProfile(id,name,emoji,format,scale,palette,copy,colors,savedFormats,canvas,hiddenShortcutLabels);
     }
-    HudProfile withColor(Element e,boolean background,Integer color) { return new HudProfile(id,name,emoji,format,scale,palette,elements,colors.with(e,background,color),savedFormats,canvas); }
+    HudProfile withColor(Element e,boolean background,Integer color) { return new HudProfile(id,name,emoji,format,scale,palette,elements,colors.with(e,background,color),savedFormats,canvas,hiddenShortcutLabels); }
+    private static Set<Element> shortcutSet(Set<Element> input){
+        var result=EnumSet.noneOf(Element.class);
+        if(input!=null)for(var e:input)if(e!=null&&e.hasShortcut())result.add(e);
+        return Set.copyOf(result);
+    }
+    boolean shortcutLabel(Element element){return element!=null&&element.hasShortcut()&&!hiddenShortcutLabels.contains(element);}
+    HudProfile withShortcutLabel(Element element,boolean shown){
+        if(element==null||!element.hasShortcut())return this;
+        var hidden=EnumSet.noneOf(Element.class);hidden.addAll(hiddenShortcutLabels);
+        if(shown)hidden.remove(element);else hidden.add(element);
+        return new HudProfile(id,name,emoji,format,scale,palette,elements,colors,savedFormats,canvas,hidden);
+    }
     static HudProfile custom(String name){return defaults(PlayerPreferences.Format.CUSTOM,1).copyAs(name,"◆");}
-    HudProfile withCanvas(int w,int h){return new HudProfile(id,name,emoji,format,scale,palette,elements,colors,savedFormats,new Canvas(w,h));}
-    HudProfile resetLayout() { return new HudProfile(id,name,emoji,format,scale,palette,Map.of(),colors,savedFormats,canvas); }
+    HudProfile withCanvas(int w,int h){return new HudProfile(id,name,emoji,format,scale,palette,elements,colors,savedFormats,new Canvas(w,h),hiddenShortcutLabels);}
+    HudProfile resetLayout() { return new HudProfile(id,name,emoji,format,scale,palette,Map.of(),colors,savedFormats,canvas,hiddenShortcutLabels); }
 }

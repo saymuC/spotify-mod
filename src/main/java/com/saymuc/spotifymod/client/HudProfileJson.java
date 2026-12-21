@@ -75,6 +75,14 @@ final class HudProfileJson {
             if(box.get("visible")==null || !box.get("visible").isJsonPrimitive() || !box.get("visible").getAsJsonPrimitive().isBoolean())
                 throw new IllegalArgumentException("visible");
         }
+        if(obj.has("hiddenShortcutLabels")&&!obj.get("hiddenShortcutLabels").isJsonNull()){
+            var hidden=obj.getAsJsonArray("hiddenShortcutLabels");
+            if(hidden.size()>6)throw new IllegalArgumentException("hiddenShortcutLabels");
+            for(var entry:hidden){
+                if(!entry.isJsonPrimitive()||!entry.getAsJsonPrimitive().isString()||
+                        !HudProfile.Element.valueOf(entry.getAsString()).hasShortcut())throw new IllegalArgumentException("hiddenShortcutLabels");
+            }
+        }
         // Version 1 originally had no colors. Preserve old profiles; reject malformed new overrides.
         if(obj.has("colors")&&!obj.get("colors").isJsonNull()) {
             var colors=obj.getAsJsonObject("colors");

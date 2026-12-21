@@ -31,7 +31,7 @@ final class HudStudioScreen extends Screen {
     private boolean movingParent;
     private boolean dirty;
     private long lastSave;
-    private Button paletteButton;
+    private Button paletteButton,shortcutToggle;
     private int side,canvasX,canvasY,canvasW,canvasH;
 
     HudStudioScreen(Screen parent) { super(Component.literal("Editor do miniplayer")); this.parent=parent; }
@@ -39,7 +39,7 @@ final class HudStudioScreen extends Screen {
         flush();
         draft=store.get().profile();
         side=Math.min(132,Math.max(92,width/4));
-        canvasX=side+12;canvasY=37;canvasW=Math.max(1,width-canvasX-8);canvasH=Math.max(1,height-128);
+        canvasX=side+12;canvasY=37;canvasW=Math.max(1,width-canvasX-8);canvasH=Math.max(1,height-151);
         inspectorY=canvasY+canvasH+15;
         int row=Math.min(17,Math.max(9,(height-66)/Element.values().length));
         for(var e:Element.values()) {
@@ -64,6 +64,11 @@ final class HudStudioScreen extends Screen {
         fieldX=canvasX+Math.min(65,Math.max(28,canvasW-103));fieldW=Math.max(43,Math.min(72,width-fieldX-58));
         foreground=colorField(inspectorY,false);
         background=colorField(inspectorY+21,true);
+        shortcutToggle=addRenderableWidget(Button.builder(Component.empty(),b->{
+            if(selected==null)store.update(p->p.withShortcutLabels(!p.shortcutLabelsEnabled()));
+            else if(selected.hasShortcut()){draft=draft.withShortcutLabel(selected,!draft.shortcutLabel(selected));changed(true);}
+            refresh();
+        }).bounds(canvasX,inspectorY+42,Math.min(145,canvasW),18).build());
         if(draft.format()==PlayerPreferences.Format.CUSTOM){
             EditBox name=new EditBox(font,width/2-65,1,130,15,Component.literal("Nome do formato"));
             name.setMaxLength(40);name.setValue(draft.name());
@@ -133,6 +138,11 @@ final class HudStudioScreen extends Screen {
                     .withStyle(selected==e?net.minecraft.ChatFormatting.YELLOW:net.minecraft.ChatFormatting.WHITE));
             elementButtons[e.ordinal()].setTooltip(Tooltip.create(Component.literal(e.label)));
         }
+        shortcutToggle.visible=selected==null||selected.hasShortcut();
+        shortcutToggle.active=shortcutToggle.visible;
+        boolean enabled=selected==null?store.get().shortcutLabelsEnabled():draft.shortcutLabel(selected);
+        shortcutToggle.setMessage(Component.literal((selected==null?"Rótulos globais: ":"Rótulo da tecla: ")+(enabled?"Sim":"Não")));
+        shortcutToggle.setTooltip(Tooltip.create(Component.literal(selected==null?"Oculta ou mostra todos os rótulos":"Apenas este botão; a preferência global tem prioridade.")));
         refreshColors();
     }
     private void toggle(Element e) {

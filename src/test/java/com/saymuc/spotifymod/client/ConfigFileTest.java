@@ -163,4 +163,21 @@ class ConfigFileTest {
         assertEquals(saved,profiles.select(saved.id()).active());
         assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile(exported.replace("\"width\": 260","\"width\": \"bad\"")));
     }
+    @Test void shortcutLabelsMigratePersistAndImport() throws Exception {
+        var d=PlayerPreferences.DEFAULT;var e=HudProfile.Element.PLAY;
+        var profile=d.profile().withShortcutLabel(e,false);
+        var p=d.withProfile(profile).withShortcutLabels(false);
+        ConfigFile.write(path(),p);
+        var loaded=ConfigFile.read(path());
+        assertEquals(p,loaded);assertFalse(loaded.shortcutLabelsEnabled());
+        assertFalse(loaded.withShortcutLabels(true).showShortcutLabel(e));
+        assertTrue(loaded.withShortcutLabels(true).showShortcutLabel(HudProfile.Element.NEXT));
+        var json=HudProfileJson.exportProfile(profile);
+        assertFalse(json.contains("shortcutLabelsEnabled"));
+        var imported=HudProfileJson.importProfile(json);
+        assertFalse(imported.shortcutLabel(e));assertTrue(imported.shortcutLabel(HudProfile.Element.NEXT));
+        assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile(json.replace("\"PLAY\"","\"COVER\"")));
+        Files.writeString(path(),"{\"hudEnabled\":false}");
+        assertTrue(ConfigFile.read(path()).shortcutLabelsEnabled());
+    }
 }

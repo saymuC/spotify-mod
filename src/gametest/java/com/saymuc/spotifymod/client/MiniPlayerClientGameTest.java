@@ -48,6 +48,23 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                         "Missing native Spotify key mapping");
             });
 
+            context.runOnClient(client->{
+                var notices=(ConnectionFeedback)field("connectionFeedback");
+                var generation=((java.util.concurrent.atomic.AtomicLong)field("worldGeneration")).get();
+                client.getToastManager().clear();
+                notices.publish(generation,ConnectionFeedback.Event.CONNECTING,System.nanoTime());
+                SpotifyModClient.showConnectionNotice(client);
+                var toast=client.getToastManager().getToast(net.minecraft.client.gui.components.toasts.SystemToast.class,
+                        net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION);
+                check(toast!=null,"Connection notice did not reach the Minecraft toast manager");
+            });
+            context.waitTicks(6);context.takeScreenshot("spotify-connecting-notice");
+            context.runOnClient(client->{
+                var notices=(ConnectionFeedback)field("connectionFeedback");
+                notices.reset(((java.util.concurrent.atomic.AtomicLong)field("worldGeneration")).get());
+                client.getToastManager().clear();
+            });
+
             context.getInput().pressKey(SpotifyKeys.Action.OPEN.mapping);
             context.waitForScreen(SpotifyScreen.class);
             context.takeScreenshot("spotify-full-screen");
@@ -106,6 +123,10 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             clickButton(context, "Qualidade: Normal");
             check(store.get().audioQuality() == PlayerPreferences.Quality.HIGH, "Quality button did not update preference");
             check(store.get().deviceName().equals("Fixture device"), "Device edit did not update preference: " + store.get().deviceName());
+            clickButton(context,"Rótulos das teclas: Sim");
+            check(!store.get().shortcutLabelsEnabled(),"Global label switch did not hide labels");
+            clickButton(context,"Rótulos das teclas: Não");
+            check(store.get().shortcutLabelsEnabled(),"Global label switch did not restore labels");
             context.takeScreenshot("spotify-settings");
 
             // Edit the actual mapping via a real click + key press in the dedicated UI.
@@ -438,6 +459,17 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         cursor(context,after.x()+(pencil.x()+pencil.w()/2.0)*after.scale(),after.y()+(pencil.y()+pencil.h()/2.0)*after.scale());
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
         context.waitForScreen(HudStudioScreen.class);
+        clickButton(context,"Anterior");
+        clickButton(context,"Rótulo da tecla: Sim");
+        check(!store.get().showShortcutLabel(HudProfile.Element.PREVIOUS),"Individual shortcut label was not hidden");
+        check(store.get().showShortcutLabel(HudProfile.Element.PLAY),"Individual toggle changed another control");
+        context.takeScreenshot("spotify-individual-shortcut-label");
+        clickButton(context,"Painel");
+        clickButton(context,"Rótulos globais: Sim");
+        check(!store.get().showShortcutLabel(HudProfile.Element.PLAY),"Global editor toggle failed");
+        clickButton(context,"Rótulos globais: Não");
+        check(!store.get().showShortcutLabel(HudProfile.Element.PREVIOUS),"Global restore lost individual setting");
+        clickButton(context,"Anterior");clickButton(context,"Rótulo da tecla: Não");
         var base=PanelLayout.template(store.get().profile()).box(HudProfile.Element.COVER);
         clickButton(context,"[x]");
         check(!PanelLayout.template(store.get().profile()).visible(HudProfile.Element.COVER),"Checkbox did not hide cover");

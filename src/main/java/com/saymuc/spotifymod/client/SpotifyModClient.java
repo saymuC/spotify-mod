@@ -34,6 +34,7 @@ public class SpotifyModClient implements ClientModInitializer {
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {spotify.close();preferences.close();});
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			spotify.tick();
+            showConnectionNotice(client);
 			SpotifyKeys.tick(client, spotify, preferences);
 			if (MiniPlayers.needsCover(client, spotify, preferences.get())) spotify.ensureCover();
 			if (MiniPlayers.needsLyrics(client, spotify, preferences.get())) spotify.ensureLyrics();
@@ -118,19 +119,32 @@ public class SpotifyModClient implements ClientModInitializer {
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {SpotifyScreen.resetWorld();spotify.close();});
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
 			SpotifyScreen.resetWorld();
-			spotify.loginStored(ex -> {
-			if (ex != null) {
-				SpotifyMod.LOGGER.warn("Spotify auto-connect failed", ex);
-				Component msg = Component.literal(
-						"Erro ao conectar o Spotify, tente novamente usando /spotify login").withStyle(ChatFormatting.RED);
-				Minecraft.getInstance().gui.getChat().addMessage(msg);
-				showToast(msg);
-			} else if (spotify.isConnected()) {
-				showToast(connectedMessage());
-			}
-			});
+            spotify.loginStored(ex->{
+                if(ex!=null){
+                    SpotifyMod.LOGGER.warn("Spotify auto-connect failed",ex);
+                    Minecraft.getInstance().gui.getChat().addMessage(Component.literal(
+                            "Não foi possível conectar o Spotify. Use Reconectar nas configurações.").withStyle(ChatFormatting.RED));
+                }
+            });
 		});
 	}
+
+    /** Drain only after the world has become visible; an early JOIN toast can otherwise expire on the loading screen. */
+    static void showConnectionNotice(Minecraft client){
+        if(client.level==null||client.player==null||client.screen instanceof net.minecraft.client.gui.screens.LevelLoadingScreen)return;
+        var event=spotify.pollConnectionNotice();
+        if(event==null)return;
+        Component msg=switch(event){
+            case CONNECTING->Component.literal("Conectando ao Spotify...");
+            case RETRYING->Component.literal("Conexão instável. Tentando novamente...").withStyle(ChatFormatting.YELLOW);
+            case CONNECTED->connectedMessage();
+            case FAILED->Component.literal("Falha ao conectar. Use Reconectar nas configurações.").withStyle(ChatFormatting.RED);
+            case RECONNECTING->Component.literal("Conexão perdida. Reconectando...").withStyle(ChatFormatting.YELLOW);
+            case STILL_RECONNECTING->Component.literal("Ainda tentando reconectar. Verifique a conexão.").withStyle(ChatFormatting.YELLOW);
+            case RESTORED->Component.literal("Conexão do Spotify restabelecida.").withStyle(ChatFormatting.GREEN);
+        };
+        showToast(msg);
+    }
 
 	private static Component connectedMessage() {
 		return Component.literal("Conectado com sucesso. " + spotify.displayName()).withStyle(ChatFormatting.GREEN);
@@ -159,6 +173,7 @@ public class SpotifyModClient implements ClientModInitializer {
 	static void reconnectFromSettings(net.minecraft.client.gui.screens.Screen parent) {
 		if (reconnecting) return;
 		reconnecting = true;
+        showToast(Component.literal("Reconectando ao Spotify..."));
 		spotify.reconnect(url -> Minecraft.getInstance().setScreen(new SpotifyLoginScreen(url)), ex -> {
 			reconnecting = false;
 			Minecraft mc = Minecraft.getInstance();

@@ -64,9 +64,10 @@ final class MiniPlayerPanel {
                 Element element=PanelLayout.CONTROLS[i];
                 int color=custom.resolve(element,false,(i==1&&state.playing()||i==5&&prefs.lyricsEnabled())?panelAccent:colors.text);
                 g.fill(b.x(),b.y(),b.x()+b.w(),b.y()+b.h(),custom.resolve(element,true,hover?colors.muted:colors.surface));
-                int labelH=Math.max(1,(b.h()*2)/5);
+                boolean showLabel=prefs.showShortcutLabel(element);
+                int labelH=showLabel?Math.max(1,(b.h()*2)/5):0;
                 fitted(g,font,i==1&&state.playing()?"||":BUTTONS[i],new PanelLayout.Rect(b.x(),b.y(),b.w(),Math.max(1,b.h()-labelH)),color,1);
-                fitted(g,font,SpotifyKeys.shortLabel(KEYS[i]),new PanelLayout.Rect(b.x()+1,b.y()+b.h()-labelH,b.w()-2,labelH),custom.resolve(element,false,colors.muted),.60f);
+                if(showLabel)fitted(g,font,SpotifyKeys.shortLabel(KEYS[i]),new PanelLayout.Rect(b.x()+1,b.y()+b.h()-labelH,b.w()-2,labelH),custom.resolve(element,false,colors.muted),.60f);
             }
             if(geometry.visible(Element.LYRICS)) {
                 String caption="Volume: "+state.volume()+"%"; long elapsedMs=now,durationMs=0;

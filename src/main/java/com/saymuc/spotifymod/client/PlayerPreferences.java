@@ -3,7 +3,7 @@ package com.saymuc.spotifymod.client;
 /** Preferences are immutable snapshots, independent of Minecraft and Spotify credentials. */
 record PlayerPreferences(String deviceName, Quality audioQuality, boolean hudEnabled,
                          boolean screenPlayerEnabled, boolean lyricsEnabled, Format format, Size size,
-                         Position hudPosition, Position screenPosition, HudProfiles hudProfiles) {
+                         Position hudPosition, Position screenPosition, HudProfiles hudProfiles, boolean shortcutLabelsEnabled) {
     static final String DEFAULT_DEVICE = "Minecraft (Spotify Mod)";
     enum Quality { NORMAL, HIGH, VERY_HIGH }
     enum Format { COMPACT, WIDE, CARD, SIMPLE, CUSTOM }
@@ -24,7 +24,7 @@ record PlayerPreferences(String deviceName, Quality audioQuality, boolean hudEna
 
     PlayerPreferences(String deviceName, Quality audioQuality, boolean hudEnabled, boolean screenPlayerEnabled,
                       boolean lyricsEnabled, Format format, Size size, Position hudPosition, Position screenPosition) {
-        this(deviceName,audioQuality,hudEnabled,screenPlayerEnabled,lyricsEnabled,format,size,hudPosition,screenPosition,null);
+        this(deviceName,audioQuality,hudEnabled,screenPlayerEnabled,lyricsEnabled,format,size,hudPosition,screenPosition,null,true);
     }
 
     PlayerPreferences {
@@ -49,27 +49,31 @@ record PlayerPreferences(String deviceName, Quality audioQuality, boolean hudEna
     }
 
     PlayerPreferences withDevice(String name, Quality quality) {
-        return new PlayerPreferences(name, quality, hudEnabled, screenPlayerEnabled, lyricsEnabled, format, size, hudPosition, screenPosition, hudProfiles);
+        return new PlayerPreferences(name, quality, hudEnabled, screenPlayerEnabled, lyricsEnabled, format, size, hudPosition, screenPosition, hudProfiles,shortcutLabelsEnabled);
     }
     PlayerPreferences withHud(boolean enabled) {
-        return new PlayerPreferences(deviceName, audioQuality, enabled, screenPlayerEnabled, lyricsEnabled, format, size, hudPosition, screenPosition, hudProfiles);
+        return new PlayerPreferences(deviceName, audioQuality, enabled, screenPlayerEnabled, lyricsEnabled, format, size, hudPosition, screenPosition, hudProfiles,shortcutLabelsEnabled);
     }
     PlayerPreferences withScreenPlayer(boolean enabled) {
-        return new PlayerPreferences(deviceName, audioQuality, hudEnabled, enabled, lyricsEnabled, format, size, hudPosition, screenPosition, hudProfiles);
+        return new PlayerPreferences(deviceName, audioQuality, hudEnabled, enabled, lyricsEnabled, format, size, hudPosition, screenPosition, hudProfiles,shortcutLabelsEnabled);
     }
     PlayerPreferences withLyrics(boolean enabled) {
-        return new PlayerPreferences(deviceName, audioQuality, hudEnabled, screenPlayerEnabled, enabled, format, size, hudPosition, screenPosition, hudProfiles);
+        return new PlayerPreferences(deviceName, audioQuality, hudEnabled, screenPlayerEnabled, enabled, format, size, hudPosition, screenPosition, hudProfiles,shortcutLabelsEnabled);
     }
+    PlayerPreferences withShortcutLabels(boolean enabled) {
+        return new PlayerPreferences(deviceName,audioQuality,hudEnabled,screenPlayerEnabled,lyricsEnabled,format,size,hudPosition,screenPosition,hudProfiles,enabled);
+    }
+    boolean showShortcutLabel(HudProfile.Element element){return shortcutLabelsEnabled&&profile().shortcutLabel(element);}
     PlayerPreferences withAppearance(Format nextFormat, Size nextSize) {
         return withProfiles(hudProfiles.replace(hudProfiles.active().withFormat(nextFormat,nextSize.scale)));
     }
     HudProfile profile() { return hudProfiles.active(); }
     PlayerPreferences withProfiles(HudProfiles profiles) {
-        return new PlayerPreferences(deviceName,audioQuality,hudEnabled,screenPlayerEnabled,lyricsEnabled,format,size,hudPosition,screenPosition,profiles);
+        return new PlayerPreferences(deviceName,audioQuality,hudEnabled,screenPlayerEnabled,lyricsEnabled,format,size,hudPosition,screenPosition,profiles,shortcutLabelsEnabled);
     }
     PlayerPreferences withProfile(HudProfile profile) { return withProfiles(hudProfiles.replace(profile)); }
     PlayerPreferences withPosition(boolean hud, Position position) {
         return new PlayerPreferences(deviceName, audioQuality, hudEnabled, screenPlayerEnabled, lyricsEnabled, format, size,
-                position, position, hudProfiles);
+                position, position, hudProfiles,shortcutLabelsEnabled);
     }
 }
