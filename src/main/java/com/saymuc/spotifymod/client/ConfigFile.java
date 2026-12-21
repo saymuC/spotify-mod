@@ -42,7 +42,8 @@ final class ConfigFile {
                 bool(json, "hudEnabled", d.hudEnabled()), bool(json, "screenPlayerEnabled", d.screenPlayerEnabled()),
                 bool(json, "lyricsEnabled", d.lyricsEnabled()), value(json, "format", PlayerPreferences.Format.class, d.format()),
                 value(json, "size", PlayerPreferences.Size.class, d.size()),
-                position(json, "hudPosition", d.hudPosition()), position(json, "screenPosition", d.screenPosition()), profiles);
+                position(json, "hudPosition", d.hudPosition()), position(json, "screenPosition", d.screenPosition()), profiles,
+                bool(json,"shortcutLabelsEnabled",true));
     }
 
     private static String string(JsonObject root, String key, String fallback) {

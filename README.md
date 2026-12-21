@@ -80,6 +80,10 @@ the panel. The studio highlights the panel in a central canvas:
 
 Lyrics for the native queue's next track are prefetched when lyrics are enabled; current and upcoming lookups use separate workers with a 32-entry, five-minute in-memory cache (30 seconds for transient failures). Disconnect discards the cache. If Spotify transport fails or a load exceeds 45 seconds, the player reports the issue and attempts bounded recovery after connectivity returns. Starting a playlist replenishes one upcoming track at a time to reduce Connect state requests. These measures cannot prevent upstream rate limits or guarantee an audio stream during a network outage.
 
+Shortcut labels can be hidden globally in Settings or in the studio with **Painel → Rótulos globais**; select an individual transport button and use **Rótulo da tecla** to override it per format. Hidden labels do not disable the bindings, and the icon uses the full button height. Profile JSON includes the per-element choices, not the global preference.
+
+Connection toasts are queued until the world is visible and deduplicated during native reconnections. Playlist reads retry transient HTTP 502/503/504/408 and recognized socket errors at most twice, never HTTP 429 or authentication errors. Failed library rows retain a clickable placeholder; after repeated failures the remaining metadata requests stop, and partial results are not cached. A native autoplay panic at the end of a track during reconnection schedules a bounded attempt to advance the original context after transport recovery, not to replay the finished track.
+
 The **Simples** format defaults to a transparent panel with cover, title, seek bar and animated bars. All four formats share the editor, with independent saved geometry and color overrides per format. Playlist metadata is cached in RAM for three minutes (up to 24 entries / 12,000 rows), never partial errors, and cleared at disconnect.
 
 Profile JSON is versioned, bounded and validates types. It includes only appearance

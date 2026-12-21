@@ -47,29 +47,22 @@ final class SpotifyBrowser {
 		List<String> fallbacks = new ArrayList<>();
 		var root = rootlistPlaylists(active);
 		List<String> playlistUris = root.items();
-		for (String uri : playlistUris) {
-			try {
-				Playlist4ApiProto.SelectedListContent playlist =
-						active.api().getPlaylist(PlaylistId.fromUri(uri));
-				String name = playlist.getAttributes().getName();
-				String owner = playlist.getOwnerUsername();
-				String cover = coverUrl(playlist.getAttributes().getPicture());
-				owners.add(owner);
-				fallbacks.add(cover.isEmpty() ? firstTrackUri(playlist) : "");
-				items.add(new SearchItem(uri, name.isBlank() ? "Playlist" : name, owner, cover));
-			} catch (Exception ex) {
-				SpotifyMod.LOGGER.warn("Could not load playlist {}", uri, ex);
-			}
-		}
-		if (!playlistUris.isEmpty() && items.isEmpty()) return LookupResult.failure();
-		addOwnerNames(active, items, owners);
-		boolean partial = root.status() != LookupResult.Status.SUCCESS || items.size() != playlistUris.size();
-		try {
-			if (!addFallbackCovers(active, items, fallbacks)) partial = true;
-		} catch (Exception ex) {
-			SpotifyMod.LOGGER.warn("Could not load fallback covers", ex);
-			partial = true;
-		}
+        var catalog=PlaylistCatalog.load(playlistUris,uri->{
+            var playlist=retryRead(active,()->active.api().getPlaylist(PlaylistId.fromUri(uri)));
+            String name=playlist.getAttributes().getName(),owner=playlist.getOwnerUsername();
+            String cover=coverUrl(playlist.getAttributes().getPicture());
+            return new PlaylistCatalog.Entry(new SearchItem(uri,name.isBlank()?"Playlist":name,owner,cover),
+                    owner,cover.isEmpty()?firstTrackUri(playlist):"");
+        },(uri,ex)->SpotifyMod.LOGGER.warn("Could not load playlist {} after bounded attempts",uri,ex));
+        for(var entry:catalog.entries()){
+            items.add(entry.item());owners.add(entry.owner());fallbacks.add(entry.fallback());
+        }
+        boolean partial=root.status()!=LookupResult.Status.SUCCESS||catalog.partial();
+        if(catalog.enrich()){
+            addOwnerNames(active,items,owners);
+            try{if(!addFallbackCovers(active,items,fallbacks))partial=true;}
+            catch(Exception ex){SpotifyMod.LOGGER.warn("Could not load fallback covers",ex);partial=true;}
+        }
 		return new LookupResult<>(items, partial ? LookupResult.Status.PARTIAL : LookupResult.Status.SUCCESS);
 	}
 
@@ -88,6 +81,7 @@ final class SpotifyBrowser {
 		for (int i = 0; i < items.size(); i++) {
 			SearchItem item = items.get(i);
 			String name = names.get(owners.get(i));
+            if(owners.get(i).isEmpty()&&item.subtitle().equals("Clique para tentar abrir novamente"))continue;
 			if (name != null && !name.equals(item.subtitle()))
 				items.set(i, new SearchItem(item.uri(), item.title(), name, item.imageUrl()));
 		}
@@ -139,20 +133,28 @@ final class SpotifyBrowser {
 				"/playlist/v2/user/" + active.username() + "/rootlist", offset), "spotify:playlist:");
 	}
 
-	private PlaylistPages.Page readPage(Session active, String endpoint, int offset) throws Exception {
-		// ApiClient.send's last argument is retry count, NOT timeout.
-		try (Response resp = active.api().send("GET", endpoint
-				+ "?from=" + offset + "&length=" + PlaylistPages.PAGE_SIZE, Headers.of(), null)) {
-			ResponseBody body = resp.body();
-			if (!resp.isSuccessful() || body == null)
-				throw new IOException("Spotify playlist answered HTTP " + resp.code());
-			var data = Playlist4ApiProto.SelectedListContent.parseFrom(body.byteStream());
-			if (!data.hasContents()) throw new IOException("Spotify playlist has no contents");
-			var contents = data.getContents();
-			return new PlaylistPages.Page(contents.getPos(), contents.getTruncated(),
-					hexRevision(data), contents.getItemsList().stream().map(Playlist4ApiProto.Item::getUri).toList());
-		}
-	}
+    private <T> T retryRead(Session active,java.util.concurrent.Callable<T> read) throws Exception {
+        return TransientRetry.read(()->{
+            try{return read.call();}
+            catch(ApiClient.StatusCodeException ex){var failure=new TransientRetry.HttpFailure(ex.code);failure.initCause(ex);throw failure;}
+        },()->!active.reconnecting(),Thread::sleep);
+    }
+
+    private PlaylistPages.Page readPage(Session active,String endpoint,int offset) throws Exception {
+        return retryRead(active,()->{
+            // ApiClient.send's last argument is retry count, NOT timeout.
+            try(Response resp=active.api().send("GET",endpoint+"?from="+offset+"&length="+PlaylistPages.PAGE_SIZE,Headers.of(),null)){
+                if(!resp.isSuccessful())throw new TransientRetry.HttpFailure(resp.code());
+                ResponseBody body=resp.body();
+                if(body==null)throw new IOException("Spotify playlist has no body");
+                var data=Playlist4ApiProto.SelectedListContent.parseFrom(body.byteStream());
+                if(!data.hasContents())throw new IOException("Spotify playlist has no contents");
+                var contents=data.getContents();
+                return new PlaylistPages.Page(contents.getPos(),contents.getTruncated(),
+                        hexRevision(data),contents.getItemsList().stream().map(Playlist4ApiProto.Item::getUri).toList());
+            }
+        });
+    }
 
 	private static String hexRevision(Playlist4ApiProto.SelectedListContent data) {
 		return SpotifyService.hex(data.getRevision().toByteArray());
@@ -193,7 +195,7 @@ final class SpotifyBrowser {
 							.addQuery(ExtendedMetadata.ExtensionQuery.newBuilder()
 									.setExtensionKind(ExtensionKindOuterClass.ExtensionKind.TRACK_V4).build())
 							.build());
-				var response = active.api().getExtendedMetadata(request.build());
+				var response = retryRead(active,()->active.api().getExtendedMetadata(request.build()));
 				for (var array : response.getExtendedMetadataList())
 					for (var data : array.getExtensionDataList()) {
 						if (!data.hasExtensionData() || !batch.contains(data.getEntityUri())) continue;
@@ -205,6 +207,7 @@ final class SpotifyBrowser {
 					}
 			} catch (Exception ex) {
 				SpotifyMod.LOGGER.warn("Could not load Spotify metadata batch", ex);
+                if(TransientRetry.status(ex)==429||ex instanceof InterruptedException)break;
 			}
 		}
 		return tracks;

@@ -12,7 +12,7 @@ final class SpotifySettingsScreen extends Screen {
     private final PreferencesStore store = SpotifyModClient.preferences();
     private EditBox device;
     private String editingName;
-    private Button quality, hud, overlays, lyrics, format, size;
+    private Button quality, hud, overlays, lyrics, format, size, shortcutLabels;
 
     SpotifySettingsScreen(Screen parent) {
         super(Component.literal("Configurações do Spotify"));
@@ -23,7 +23,7 @@ final class SpotifySettingsScreen extends Screen {
     @Override protected void init() {
         int w = Math.min(310, width - 16);
         int x = (width - w) / 2, half = (w - 4) / 2;
-        int y = Math.max(27, (height - 174) / 2);
+        int y = Math.max(27, (height - 198) / 2);
         device = new EditBox(font, x, y + 10, w, 20, Component.literal("Nome do dispositivo"));
         device.setMaxLength(64);
         device.setValue(editingName);
@@ -59,8 +59,11 @@ final class SpotifySettingsScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Atalhos / teclas"), b -> {
             saveName(); minecraft.setScreen(new SpotifyKeybindScreen(this));
         }).bounds(x, y + 130, half, 20).build());
+        shortcutLabels=addRenderableWidget(Button.builder(Component.empty(),b->{
+            store.update(p->p.withShortcutLabels(!p.shortcutLabelsEnabled()));refresh();
+        }).bounds(x+half+4,y+130,w-half-4,20).build());
         addRenderableWidget(Button.builder(Component.literal("Salvar e voltar"), b -> onClose())
-                .bounds(x + half + 4, y + 130, w - half - 4, 20).build());
+                .bounds(x,y+154,w,20).build());
         refresh();
     }
 
@@ -76,6 +79,7 @@ final class SpotifySettingsScreen extends Screen {
         }));
         size.setMessage(Component.literal("Tamanho: " + Math.round(p.profile().scale()*100) + "%"));
         lyrics.setMessage(Component.literal("Letras: " + on(p.lyricsEnabled())));
+        shortcutLabels.setMessage(Component.literal("Rótulos das teclas: "+on(p.shortcutLabelsEnabled())));
     }
 
     private static String on(boolean enabled) { return enabled ? "Sim" : "Não"; }
@@ -101,10 +105,10 @@ final class SpotifySettingsScreen extends Screen {
         g.fill(0, 0, width, height, 0xF01A2228);
         g.drawCenteredString(font, title, width / 2, 9, 0xFFF5F7F8);
         int x = (width - Math.min(310, width - 16)) / 2;
-        int y = Math.max(27, (height - 174) / 2);
+        int y = Math.max(27, (height - 198) / 2);
         g.drawString(font, "Nome do dispositivo (próxima conexão)", x, y, 0xFFB6C4C8, false);
         super.render(g, mouseX, mouseY, partialTick);
-        if (y + 154 < height - 8)
-            g.drawCenteredString(font, "Nome e qualidade aplicados ao reconectar.", width / 2, y + 154, 0xFFB6C4C8);
+        if (y + 178 < height - 8)
+            g.drawCenteredString(font, "Nome e qualidade aplicados ao reconectar.", width / 2, y + 178, 0xFFB6C4C8);
     }
 }

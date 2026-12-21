@@ -6,6 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import java.time.Duration;
 
 class PlayerBehaviorTest {
+    @Test void shortcutLabelPreferences(){PlayerBehaviorChecks.shortcutLabelPreferences();}
+    @Test void connectionNoticeOrdering(){PlayerBehaviorChecks.connectionNoticeOrdering();}
+    @Test void autoplayRecoveryAfterOutage(){PlayerBehaviorChecks.autoplayRecoveryAfterOutage();}
+    @Test void transientPlaylistRetry(){PlayerBehaviorChecks.transientPlaylistRetry();}
+    @Test void playlistCatalogRetainsRows(){PlayerBehaviorChecks.playlistCatalogRetainsRows();}
     @Test void nextLyricsCache() { PlayerBehaviorChecks.nextLyricsCache(); }
     @Test void windowAndRecovery() { PlayerBehaviorChecks.windowAndRecovery(); }
     @Test void customCanvasAndPalette() { PlayerBehaviorChecks.customCanvasAndPalette(); }

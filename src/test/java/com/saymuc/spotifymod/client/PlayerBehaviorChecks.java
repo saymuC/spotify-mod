@@ -337,8 +337,94 @@ public final class PlayerBehaviorChecks {
         for(int rgb:new int[]{0xFF123456,0xFF000000,0xFFFFFFFF,0xFFFF0022}){var hsv=ColorPickerModel.hsv(rgb);eq(rgb,ColorPickerModel.rgb(hsv[0],hsv[1],hsv[2]));}
     }
 
+    static void shortcutLabelPreferences() {
+        var prev=HudProfile.Element.PREVIOUS;var play=HudProfile.Element.PLAY;
+        for(var element:HudProfile.Element.values())eq(element.hasShortcut(),D.showShortcutLabel(element));
+        var p=D.withProfile(D.profile().withShortcutLabel(prev,false));
+        eq(false,p.showShortcutLabel(prev));eq(true,p.showShortcutLabel(play));
+        var off=p.withShortcutLabels(false).withLyrics(false).withPosition(true,new PlayerPreferences.Position(.2,.3));
+        for(var e:HudProfile.Element.values())eq(false,off.showShortcutLabel(e));
+        eq(false,off.withShortcutLabels(true).showShortcutLabel(prev));eq(true,off.withShortcutLabels(true).showShortcutLabel(play));
+        var wide=p.withAppearance(PlayerPreferences.Format.WIDE,PlayerPreferences.Size.MEDIUM);
+        eq(true,wide.showShortcutLabel(prev));
+        var back=wide.withAppearance(p.format(),p.size());eq(false,back.showShortcutLabel(prev));
+        eq(false,back.profile().copyAs("Cópia","♪").shortcutLabel(prev));
+        eq(back.profile(),back.profile().withShortcutLabel(HudProfile.Element.TITLE,false));
+        eq(true,back.withProfile(back.profile().withShortcutLabel(prev,true)).showShortcutLabel(prev));
+    }
+    static void connectionNoticeOrdering() {
+        var f=new ConnectionFeedback();var e=ConnectionFeedback.Event.CONNECTING;
+        f.reset(9);f.publish(8,e,0);eq(null,f.poll(9,0));
+        f.publish(9,e,0);f.publish(9,ConnectionFeedback.Event.RETRYING,1);f.publish(9,ConnectionFeedback.Event.RETRYING,2);
+        f.publish(9,ConnectionFeedback.Event.CONNECTED,3);
+        eq(e,f.poll(9,3));eq(ConnectionFeedback.Event.RETRYING,f.poll(9,3));eq(ConnectionFeedback.Event.CONNECTED,f.poll(9,3));
+        eq(null,f.poll(9,3));
+        f.publish(9,ConnectionFeedback.Event.RECONNECTING,4);f.publish(9,ConnectionFeedback.Event.RECONNECTING,5);
+        eq(ConnectionFeedback.Event.RECONNECTING,f.poll(9,6));eq(null,f.poll(9,44_000_000_000L));
+        eq(ConnectionFeedback.Event.STILL_RECONNECTING,f.poll(9,46_000_000_000L));
+        f.publish(9,ConnectionFeedback.Event.RECONNECTING,47_000_000_000L);eq(null,f.poll(9,47_000_000_000L));
+        f.publish(9,ConnectionFeedback.Event.RESTORED,48_000_000_000L);f.publish(9,ConnectionFeedback.Event.RESTORED,49_000_000_000L);
+        eq(ConnectionFeedback.Event.RESTORED,f.poll(9,49_000_000_000L));eq(null,f.poll(9,49_000_000_000L));
+        f.publish(9,ConnectionFeedback.Event.RECONNECTING,50_000_000_000L);f.reset(10);
+        eq(null,f.poll(10,51_000_000_000L));f.publish(9,ConnectionFeedback.Event.RESTORED,52_000_000_000L);eq(null,f.poll(10,52_000_000_000L));
+    }
+    static void autoplayRecoveryAfterOutage(){
+        var r=new PlaybackRecovery();String uri="spotify:track:ended";
+        r.panic(uri,50000,0,false,true);eq(null,r.poll(5_000_000_000L)); // normal end
+        r.dropped();r.panic(uri,50000,0,false,true);eq(null,r.poll(60_000_000_000L));
+        r.established(60_000_000_000L);eq(null,r.poll(64_999_999_999L));
+        eq(new PlaybackRecovery.Retry(uri,50000,true),r.poll(65_000_000_000L));
+        r.panic(uri,50000,65_000_000_001L,false,true);
+        eq(null,r.poll(75_000_000_000L));eq(new PlaybackRecovery.Retry(uri,50000,true),r.poll(75_000_000_001L));
+        r.panic(uri,50000,75_000_000_002L,false,true);eq(true,r.exhausted());eq(null,r.poll(Long.MAX_VALUE));
+        r.reset();r.dropped();r.panic(uri,50000,0,false,true);r.cancel();r.established(60_000_000_000L);eq(null,r.poll(65_000_000_000L));
+        r.dropped();r.panic(uri,50000,0,false,true);r.established(60_000_000_000L);r.poll(65_000_000_000L);
+        r.trackChanged();r.failed("spotify:track:next",0,65_000_000_001L);
+        eq(new PlaybackRecovery.Retry("spotify:track:next",0,false),r.poll(75_000_000_001L));
+    }
+    static void transientPlaylistRetry(){
+        var calls=new java.util.concurrent.atomic.AtomicInteger();var delays=new java.util.ArrayList<Long>();
+        try{
+            var result=TransientRetry.read(()->{
+                if(calls.incrementAndGet()<3)throw new TransientRetry.HttpFailure(502);
+                return "playlist";
+            },()->true,delays::add);
+            eq("playlist",result);eq(3,calls.get());eq(java.util.List.of(350L,900L),delays);
+            for(int status:new int[]{401,403,404,429}){
+                calls.set(0);delays.clear();
+                try{TransientRetry.read(()->{calls.incrementAndGet();throw new TransientRetry.HttpFailure(status);},()->true,delays::add);throw new AssertionError("Expected failure");}
+                catch(TransientRetry.HttpFailure error){eq(status,error.status);}
+                eq(1,calls.get());eq(java.util.List.of(),delays);
+            }
+            calls.set(0);delays.clear();
+            try{TransientRetry.read(()->{calls.incrementAndGet();throw new TransientRetry.HttpFailure(502);},()->true,delays::add);throw new AssertionError("Unbounded retry");}
+            catch(TransientRetry.HttpFailure error){eq(502,error.status);}
+            eq(3,calls.get());eq(java.util.List.of(350L,900L),delays);
+            var active=new java.util.concurrent.atomic.AtomicBoolean(true);calls.set(0);
+            try{TransientRetry.read(()->{calls.incrementAndGet();throw new java.net.SocketTimeoutException("timeout");},active::get,millis->active.set(false));throw new AssertionError("Retry after disconnect");}
+            catch(InterruptedException expected){eq(1,calls.get());}
+            eq(true,TransientRetry.retryable(new java.io.InterruptedIOException("timeout")));
+            eq(false,TransientRetry.retryable(new java.io.InterruptedIOException("interrupted")));
+        }catch(Exception ex){throw new AssertionError(ex);}
+    }
+    static void playlistCatalogRetainsRows(){
+        var uris=java.util.List.of("spotify:playlist:a","spotify:playlist:b","spotify:playlist:c","spotify:playlist:d");
+        var calls=new java.util.ArrayList<String>();var failures=new java.util.ArrayList<String>();
+        var result=PlaylistCatalog.load(uris,uri->{
+            calls.add(uri);if(uri.equals(uris.get(1)))throw new TransientRetry.HttpFailure(502);
+            return new PlaylistCatalog.Entry(new SearchItem(uri,"Found","owner",""),"owner","");
+        },(uri,error)->failures.add(uri));
+        eq(true,result.partial());eq(true,result.enrich());eq(uris,result.entries().stream().map(e->e.item().uri()).toList());
+        eq(java.util.List.of(uris.get(1)),failures);check(result.entries().get(1).item().title().contains("indisponível"),"Missing placeholder");
+        calls.clear();failures.clear();
+        result=PlaylistCatalog.load(uris,uri->{calls.add(uri);throw new TransientRetry.HttpFailure(429);},(uri,error)->failures.add(uri));
+        eq(java.util.List.of(uris.getFirst()),calls);eq(false,result.enrich());eq(true,result.partial());eq(4,result.entries().size());
+        calls.clear();result=PlaylistCatalog.load(uris,uri->{calls.add(uri);throw new TransientRetry.HttpFailure(502);},(uri,error)->{});
+        eq(3,calls.size());eq(false,result.enrich());eq(4,result.entries().size());
+    }
+
     public static void main(String[] args) {
-        nextLyricsCache();windowAndRecovery();customCanvasAndPalette();elementColors();playlistQueue();playingIndicator();simpleFormatAndPreservation();playlistCache();
+        shortcutLabelPreferences();connectionNoticeOrdering();autoplayRecoveryAfterOutage();transientPlaylistRetry();playlistCatalogRetainsRows();nextLyricsCache();windowAndRecovery();customCanvasAndPalette();elementColors();playlistQueue();playingIndicator();simpleFormatAndPreservation();playlistCache();
         previousPress();
         keyPressPolicy();
         preferences();
@@ -348,6 +434,6 @@ public final class PlayerBehaviorChecks {
         resizeAndText();
         long start = System.nanoTime();
         boundedGeometryPerformance();
-        System.out.printf("PASS: 16 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
+        System.out.printf("PASS: 21 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
     }
 }
