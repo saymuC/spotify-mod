@@ -179,7 +179,7 @@ final class MusicRoomsScreen extends Screen {
         Room r=party.room();if(r==null){page=Page.BROWSE;browser();return;}
         boolean host=party.host(),wide=w>=420;
         if(!host&&tab==Tab.REQUESTS)tab=Tab.QUEUE;
-        int top=y+26;queueX=wide?x+153:x+8;
+        int top=y+34;queueX=wide?x+153:x+8;
         if(host)button("⚙",x+w-52,y+5,23,18,()->{changePin=false;page(Page.SETTINGS);});
         button("Abrir player",x+8,y+h-25,83,19,()->minecraft.setScreen(SpotifyScreen.forWorld()));
         button("+ Faixa",x+95,y+h-25,58,19,()->{if(party.audius())minecraft.setScreen(SpotifyScreen.forWorld());else page(Page.SUGGEST);}).active=host||r.permission()!=Permission.DENY;
@@ -302,8 +302,8 @@ final class MusicRoomsScreen extends Screen {
             }
             case ROOM -> {
                 Room r=party.room();if(r==null)break;
-                text(g,!party.relayMessage().isBlank()?party.relayMessage():r.members().size()+"/"+r.capacity()+" · "+r.source()+" · "+(r.protectedRoom()?"Protegida":"Pública")+(party.localGuest()?" · "+party.localAudioLabel():""),x+8,y+22,MUTED,w-16);
-                int top=y+26;int tw=x+w-10-queueX;
+                text(g,!party.relayMessage().isBlank()?party.relayMessage():r.members().size()+"/"+r.capacity()+" · "+(r.protectedRoom()?"Protegida":"Pública")+(party.localGuest()?" · "+party.localAudioLabel():" · Spotify"),x+8,y+22,MUTED,w-16);
+                int top=y+34;int tw=x+w-10-queueX;
                 if(r.current()!=null){
                     var track=r.current().track();cover(g,track,queueX,top+2,23);
                     text(g,track.title(),queueX+27,top+2,GREEN,tw-27);text(g,track.artist(),queueX+27,top+13,MUTED,tw-27);
@@ -369,7 +369,7 @@ final class MusicRoomsScreen extends Screen {
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean doubleClick){
         if(SpotifyKeys.Action.ROOMS.mapping.matchesMouse(e)&&e.button()!=0){onClose();return true;}
         if(page==Page.ROOM&&party.host()&&party.room().current()!=null&&e.button()==0){
-            int bx=queueX+77,by=y+60,bw=Math.max(1,x+w-9-bx);
+            int bx=queueX+77,by=y+68,bw=Math.max(1,x+w-9-bx);
             if(e.x()>=bx&&e.x()<=bx+bw&&e.y()>=by-3&&e.y()<=by+7){
                 party.controls(Action.SEEK,(long)((e.x()-bx)/bw*party.room().current().track().durationMs()));return true;
             }

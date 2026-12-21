@@ -236,7 +236,8 @@ de aproximadamente 125 ms (o mixer pode escolher outro tamanho). O áudio não
 é gravado no disco. A entrada tardia e o seek avançam por frames decodificados
 e podem levar mais tempo em músicas longas; seek para trás reabre o stream.
 Falhas temporárias têm até três tentativas com espera; restrição de acesso é
-terminal. Faixas pagas, privadas, bloqueadas ou indisponíveis não são contornadas.
+terminal para o ciclo. Se houver falha, o player permite **Tentar áudio** novamente
+sem sair da sala. Não há recuperação automática ilimitada. Faixas pagas, privadas, bloqueadas ou indisponíveis não são contornadas.
 A busca devolve até 25 resultados públicos e aceita faixas de até 60 minutos.
 A fila já contém os metadados da próxima faixa; o áudio dela começa a carregar
 quando a reprodução muda (sem pré-download). O catálogo e a disponibilidade

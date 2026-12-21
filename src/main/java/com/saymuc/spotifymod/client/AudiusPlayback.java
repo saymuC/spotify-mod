@@ -46,6 +46,11 @@ final class AudiusPlayback {
         if(closed.get())return;
         desired.updateAndGet(old->new Request(target,old.target().uri().equals(target.uri())?old.generation():old.generation()+1));if(handled!=desired.get().generation())schedule();
     }
+    void retry(){
+        if(closed.get()||state!=State.UNAVAILABLE||desired.get().target().uri().isEmpty())return;
+        state=State.BUFFERING;
+        desired.updateAndGet(old->new Request(old.target(),old.generation()+1));schedule();
+    }
     void stop(){sync(EMPTY);}
     void shutdown(){stop();closed.set(true);worker.shutdownNow();}
     private void schedule(){

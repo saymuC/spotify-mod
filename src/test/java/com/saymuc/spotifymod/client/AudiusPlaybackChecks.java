@@ -75,6 +75,7 @@ public final class AudiusPlaybackChecks {
             time.set(17_000);await(()->p.state()==AudiusPlayback.State.UNAVAILABLE,"bounded failure");
             for(int i=0;i<100;i++)p.sync(target(FIRST,i,true,1,20,time.get()));
             Thread.sleep(100);check(opens.get()==3,"no retry storm during repeated ticks");
+            p.retry();await(()->opens.get()==4&&p.state()==AudiusPlayback.State.RETRYING,"explicit retry starts a new bounded cycle");
         }finally{p.shutdown();}
         AtomicInteger denied=new AtomicInteger();var forbidden=new AudiusPlayback(uri->{denied.incrementAndGet();throw new AudiusPlayback.Unavailable("403");},f->{throw new AssertionError("gated audio");},time::get);
         try{

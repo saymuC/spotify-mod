@@ -493,6 +493,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             PartyClient.get().controls(com.saymuc.spotifymod.party.RoomProtocol.Action.PAUSE,0);
         });
         context.waitFor(client->!PartyClient.get().room().playing(),120);
+        context.runOnClient(client->client.getToastManager().clear());
         context.takeScreenshot("audius-party-player-fixture");
         clickButton(context,"Salas de música");
         context.waitForScreen(MusicRoomsScreen.class);

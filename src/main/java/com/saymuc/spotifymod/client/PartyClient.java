@@ -100,6 +100,8 @@ final class PartyClient {
         if(!Boolean.valueOf(premium).equals(advertisedPremium)&&send(Command.of(Action.CAPABILITY).flag(premium)))advertisedPremium=premium;
     }
     boolean audius(){return active()&&room().source()==Source.AUDIUS;}
+    boolean audiusUnavailable(){return audius()&&audiusAudio.state()==AudiusPlayback.State.UNAVAILABLE;}
+    void retryAudius(){if(audiusUnavailable())audiusAudio.retry();}
     boolean localGuest(){return active()&&(audius()||!SpotifyModClient.spotify().hasPremium());}
     private void stopIndependentAudio(){localAudio.stop();audiusAudio.stop();audiusCatalog.cancel();}
     void audiusSearch(String query,java.util.function.Consumer<LookupResult<SearchItem>> callback){

@@ -42,7 +42,7 @@ public class SpotifyScreen extends Screen {
 
 	private boolean partyWidgets,audiusWidgets;
     private java.util.UUID audioRoom;
-    private Button previousButton,nextButton;
+    private Button previousButton,nextButton,audioRetry;
 	private final SpotifyService spotify = SpotifyModClient.spotify();
 
 	private EditBox searchBox;
@@ -164,6 +164,7 @@ public class SpotifyScreen extends Screen {
 		seekSlider = null;
 		playPauseButton = null;
 		shuffleButton = null;
+        audioRetry=null;
 		playlistPlay=playlistShuffle=null;
 		volumeSlider = null;
 		var roomsButton=addRenderableWidget(Button.builder(Component.literal("Salas de música"), b->PartyClient.get().open(this))
@@ -200,10 +201,16 @@ public class SpotifyScreen extends Screen {
 				.bounds(left + 80 + volumeW, cy, 72, 20).build();
 		this.addRenderableWidget(shuffleButton);
         shuffleButton.active=!PartyClient.get().active();
+        if(audiusWidgets){
+            shuffleButton.visible=false;
+            audioRetry=addRenderableWidget(Button.builder(Component.literal("Tentar áudio"),b->PartyClient.get().retryAudius())
+                .bounds(left+80+volumeW,cy,82,20).build());
+            audioRetry.visible=PartyClient.get().audiusUnavailable();
+        }
 
 		// A single button to the right of the controls toggles search <-> playlists: one control, so
 		// it cannot end up sitting on top of the shuffle button, and it costs no vertical space.
-		this.addRenderableWidget(tab()).active=!PartyClient.get().localGuest();
+		if(!audiusWidgets)this.addRenderableWidget(tab()).active=!PartyClient.get().localGuest();
 
 		if (mode == Mode.SEARCH) {
 			searchBox = new EditBox(this.font, left, searchY, right - left - 64, 20, Component.literal("Buscar"));
@@ -508,6 +515,7 @@ public class SpotifyScreen extends Screen {
 		if (volumeSlider != null) {volumeSlider.active=true;volumeSlider.sync();}
 		if (playPauseButton != null) playPauseButton.setMessage(Component.literal(state.playing() ? "⏸" : "▶"));
 		if (shuffleButton != null) shuffleButton.setMessage(shuffleLabel());
+        if(audioRetry!=null)audioRetry.visible=PartyClient.get().audiusUnavailable();
 		if(playlistPlay!=null) {
 			playlistPlay.active=!playlistStarting&&!PartyClient.get().active();playlistShuffle.active=!playlistStarting&&!PartyClient.get().active();
 			playlistShuffle.setMessage(playlistShuffleLabel());
@@ -532,10 +540,11 @@ public class SpotifyScreen extends Screen {
 			graphics.blit(cover, cx, cy, cx + COVER, cy + COVER, 0f, 1f, 0f, 1f);
 		} else {
 			graphics.fill(cx, cy, cx + COVER, cy + COVER, 0xFF202020);
+            if(audiusWidgets)graphics.drawCenteredString(this.font,"♪",cx+COVER/2,cy+COVER/2-4,0xFFB9B9B9);
 		}
 
 		int tx = cx + COVER + 8;
-		int maxW = lyricsX - 8 - tx;
+		int maxW = (audiusWidgets?right:lyricsX) - 8 - tx;
 		if (state.uri().isEmpty()) {
 			graphics.drawString(this.font, Component.literal("Nada tocando"), tx, cy + 16, 0xFFA0A0A0);
 			return;
