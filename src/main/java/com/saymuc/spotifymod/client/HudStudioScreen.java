@@ -19,6 +19,9 @@ final class HudStudioScreen extends Screen {
     private final Button[] checkboxes=new Button[Element.values().length];
     private final Button[] elementButtons=new Button[Element.values().length];
     private EditBox foreground,background;
+    private HudColorPopup popup;
+    private Button transparent;
+    double[] popupSquare(){return popup==null?null:popup.square();}
     private boolean refreshing;
     private int inspectorY,fieldX,fieldW;
     private HudProfile draft;
@@ -36,7 +39,7 @@ final class HudStudioScreen extends Screen {
 
     HudStudioScreen(Screen parent) { super(Component.literal("Editor do miniplayer")); this.parent=parent; }
     @Override protected void init() {
-        flush();
+        flush();popup=null;
         draft=store.get().profile();
         side=Math.min(132,Math.max(92,width/4));
         canvasX=side+12;canvasY=37;canvasW=Math.max(1,width-canvasX-8);canvasH=Math.max(1,height-151);
@@ -61,9 +64,12 @@ final class HudStudioScreen extends Screen {
             draft=draft.resetLayout(); selected=null; changed(true);refresh();
         }).bounds(19+3*w,17,w,18).build());
         addRenderableWidget(Button.builder(Component.literal("Concluir"),b->onClose()).bounds(width-86,height-23,79,18).build());
-        fieldX=canvasX+Math.min(65,Math.max(28,canvasW-103));fieldW=Math.max(43,Math.min(72,width-fieldX-58));
+        fieldX=canvasX+Math.min(55,Math.max(25,canvasW-128));fieldW=Math.max(34,Math.min(68,width-fieldX-91));
         foreground=colorField(inspectorY,false);
         background=colorField(inspectorY+21,true);
+        transparent=addRenderableWidget(Button.builder(Component.empty(),b->{
+            popup=null;draft=draft.withColor(selected,true,0);changed(true);refreshColors();
+        }).bounds(canvasX+Math.min(150,Math.max(0,canvasW-84)),inspectorY+60,Math.min(85,canvasW),13).build());
         shortcutToggle=addRenderableWidget(Button.builder(Component.empty(),b->{
             if(selected==null)store.update(p->p.withShortcutLabels(!p.shortcutLabelsEnabled()));
             else if(selected.hasShortcut()){draft=draft.withShortcutLabel(selected,!draft.shortcutLabel(selected));changed(true);}
@@ -92,17 +98,12 @@ final class HudStudioScreen extends Screen {
         }).bounds(resetX,y,47,18).build());
         int[] quick={0xFFFFFF,0x1DB954,0xFF784C,0xA88CFF,0x161A20};
         int swatchX=resetX+50;
-        if(swatchX+36<=width-6){
-            addRenderableWidget(Button.builder(Component.literal("RGB"),b->{
-                flush();Element target=selected;
-                minecraft.setScreen(new HudColorPickerScreen(this,(target==null?"Painel":target.label)+(bg?" · Fundo":" · Cor"),color(bg),
-                        rgb->store.update(p->p.withProfile(p.profile().withColor(target,bg,rgb)))));
-            }).bounds(swatchX,y,35,18).build());
+        if(swatchX+35<=width-3){
+            final int anchor=swatchX;
+            addRenderableWidget(Button.builder(Component.literal("RGB"),b->openPopup(bg,anchor,y))
+                    .bounds(swatchX,y,35,18).build());
             swatchX+=38;
-        } else {
-            // Exact HEX is still available on narrow screens; click its label to open the picker.
-            field.setTooltip(Tooltip.create(Component.literal("Clique com botão direito para abrir a paleta")));
-        }
+        } else field.setTooltip(Tooltip.create(Component.literal("Clique com botão direito para abrir a paleta")));
         for(int i=0;i<quick.length&&swatchX+14<=width-8;i++,swatchX+=16) {
             int color=quick[i];
             var b=addRenderableWidget(Button.builder(Component.literal("■").withStyle(style->style.withColor(color)), ignored->{
@@ -111,6 +112,13 @@ final class HudStudioScreen extends Screen {
             b.setTooltip(Tooltip.create(Component.literal(HudProfile.Colors.hex(color))));
         }
         return field;
+    }
+    private void openPopup(boolean bg,int anchor,int y){
+        Element target=selected;
+        popup=new HudColorPopup(width,anchor,y,color(bg),rgb->{
+            draft=draft.withColor(target,bg,rgb);changed(false);refreshColors();
+        });
+        setFocused(null);
     }
     private int fallback(boolean bg) {
         var c=draft.palette();
@@ -123,11 +131,12 @@ final class HudStudioScreen extends Screen {
     private void refreshColors() {
         refreshing=true;
         foreground.setValue(HudProfile.Colors.hex(color(false)));
-        background.setValue(HudProfile.Colors.hex(color(true)));
+        background.setValue(color(true)==0?"":HudProfile.Colors.hex(color(true)));
+        if(transparent!=null)transparent.setMessage(Component.literal(color(true)==0?"✓ Sem fundo":"Sem fundo"));
         refreshing=false;
     }
     private void select(Element e) {
-        selected=e;dragStart=null;setFocused(null);refresh();
+        popup=null;selected=e;dragStart=null;setFocused(null);refresh();
     }
     private void refresh() {
         var t=PanelLayout.template(draft);
@@ -146,7 +155,7 @@ final class HudStudioScreen extends Screen {
         refreshColors();
     }
     private void toggle(Element e) {
-        var b=PanelLayout.template(draft).box(e);
+        popup=null;var b=PanelLayout.template(draft).box(e);
         draft=draft.withBox(e,b.visible()?b.shown(false):PanelLayout.showBox(draft,e));selected=e;changed(true);refresh();
     }
     private void changed(boolean force) {
@@ -209,15 +218,17 @@ final class HudStudioScreen extends Screen {
         if(fieldX-canvasX>45){g.fill(fieldX-9,inspectorY+3,fieldX-2,inspectorY+15,color(false));g.fill(fieldX-9,inspectorY+24,fieldX-2,inspectorY+36,color(true));}
         if(selected==null&&draft.format()==PlayerPreferences.Format.SIMPLE&&draft.colors().override(null,true)==null)
             g.drawString(font,"Transparente",canvasX,inspectorY-23,0xFF65D6A4,false);
-        g.drawCenteredString(font,font.plainSubstrByWidth("Arraste • canto amarelo redimensiona",canvasW-4),messageX,height-31,0xFFB7C5CB);
+        if(popup!=null)popup.draw(g);
         g.drawString(font,dirty?"Salvando...":"Salvamento automático",7,height-17,0xFF65D6A4,false);
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean doubleClick) {
-        if(e.button()==1&&((e.x()>=fieldX&&e.x()<fieldX+fieldW)&&(e.y()>=inspectorY&&e.y()<inspectorY+39))){
-            boolean bg=e.y()>=inspectorY+21;flush();Element target=selected;
-            minecraft.setScreen(new HudColorPickerScreen(this,(target==null?"Painel":target.label)+(bg?" · Fundo":" · Cor"),color(bg),
-                    rgb->store.update(p->p.withProfile(p.profile().withColor(target,bg,rgb)))));return true;
+        if(popup!=null){
+            if(e.button()==0&&popup.click(e.x(),e.y()))return true;
+            popup=null;flush();
+        }
+        if(e.button()==1&&e.x()>=fieldX&&e.x()<fieldX+fieldW&&e.y()>=inspectorY&&e.y()<inspectorY+39){
+            boolean bg=e.y()>=inspectorY+21;openPopup(bg,fieldX+fieldW,inspectorY+(bg?21:0));return true;
         }
         if(super.mouseClicked(e,doubleClick))return true;
         if(e.button()!=0)return false;
@@ -240,6 +251,7 @@ final class HudStudioScreen extends Screen {
         startX=e.x();startY=e.y();return true;
     }
     @Override public boolean mouseDragged(MouseButtonEvent e,double dx,double dy) {
+        if(e.button()==0&&popup!=null&&popup.drag(e.x(),e.y()))return true;
         if(e.button()==0&&parentStart!=null&&parentPreview!=null){
             double x=e.x()-startX,y=e.y()-startY;
             if(movingParent){
@@ -255,6 +267,7 @@ final class HudStudioScreen extends Screen {
         draft=draft.withBox(selected,box);changed(false);return true;
     }
     @Override public boolean mouseReleased(MouseButtonEvent e) {
+        if(e.button()==0&&popup!=null&&popup.release()){flush();return true;}
         if(e.button()==0&&parentStart!=null){parentStart=null;parentPreview=null;flush();return true;}
         if(e.button()==0&&dragStart!=null){
             dragStart=null;
@@ -267,6 +280,7 @@ final class HudStudioScreen extends Screen {
         return super.mouseReleased(e);
     }
     @Override public boolean keyPressed(KeyEvent e) {
+        if(popup!=null&&e.key()==GLFW.GLFW_KEY_ESCAPE){popup=null;flush();return true;}
         if(!(getFocused() instanceof EditBox)&&selected!=null&&PanelLayout.template(draft).visible(selected)) {
             double dx=e.key()==GLFW.GLFW_KEY_LEFT?-.01:e.key()==GLFW.GLFW_KEY_RIGHT?.01:0;
             double dy=e.key()==GLFW.GLFW_KEY_UP?-.01:e.key()==GLFW.GLFW_KEY_DOWN?.01:0;

@@ -166,3 +166,41 @@ hash; copy the new hashes into `SpotifyBrowser.TABS`.
 librespot is an unofficial, reverse-engineered implementation of the Spotify Connect protocol;
 Spotify has never supported third-party clients. Using it may violate the Spotify Terms of Service.
 Use at your own risk, with your own account.
+
+## Salas de música (experimental)
+
+Instale a mesma versão do mod nos clientes **e no servidor Fabric** (ou use um mundo
+integrado/LAN). Abra **♫ Salas de música** pelo ESC ou pelo player. Cada cliente
+continua reproduzindo sua própria sessão Spotify: a conexão Minecraft transmite
+somente comandos e metadados. Um cliente sem sessão de reprodução não deve ser
+usado para distribuir áudio a terceiros. Contas diferentes, acesso às faixas e
+compatibilidade com o provedor são requisitos da reprodução real.
+
+O servidor é a autoridade: criação, senha numérica (PBKDF2 com salt), capacidade,
+fila, aprovação, administração, timestamps monotônicos, revisões e uma reserva
+de reconexão de 30 segundos. Servidores dedicados precisam de autenticação
+Minecraft (online mode). Não compartilhe tokens ou credenciais. As salas são
+temporárias e restritas ao servidor atual; não há backend público entre servidores
+nem integração com amigos Microsoft/Xbox. A aba Amigos usa a lista de jogadores
+marcados pelo próprio jogador durante a sessão do serviço. Os convites são
+enviados através do servidor, sem revelar PIN. A sincronização corrige a posição
+local somente quando necessário; volume e silenciamento são locais.
+
+O teste de integração usa um mundo Minecraft real com metadados sintéticos e
+pacotes Fabric. O modelo de salas é testado também sem o jogo, inclusive
+concorrência, limites e recuperação. Não representa áudio real, latência de rede,
+benchmark de FPS/TPS nem um soak de 24h. A política de uso do Spotify e a
+compatibilidade de reprodução entre contas devem ser verificadas antes de uma
+distribuição pública.
+
+### Editor e recuperação
+
+Selecione um elemento no editor e use **Sem fundo** para deixá-lo transparente
+sem alterar sua visibilidade, geometria ou controles. O fundo transparente é
+preservado em perfis e JSON. **RGB** abre a paleta flutuante (HSV e hexágonos) no
+próprio editor; a prévia muda imediatamente. ESC fecha apenas a paleta.
+
+O transporte Spotify pode sofrer timeouts independentes do Minecraft. O cliente
+respeita a reconexão nativa; se ela ficar interrompida por 90 segundos, tenta uma
+única recuperação da sessão armazenada por mundo, sem iniciar um fluxo OAuth.
+Falhas externas não podem ser impedidas nem a reprodução garantida.

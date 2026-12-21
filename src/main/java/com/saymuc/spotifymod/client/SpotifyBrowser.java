@@ -176,12 +176,17 @@ final class SpotifyBrowser {
 		for (String uri : uris) {
 			Metadata.Track track = tracks.get(uri);
 			if (track != null)
-				items.add(new SearchItem(uri, track.getName(), artists(track), coverUrl(track.getAlbum().getCoverGroup())));
+				items.add(new SearchItem(uri, track.getName(), artists(track), coverUrl(track.getAlbum().getCoverGroup()),track.getDuration()));
 		}
 		if (items.isEmpty()) return LookupResult.failure();
 		return new LookupResult<>(items, pages.status() == LookupResult.Status.SUCCESS && items.size() == uris.size()
 				? LookupResult.Status.SUCCESS : LookupResult.Status.PARTIAL);
 	}
+
+    SearchItem trackMetadata(Session session,String uri)throws Exception{
+        var track=tracksMetadata(session,List.of(uri)).get(uri);
+        return track==null?null:new SearchItem(uri,track.getName(),artists(track),coverUrl(track.getAlbum().getCoverGroup()),track.getDuration());
+    }
 
 	/** Bounded metadata calls; a failed batch must not discard successful batches. */
 	private Map<String, Metadata.Track> tracksMetadata(Session active, List<String> trackUris) {
@@ -266,14 +271,22 @@ final class SpotifyBrowser {
             if (data == null) continue;
             String uri = str(data, "uri");
             if (uri.isEmpty()) continue;
-            out.add(new SearchItem(uri, str(data, "name"), subtitle(data, label), image(data)));
+            out.add(new SearchItem(uri, str(data, "name"), subtitle(data, label), image(data),duration(data)));
         }
         JsonArray errors = digArray(response, "errors");
         return errors == null ? LookupResult.success(out)
                 : new LookupResult<>(out, LookupResult.Status.PARTIAL);
     }
 
-	private JsonObject pathfinder(String token, String clientToken, String op, String hash, String query) throws IOException {
+	private static long duration(JsonObject data){
+        try {
+            JsonObject duration=digObject(data,"duration");
+            if(duration!=null&&duration.has("totalMilliseconds"))return duration.get("totalMilliseconds").getAsLong();
+        }catch(RuntimeException ignored){}
+        return 0;
+    }
+
+    private JsonObject pathfinder(String token, String clientToken, String op, String hash, String query) throws IOException {
 		JsonObject variables = new JsonObject();
 		variables.addProperty("searchTerm", query);
 		variables.addProperty("offset", 0);

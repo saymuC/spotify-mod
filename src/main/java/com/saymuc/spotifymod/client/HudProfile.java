@@ -55,18 +55,18 @@ record HudProfile(String id, String name, String emoji, PlayerPreferences.Format
     record Colors(Integer panelBackground, Integer panelAccent, Map<Element,Integer> foregrounds, Map<Element,Integer> backgrounds) {
         static final Colors DEFAULT = new Colors(null,null,Map.of(),Map.of());
         Colors {
-            foregrounds = safe(foregrounds); backgrounds = safe(backgrounds);
+            foregrounds = safe(foregrounds,false); backgrounds = safe(backgrounds,true);
         }
-        private static Map<Element,Integer> safe(Map<Element,Integer> input) {
+        private static Map<Element,Integer> safe(Map<Element,Integer> input,boolean background) {
             var result=new EnumMap<Element,Integer>(Element.class);
-            if(input!=null) input.forEach((e,c)->{if(e!=null&&c!=null)result.put(e,c|0xFF000000);});
+            if(input!=null) input.forEach((e,c)->{if(e!=null&&c!=null)result.put(e,background&&c==0?0:c|0xFF000000);});
             return Map.copyOf(result);
         }
         Integer override(Element element,boolean background) {
             return element==null?(background?panelBackground:panelAccent):(background?backgrounds:foregrounds).get(element);
         }
         Colors with(Element element,boolean background,Integer color) {
-            if(color!=null) color=color|0xFF000000;
+            if(color!=null && !(background&&color==0)) color=color|0xFF000000;
             if(element==null)return new Colors(background?color:panelBackground,background?panelAccent:color,foregrounds,backgrounds);
             var copy=new EnumMap<Element,Integer>(Element.class);
             copy.putAll(background?backgrounds:foregrounds);
@@ -74,7 +74,7 @@ record HudProfile(String id, String name, String emoji, PlayerPreferences.Format
             return new Colors(panelBackground,panelAccent,background?foregrounds:copy,background?copy:backgrounds);
         }
         int resolve(Element e,boolean background,int fallback) {
-            Integer value=override(e,background);return value==null?fallback:value|0xFF000000;
+            Integer value=override(e,background);return value==null?fallback:background&&value==0?0:value|0xFF000000;
         }
         static Integer parse(String value) {
             if(value==null||!value.matches("#?[0-9a-fA-F]{6}"))return null;

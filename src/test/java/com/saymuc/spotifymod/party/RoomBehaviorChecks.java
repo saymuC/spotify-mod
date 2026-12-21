@@ -1,0 +1,134 @@
+package com.saymuc.spotifymod.party;
+
+import static com.saymuc.spotifymod.party.RoomProtocol.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
+
+/** Deterministic server and time fixtures, runnable with a JDK alone. */
+public final class RoomBehaviorChecks {
+    private static final UUID A=UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final UUID B=UUID.fromString("00000000-0000-0000-0000-000000000002");
+    private static final UUID C=UUID.fromString("00000000-0000-0000-0000-000000000003");
+    private static final Track TRACK=new Track("spotify:track:0000000000000000000001","Fixture","Artist","https://i.scdn.co/image/"+"a".repeat(40),180_000);
+    private static final Track SECOND=new Track("spotify:track:0000000000000000000002","Second","Artist","",60_000);
+    private static void check(boolean condition,String s){if(!condition)throw new AssertionError(s);}
+    private static void ok(RoomManager m,UUID actor,Command c){String err=m.execute(actor,c);check(err.isEmpty(),c.action()+": "+err);}
+    private static void denied(RoomManager m,UUID actor,Command c){check(!m.execute(actor,c).isEmpty(),"unexpected success "+c.action());}
+    private static RoomManager manager(AtomicLong clock){var m=new RoomManager(clock::get);m.connect(A,"Host");m.connect(B,"Friend");m.connect(C,"Guest");return m;}
+    private static UUID create(RoomManager m,UUID host,int cap,Permission p,String pin){ok(m,host,Command.of(Action.CREATE).settings("Fixture room",cap,p,pin));return room(m,host).id();}
+    private static Room room(RoomManager m,UUID id){return m.snapshot(id,"",0).room();}
+    private static Command join(UUID id,String pin){return Command.of(Action.JOIN).target(id).settings(null,0,null,pin);}
+    public static void lifecycle(){
+        var now=new AtomicLong(1000);var m=manager(now);UUID r=create(m,A,3,Permission.ALLOW,"0505");
+        denied(m,B,join(r,"505"));ok(m,B,join(r,"0505"));ok(m,C,join(r,"0505"));
+        check(room(m,A).members().size()==3,"join");
+        denied(m,A,Command.of(Action.SETTINGS).settings("New",2,Permission.ALLOW,null));
+        ok(m,A,Command.of(Action.SETTINGS).settings("New",3,Permission.APPROVAL_REQUIRED,"123456"));
+        check(room(m,B).name().equals("New")&&room(m,C).protectedRoom(),"settings update");
+        ok(m,A,Command.of(Action.TRANSFER).target(B));denied(m,A,Command.of(Action.CLOSE).flag(true));
+        ok(m,B,Command.of(Action.KICK).target(C));check(room(m,C)==null,"kick");
+        denied(m,C,Command.of(Action.ADD).track(TRACK));
+        denied(m,C,join(r,"0505"));ok(m,C,join(r,"123456"));
+        ok(m,B,Command.of(Action.LEAVE));check(room(m,A).host().equals(A),"oldest active host");
+        denied(m,A,Command.of(Action.CLOSE));ok(m,A,Command.of(Action.CLOSE).flag(true));
+        check(room(m,C)==null&&m.snapshot(A,"",0).rooms().isEmpty(),"closure");
+    }
+    public static void permissions(){
+        var now=new AtomicLong();var m=manager(now);UUID r=create(m,A,3,Permission.APPROVAL_REQUIRED,"");
+        ok(m,B,join(r,""));ok(m,C,join(r,""));
+        var cmd=Command.of(Action.ADD).track(TRACK);ok(m,B,cmd);ok(m,B,cmd);
+        Room a=room(m,A);check(a.queue().isEmpty()&&a.current()==null&&a.requests().size()==1,"approval/idempotency");
+        check(room(m,C).requests().isEmpty(),"request privacy");
+        UUID req=a.requests().getFirst().id();denied(m,B,Command.of(Action.APPROVE).target(req));
+        ok(m,A,Command.of(Action.SETTINGS).settings("New",3,Permission.ALLOW,null));
+        check(room(m,A).requests().size()==1,"pending kept");
+        ok(m,A,Command.of(Action.APPROVE).target(req));denied(m,A,Command.of(Action.APPROVE).target(req));
+        check(room(m,B).playing()&&room(m,B).current().track().equals(TRACK),"approved starts");
+        ok(m,A,Command.of(Action.SETTINGS).settings("New",3,Permission.APPROVAL_REQUIRED,null));
+        ok(m,B,Command.of(Action.ADD).track(SECOND));UUID req2=room(m,A).requests().getFirst().id();
+        ok(m,A,Command.of(Action.REJECT).target(req2));check(room(m,B).requests().isEmpty(),"rejected");
+        ok(m,B,Command.of(Action.ADD).track(TRACK));
+        ok(m,A,Command.of(Action.SETTINGS).settings("New",3,Permission.DENY,null));
+        check(room(m,B).requests().isEmpty(),"pending cancelled");
+        denied(m,B,Command.of(Action.ADD).track(TRACK));
+        ok(m,A,Command.of(Action.ADD).track(SECOND));
+        denied(m,B,Command.of(Action.NEXT));denied(m,B,Command.of(Action.REMOVE).target(room(m,A).queue().getFirst().id()));
+        ok(m,A,Command.of(Action.SETTINGS).settings("New",3,Permission.ALLOW,null));
+        ok(m,C,Command.of(Action.ADD).track(TRACK));UUID last=room(m,A).queue().getLast().id();
+        ok(m,A,Command.of(Action.MOVE).target(last).value(0));check(room(m,C).queue().getFirst().id().equals(last),"move");
+        ok(m,C,Command.of(Action.REMOVE).target(last));check(room(m,A).queue().size()==1,"own removal");
+    }
+    public static void synchronization(){
+        var now=new AtomicLong(1000);var m=manager(now);UUID r=create(m,A,3,Permission.ALLOW,"");
+        ok(m,A,Command.of(Action.ADD).track(TRACK));ok(m,A,Command.of(Action.ADD).track(SECOND));now.addAndGet(90_000);
+        ok(m,B,join(r,""));Room b=room(m,B);check(b.positionMs()==90_000,"late join");
+        check(PlaybackSync.position(b,50_000,50_200,100)==90_300,"monotonic clock compensation");
+        ok(m,A,Command.of(Action.PAUSE));now.addAndGet(10_000);check(room(m,B).positionMs()==90_000&&!room(m,B).playing(),"pause");
+        ok(m,A,Command.of(Action.SEEK).value(170_000));ok(m,A,Command.of(Action.RESUME));now.addAndGet(10_000);m.tick();
+        check(room(m,B).current().track().equals(SECOND)&&room(m,B).positionMs()==0,"automatic transition");
+        ok(m,A,Command.of(Action.PREVIOUS).flag(true));check(room(m,B).current().track().equals(TRACK),"previous");
+        ok(m,A,Command.of(Action.NEXT));now.addAndGet(60_000);m.tick();
+        check(room(m,B).current()==null&&!room(m,B).playing(),"end idle");
+        check(!PlaybackSync.seek(1000,900,false,5)&&!PlaybackSync.seek(2000,1300,false,1)&&PlaybackSync.seek(2000,1300,false,2)&&PlaybackSync.seek(2000,0,false,0),"drift thresholds");
+        check(!PlaybackSync.accepts(42,41)&&PlaybackSync.accepts(42,42),"stale");
+    }
+    public static void reconnect(){
+        var now=new AtomicLong();var m=manager(now);UUID r=create(m,A,3,Permission.ALLOW,"1234");
+        ok(m,B,join(r,"1234"));ok(m,C,join(r,"1234"));ok(m,A,Command.of(Action.ADD).track(TRACK));
+        m.disconnect(A);now.addAndGet(20_000);m.tick();check(room(m,B).host().equals(A)&&room(m,B).positionMs()==20_000,"host outage continuity");
+        m.connect(A,"Host");check(room(m,A).id().equals(r),"resume without PIN");
+        m.disconnect(A);now.addAndGet(30_000);m.tick();check(room(m,B).host().equals(B)&&room(m,B).positionMs()==50_000,"host transfer");
+        m.connect(A,"Host");check(room(m,A)==null,"expired seat");
+        ok(m,A,join(r,"1234"));check(room(m,A).host().equals(B),"original not re-promoted");
+        m.disconnect(A);m.disconnect(B);m.disconnect(C);now.addAndGet(30_000);m.tick();m.connect(A,"Host");
+        check(m.snapshot(A,"",0).rooms().isEmpty(),"empty room resources released");
+    }
+    public static void security(){
+        var now=new AtomicLong();var m=manager(now);UUID r=create(m,A,2,Permission.ALLOW,"050505");
+        denied(m,B,Command.of(Action.CREATE).settings("Bad",8,Permission.ALLOW,"abc!"));
+        for(int i=0;i<5;i++)denied(m,B,join(r,"0000"));denied(m,B,join(r,"050505"));
+        now.addAndGet(60_001);ok(m,B,join(r,"050505"));
+        denied(m,C,join(r,"050505"));denied(m,C,Command.of(Action.SEEK).value(1));
+        denied(m,B,Command.of(Action.ADD).track(new Track("https://evil","X","X","",1000)));
+        denied(m,B,Command.of(Action.ADD).track(new Track(TRACK.uri(),"X","X","",0)));
+        denied(m,A,Command.of(Action.SETTINGS).settings("a\n",2,Permission.ALLOW,null));
+        denied(m,UUID.randomUUID(),Command.of(Action.LIST));
+        // Limit 100 pending, never silently drop a track or exceed bounds.
+        for(int i=0;i<21;i++){for(int j=0;j<5;j++)ok(m,A,Command.of(Action.ADD).track(TRACK));now.addAndGet(10_000);if(i==19)break;}
+        ok(m,A,Command.of(Action.ADD).track(TRACK));denied(m,A,Command.of(Action.ADD).track(TRACK));
+        check(room(m,A).queue().size()==100,"queue bound");
+    }
+    public static void socialAndSwitch(){
+        var now=new AtomicLong();var m=manager(now);UUID r=create(m,A,3,Permission.ALLOW,""),other=create(m,C,2,Permission.ALLOW,"0012");
+        ok(m,B,Command.of(Action.FRIEND).target(A));check(m.snapshot(B,"",0).rooms().stream().filter(d->d.id().equals(r)).findFirst().orElseThrow().friend(),"friend filter");
+        ok(m,A,Command.of(Action.INVITE).target(B));check(m.snapshot(B,"",0).invites().size()==1,"invite");
+        ok(m,B,join(r,""));denied(m,B,join(other,"0012"));denied(m,B,join(other,"1111").flag(true));
+        check(room(m,B).id().equals(r),"failed switch lost membership");ok(m,B,join(other,"0012").flag(true));check(room(m,B).id().equals(other),"switch");
+    }
+    public static void concurrentLastSeat()throws Exception{
+        var now=new AtomicLong();var m=manager(now);UUID r=create(m,A,2,Permission.ALLOW,"");
+        try(var pool=Executors.newFixedThreadPool(2)){
+            var gate=new CountDownLatch(1);
+            var b=pool.submit(()->{gate.await();return m.execute(B,join(r,""));});
+            var c=pool.submit(()->{gate.await();return m.execute(C,join(r,""));});gate.countDown();
+            check(b.get().isEmpty()!=c.get().isEmpty(),"race admitted two or zero");
+        }
+        check(room(m,A).members().size()==2,"last seat size");
+    }
+    public static void load(){
+        var now=new AtomicLong();var m=new RoomManager(now::get);long start=System.nanoTime();
+        // 1000 authenticated sessions, 32-player room groups; simulated 24h churn, not a real soak.
+        List<UUID> ids=new ArrayList<>();for(int i=0;i<1000;i++){UUID id=new UUID(0,i+1);ids.add(id);m.connect(id,"Player"+i);}
+        for(int i=0;i<ids.size();i+=32){UUID host=ids.get(i),r=create(m,host,32,Permission.ALLOW,"");for(int j=i+1;j<Math.min(i+32,ids.size());j++)ok(m,ids.get(j),join(r,""));ok(m,host,Command.of(Action.ADD).track(TRACK));}
+        for(int h=0;h<24;h++){now.addAndGet(3_600_000);m.tick();for(int i=0;i<ids.size();i+=32)ok(m,ids.get(i),Command.of(Action.ADD).track(TRACK));}
+        for(UUID id:ids)m.disconnect(id);now.addAndGet(31_000);m.tick();m.connect(A,"Host");check(m.snapshot(A,"",0).rooms().isEmpty(),"load cleanup");
+        long ms=(System.nanoTime()-start)/1_000_000;
+        System.out.println("Room core 1000 sessions / 24 simulated hours: "+ms+" ms");
+        check(ms<10_000,"room model performance regression");
+    }
+    public static void main(String[] args)throws Exception{
+        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();concurrentLastSeat();load();
+        System.out.println("PASS: 8 music-room behavioral scenarios");
+    }
+}

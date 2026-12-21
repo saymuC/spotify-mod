@@ -30,10 +30,12 @@ public class SpotifyModClient implements ClientModInitializer {
 		registerCommands();
 		registerAutoConnect();
 		SpotifyKeys.register();
+        PartyClient.register();
 		MiniPlayers.register(spotify, preferences);
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {spotify.close();preferences.close();});
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			spotify.tick();
+            PartyClient.get().tick();
             showConnectionNotice(client);
 			SpotifyKeys.tick(client, spotify, preferences);
 			if (MiniPlayers.needsCover(client, spotify, preferences.get())) spotify.ensureCover();

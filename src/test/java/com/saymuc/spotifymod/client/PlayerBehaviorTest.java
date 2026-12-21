@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import java.time.Duration;
 
 class PlayerBehaviorTest {
+    @Test void transparentAndTransport(){PlayerBehaviorChecks.transparentAndTransport();}
     @Test void shortcutLabelPreferences(){PlayerBehaviorChecks.shortcutLabelPreferences();}
     @Test void connectionNoticeOrdering(){PlayerBehaviorChecks.connectionNoticeOrdering();}
     @Test void autoplayRecoveryAfterOutage(){PlayerBehaviorChecks.autoplayRecoveryAfterOutage();}

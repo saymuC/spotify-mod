@@ -11,5 +11,6 @@ public class SpotifyMod implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		LOGGER.info("Spotify Mod initialised");
+		com.saymuc.spotifymod.party.RoomServer.register();
 	}
 }
