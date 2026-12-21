@@ -64,7 +64,7 @@ public class SpotifyScreen extends Screen {
 	private List<SearchItem> libraryItems = List.of();
 	private LookupResult.Status libraryStatus = LookupResult.Status.SUCCESS;
 	private boolean libraryLoading;
-	private boolean connectedWidgets;
+	private boolean connectedWidgets, premiumWidgets;
 	private String status = "";
 
 	private Mode mode = Mode.SEARCH;
@@ -123,6 +123,7 @@ public class SpotifyScreen extends Screen {
 	@Override
 	protected void init() {
         partyWidgets=PartyClient.get().active();
+        premiumWidgets=spotify.hasPremium();
         if(partyWidgets&&!spotify.hasPremium()&&mode!=Mode.SEARCH){mode=Mode.SEARCH;results=List.of();searchText="";}
 		if (list != null) preservedScroll = list.scrollAmount();
 		left = MARGIN;
@@ -203,7 +204,7 @@ public class SpotifyScreen extends Screen {
 			searchBox.setValue(searchText);
 			searchBox.setResponder(s -> searchText = s);
 			this.addRenderableWidget(searchBox);
-			this.addRenderableWidget(Button.builder(Component.literal("Buscar"), b -> doSearch())
+			this.addRenderableWidget(Button.builder(Component.literal(PartyClient.get().active()&&!spotify.hasPremium()?"Enviar":"Buscar"), b -> doSearch())
 					.bounds(right - 60, searchY, 60, 20).build());
 		} else if (mode == Mode.PLAYLIST) {
 			playlistPlay=addRenderableWidget(Button.builder(Component.literal("▶"), b -> playOpenPlaylist(false))
@@ -476,7 +477,7 @@ public class SpotifyScreen extends Screen {
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		// Login/disconnect can finish while this screen is open.
-		if (connectedWidgets != (spotify.playerMenusAllowed())||partyWidgets!=PartyClient.get().active()) rebuildWidgets();
+		if (connectedWidgets != (spotify.playerMenusAllowed())||partyWidgets!=PartyClient.get().active()||premiumWidgets!=spotify.hasPremium()) rebuildWidgets();
 		if (!connectedWidgets) {
 			graphics.fill(left, PANEL_TOP, right, PANEL_TOP + PANEL_H, 0x90000000);
 
@@ -654,21 +655,21 @@ public class SpotifyScreen extends Screen {
 		@Override
 		public void onRelease(MouseButtonEvent event) {
 			userSeeking = false;
-			long duration = spotify.state().durationMs();
+			long duration = spotify.viewState().durationMs();
 			if (duration > 0) spotify.seek((long) (this.value * duration));
 			super.onRelease(event);
 		}
 
 		@Override
 		protected void updateMessage() {
-			long duration = spotify.state().durationMs();
+			long duration = spotify.viewState().durationMs();
 			setMessage(Component.literal(time((long) (this.value * duration)) + " / " + time(duration)));
 		}
 
 		private void sync() {
 			if (userSeeking) return;
-			long duration = spotify.state().durationMs();
-			setValue(duration > 0 ? (double) spotify.framePositionMs() / duration : 0);
+			long duration = spotify.viewState().durationMs();
+			setValue(duration > 0 ? (double) (PartyClient.get().active()&&!spotify.hasPremium()?PartyClient.get().position():spotify.framePositionMs()) / duration : 0);
 		}
 	}
 

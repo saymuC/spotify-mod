@@ -64,11 +64,12 @@ public final class RoomManager {
     public synchronized void connect(UUID id,String name){
         Session s=sessions.computeIfAbsent(id,k->new Session(id,clean(name,32)));
         if(!s.connected&&clock.getAsLong()-s.offlineAt>=GRACE_MS)leave(s,false);
+        if(!s.connected)s.ineligibleAt=clock.getAsLong();
         s.name=clean(name,32);if(savedFriends.containsKey(id))s.friends.addAll(savedFriends.get(id));s.connected=true;s.status=s.premium?Status.CONNECTED:Status.GUEST;s.offlineAt=0;dirty.add(id);changed(room(s));
     }
     public synchronized void disconnect(UUID id){
         Session s=sessions.get(id);if(s==null||!s.connected)return;
-        s.connected=false;s.offlineAt=clock.getAsLong();s.status=Status.RECONNECTING;changed(room(s));
+        s.connected=false;s.offlineAt=clock.getAsLong();s.premium=false;s.ineligibleAt=s.offlineAt;s.status=Status.RECONNECTING;changed(room(s));
     }
     public synchronized void tick(){
         long now=clock.getAsLong();
