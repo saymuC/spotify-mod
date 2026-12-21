@@ -291,7 +291,7 @@ final class MusicRoomsScreen extends Screen {
             }
             case ROOM -> {
                 Room r=party.room();if(r==null)break;
-                text(g,r.members().size()+"/"+r.capacity()+" · "+(r.protectedRoom()?"Protegida":"Pública")+(SpotifyModClient.spotify().hasPremium()?"":" · "+party.localAudioLabel()),x+8,y+22,MUTED,w-16);
+                text(g,!party.relayMessage().isBlank()?party.relayMessage():r.members().size()+"/"+r.capacity()+" · "+(r.protectedRoom()?"Protegida":"Pública")+(SpotifyModClient.spotify().hasPremium()?"":" · "+party.localAudioLabel()),x+8,y+22,MUTED,w-16);
                 int top=y+26;int tw=x+w-10-queueX;
                 if(r.current()!=null){
                     var track=r.current().track();cover(g,track,queueX,top+2,23);

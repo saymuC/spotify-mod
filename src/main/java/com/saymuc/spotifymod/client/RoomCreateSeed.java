@@ -7,9 +7,11 @@ final class RoomCreateSeed {
     private RoomCreateSeed(){}
     static Command apply(Command create,PlaybackState local,long position){
         if(create.action()!=Action.CREATE||create.track()!=null||local.uri().isEmpty())return create;
-        if(!local.uri().matches("spotify:track:[0-9A-Za-z]{22}")||local.durationMs()<1000||local.durationMs()>86_400_000)
-            throw new IllegalArgumentException("Aguarde a música carregar ou pare a faixa antes de criar a sala.");
         if(local.buffering())throw new IllegalArgumentException("Aguarde a música carregar antes de criar a sala.");
+        if(!local.uri().matches("spotify:track:[0-9A-Za-z]{22}")||local.durationMs()<1000||local.durationMs()>86_400_000){
+            if(!local.playing())return create; // Paused unsupported media does not block an empty room.
+            throw new IllegalArgumentException("A faixa atual não está pronta ou não é compatível; pause ou escolha uma música.");
+        }
         String cover=local.coverId();
         String art=cover!=null&&cover.matches("[0-9a-fA-F]{40,64}")?"https://i.scdn.co/image/"+cover:"";
         return create.track(new Track(local.uri(),local.title(),local.artist(),art,local.durationMs()))

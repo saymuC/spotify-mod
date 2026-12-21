@@ -83,7 +83,7 @@ final class PartyClient {
         relayEpoch=response.epoch();relayLastResponse=now();relayUnhealthy=false;relayMessage="";
         receive(response.snapshot());
     }
-    private void relayFailure(String message){relayMessage=message;advertisedPremium=null;}
+    private void relayFailure(String message){if(relayMessage.isBlank()&&active())notice(message);relayMessage=message;advertisedPremium=null;}
 
     Snapshot snapshot(){return snapshot;}
     Room room(){return snapshot==null?null:snapshot.room();}

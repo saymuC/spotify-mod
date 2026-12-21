@@ -72,10 +72,10 @@ final class RoomLocalAudio {
         if(newer!=null&&!newer.uri().equals(t.uri())){release();uri="";state=State.IDLE;return;}
         try{
             long desired=Math.max(0,Math.min(voice.duration(),t.position()+(t.playing()?Math.max(0,now-t.receivedMs()):0)));
-            if(sequence!=t.sequence()||Math.abs(desired-voice.position())>750)voice.seek(desired);
+            if(sequence!=t.sequence()||Math.abs(desired-voice.position())>(t.playing()&&!voice.playing()?150:750))voice.seek(desired);
             sequence=t.sequence();
             voice.volume(VolumeSteps.clamp(t.volume()));
-            voice.play(t.playing()&&desired<voice.duration());
+            voice.play(t.playing()&&t.volume()>0&&desired<voice.duration());
             state=State.READY;
         }catch(RuntimeException e){release();retryAt=now+5000;state=State.UNAVAILABLE;}
     }
@@ -100,10 +100,15 @@ final class RoomLocalAudio {
         }finally{if(!good)in.close();}
     }
     private static Voice openClip(Path file,long expected)throws Exception{
-        Clip clip=AudioSystem.getClip();boolean ok=false;
+        // Reject malformed files before touching the sound device; report device failures separately.
         try(AudioInputStream in=validated(file,expected)){
+            Clip clip;
+            try{clip=AudioSystem.getClip();}
+            catch(IllegalArgumentException e){throw new LineUnavailableException("No compatible output mixer");}
+            boolean ok=false;
+            try{
             clip.open(in);
-            if(!clip.isControlSupported(FloatControl.Type.MASTER_GAIN))throw new IllegalArgumentException("Mixer has no volume control");
+            if(!clip.isControlSupported(FloatControl.Type.MASTER_GAIN))throw new LineUnavailableException("Mixer has no volume control");
             FloatControl gain=(FloatControl)clip.getControl(FloatControl.Type.MASTER_GAIN);ok=true;
             return new Voice(){
                 public long position(){return clip.getMicrosecondPosition()/1000;}
@@ -115,6 +120,7 @@ final class RoomLocalAudio {
                     if(clip.isControlSupported(BooleanControl.Type.MUTE))((BooleanControl)clip.getControl(BooleanControl.Type.MUTE)).setValue(p==0);}
                 public void close(){clip.stop();clip.close();}
             };
-        }finally{if(!ok)clip.close();}
+            }finally{if(!ok)clip.close();}
+        }
     }
 }

@@ -27,6 +27,8 @@ public final class RoomLocalAudioChecks {
         check(command.track().uri().equals(URI)&&command.value()==42_000&&command.flag(),"capture native timeline");
         check(command.track().art().startsWith("https://i.scdn.co/image/"),"cover conversion");
         check(!RoomCreateSeed.apply(c,state.withPlaying(false),42_000).flag(),"preserve paused state");
+        check(RoomCreateSeed.apply(c,PlaybackState.EMPTY.withUri("spotify:episode:fixture"),0)==c,"paused unsupported media does not block room");
+        try{RoomCreateSeed.apply(c,PlaybackState.EMPTY.withUri("spotify:episode:fixture").withPlaying(true),0);throw new AssertionError("active unsupported media accepted");}catch(IllegalArgumentException expected){}
         UUID self=UUID.randomUUID();
         Room r=new Room(UUID.randomUUID(),"Name",self,8,Permission.ALLOW,false,1,1,
             new Entry(UUID.randomUUID(),self,"Host",command.track()),true,42_000,java.util.List.of(),java.util.List.of(),java.util.List.of(),java.util.List.of());
@@ -51,6 +53,10 @@ public final class RoomLocalAudioChecks {
             check(voice.at==500&&voice.playing&&voice.volume==35&&player.state()==RoomLocalAudio.State.READY,"local playback");
             player.apply(new RoomLocalAudio.Target(URI,2000,1200,false,2,1200,0),1200);
             check(voice.at==1200&&!voice.playing&&voice.volume==0,"pause seek mute");
+            player.apply(new RoomLocalAudio.Target(URI,2000,1300,true,3,1250,0),1250);
+            check(!voice.playing,"zero volume suspends mixer output");
+            player.apply(new RoomLocalAudio.Target(URI,2000,1800,true,3,1500,20),1500);
+            check(voice.at==1800&&voice.playing,"unmute realigns to room clock");
             player.apply(new RoomLocalAudio.Target("",0,0,false,-1,0,0),1300);
             check(voice.closed&&player.state()==RoomLocalAudio.State.IDLE,"release on leave");
             Files.delete(file);
