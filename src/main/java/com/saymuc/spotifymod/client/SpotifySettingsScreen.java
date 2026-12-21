@@ -45,7 +45,7 @@ final class SpotifySettingsScreen extends Screen {
             store.update(p -> p.withScreenPlayer(!p.screenPlayerEnabled())); refresh();
         }).bounds(x + half + 4, y + 58, w - half - 4, 20).build());
         format = addRenderableWidget(Button.builder(Component.empty(), b -> {
-            store.update(p -> p.withProfile(p.profile().withFormat(next(p.format(), PlayerPreferences.Format.values()), p.profile().scale()))); refresh();
+            saveName(); minecraft.setScreen(new HudFormatsScreen(this));
         }).bounds(x, y + 82, half, 20).build());
         size = addRenderableWidget(Button.builder(Component.empty(), b -> {
             store.update(p -> p.withAppearance(p.format(), next(p.size(), PlayerPreferences.Size.values()))); refresh();
@@ -72,7 +72,7 @@ final class SpotifySettingsScreen extends Screen {
         hud.setMessage(Component.literal("HUD: " + on(p.hudEnabled())));
         overlays.setMessage(Component.literal("Menus: " + on(p.screenPlayerEnabled())));
         format.setMessage(Component.literal("Formato: " + switch (p.format()) {
-            case COMPACT -> "Compacto"; case WIDE -> "Faixa"; case CARD -> "Cartão"; case SIMPLE -> "Simples";
+            case COMPACT -> "Compacto"; case WIDE -> "Faixa"; case CARD -> "Cartão"; case SIMPLE -> "Simples"; case CUSTOM -> p.profile().name();
         }));
         size.setMessage(Component.literal("Tamanho: " + Math.round(p.profile().scale()*100) + "%"));
         lyrics.setMessage(Component.literal("Letras: " + on(p.lyricsEnabled())));

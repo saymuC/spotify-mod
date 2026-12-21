@@ -39,6 +39,15 @@ final class HudProfileJson {
                 || !obj.get("scale").getAsJsonPrimitive().isNumber() || !Double.isFinite(obj.get("scale").getAsDouble()))
             throw new IllegalArgumentException("scale");
         validateAppearance(obj);
+        if(obj.has("canvas")&&!obj.get("canvas").isJsonNull()){
+            var c=obj.getAsJsonObject("canvas");
+            for(String field:new String[]{"width","height"}){
+                var v=c.get(field);
+                if(v==null||!v.isJsonPrimitive()||!v.getAsJsonPrimitive().isNumber()
+                        ||!Double.isFinite(v.getAsDouble())||v.getAsDouble()!=Math.rint(v.getAsDouble())
+                        ||v.getAsDouble()<1||v.getAsDouble()>4096)throw new IllegalArgumentException("canvas");
+            }
+        }
         if(obj.has("savedFormats")&&!obj.get("savedFormats").isJsonNull()) {
             var saved=obj.getAsJsonObject("savedFormats");
             if(saved.size()>PlayerPreferences.Format.values().length-1)throw new IllegalArgumentException("savedFormats");

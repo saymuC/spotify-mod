@@ -511,8 +511,9 @@ public class SpotifyScreen extends Screen {
 		}
 		graphics.drawString(this.font, Component.literal(trim(state.title(), maxW)), tx, cy + 12, 0xFFFFFFFF);
 		graphics.drawString(this.font, Component.literal(trim(state.artist(), maxW)), tx, cy + 24, 0xFFA0A0A0);
-		if (state.buffering())
-			graphics.drawString(this.font, Component.literal("Carregando..."), tx, cy + 36, 0xFFFFC04D);
+		String health=spotify.connectionStatus();
+        if(!health.isBlank()||state.buffering())
+            graphics.drawString(this.font, Component.literal(trim(health.isBlank()?"Carregando...":health,Math.max(0,maxW))), tx, cy + 36, 0xFFFFC04D);
 		renderLyrics(graphics, state);
 	}
 

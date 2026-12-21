@@ -42,7 +42,7 @@ public record Lyrics(String uri, boolean searching, List<Line> lines, boolean fa
 	public static final Lyrics NONE = new Lyrics("", false, List.of());
 
 	private static final String LRCLIB = "https://lrclib.net/api";
-	private static final OkHttpClient HTTP = new OkHttpClient();
+	private static final OkHttpClient HTTP = new OkHttpClient.Builder().callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build();
 	/** LRCLIB asks callers to identify themselves. */
 	private static final String USER_AGENT = "minecraft-spotify-mod/0.1";
 	/** How long the rise from one line to the next takes. Short, like Spotify's slide. */
@@ -188,7 +188,9 @@ public record Lyrics(String uri, boolean searching, List<Line> lines, boolean fa
 			ResponseBody body = response.body();
 			if (response.code() == 404) return null;
 			if (response.code() != 200 || body == null) throw new IOException("LRCLIB HTTP " + response.code());
-			return JsonParser.parseString(body.string());
+			byte[] raw=body.byteStream().readNBytes(512*1024+1);
+            if(raw.length>512*1024)throw new IOException("LRCLIB response too large");
+            return JsonParser.parseString(new String(raw,StandardCharsets.UTF_8));
 		}
 	}
 

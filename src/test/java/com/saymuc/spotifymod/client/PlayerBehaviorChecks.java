@@ -173,7 +173,7 @@ public final class PlayerBehaviorChecks {
                     }
                     eq(PanelLayout.Action.DRAG, p.action(p.x() + 5 * p.scale(), p.y() + 5 * p.scale()));
                     var bar = t.progress();
-                    eq(PanelLayout.Action.SEEK, p.action(p.x() + (bar.x() + 1) * p.scale(), p.y() + (bar.y() + 1) * p.scale()));
+                    if(t.visible(HudProfile.Element.PROGRESS))eq(PanelLayout.Action.SEEK, p.action(p.x() + (bar.x() + 1) * p.scale(), p.y() + (bar.y() + 1) * p.scale()));
                     check(Math.abs(p.seekFraction(p.x() + (bar.x() + bar.w() / 2.0) * p.scale()) - .5) < 1e-8, "Seek mismatch");
                     check(!p.contains(p.x() - 1, p.y()), "Outside hit was intercepted");
                 }
@@ -280,8 +280,65 @@ public final class PlayerBehaviorChecks {
         eq(120_000L, count);
     }
 
+    static void nextLyricsCache() {
+        var cache=new TrackCache<String>();
+        var a=cache.begin("a",0);check(a!=null,"No request");eq(null,cache.begin("a",0));
+        var b=cache.begin("b",0);check(b!=null,"No next request");eq(null,cache.begin("c",0));
+        check(cache.complete(b,"prefetched",false,10),"Prefetch lost");eq("prefetched",cache.get("b",11));
+        eq(null,cache.begin("b",12));cache.complete(a,"unavailable",true,10);
+        eq("unavailable",cache.get("a",TrackCache.FAILURE_TTL));eq(null,cache.get("a",TrackCache.FAILURE_TTL+10));
+        eq(null,cache.get("b",TrackCache.TTL+10));
+        var old=cache.begin("old",TrackCache.TTL+11);cache.clear();
+        check(!cache.complete(old,"stale",false,TrackCache.TTL+12),"World leak");eq(null,cache.get("old",TrackCache.TTL+12));
+        for(int i=0;i<40;i++){var ticket=cache.begin("track"+i,0);check(cache.complete(ticket,"ok",false,0),"Cache full");}
+        eq(null,cache.get("track0",1));eq("ok",cache.get("track39",1));
+    }
+    static void windowAndRecovery() {
+        var queue=new java.util.ArrayList<String>();
+        var list=java.util.stream.IntStream.range(0,2000).mapToObj(i->"spotify:track:"+i).toList();
+        var window=new PlaylistWindow(list);
+        window.appendNext(queue::add);window.appendNext(queue::add);eq(java.util.List.of(list.get(1)),queue);
+        window.observed(list.get(0),queue::add);eq(1,queue.size());
+        for(int i=1;i<list.size();i++)window.observed(list.get(i),queue::add);
+        eq(list.subList(1,list.size()),queue);eq("",window.upcoming());
+        window.observed("external",queue::add);eq(false,window.active());
+        var duplicate=new PlaylistWindow(java.util.List.of("a","a","b"));
+        queue.clear();duplicate.appendNext(queue::add);duplicate.observed("a",queue::add);duplicate.observed("a",queue::add);eq(java.util.List.of("a","b"),queue);
+        var recovery=new PlaybackRecovery();String uri=list.getFirst();
+        recovery.loading(0);eq(false,recovery.stalled(PlaybackRecovery.LOAD_TIMEOUT-1));eq(true,recovery.stalled(PlaybackRecovery.LOAD_TIMEOUT));eq(false,recovery.stalled(PlaybackRecovery.LOAD_TIMEOUT+1));
+        recovery.failed(uri,123,0);recovery.dropped();eq(null,recovery.poll(999_000_000_000L));recovery.established(10_000_000_000L);
+        eq(null,recovery.poll(14_999_999_999L));eq(new PlaybackRecovery.Retry(uri,123),recovery.poll(15_000_000_000L));
+        recovery.failed(uri,0,15_000_000_000L);eq(null,recovery.poll(24_999_999_999L));check(recovery.poll(25_000_000_000L)!=null,"Second retry missing");
+        recovery.failed(uri,0,25_000_000_001L);eq(true,recovery.exhausted());eq(null,recovery.poll(Long.MAX_VALUE));recovery.finished();eq(false,recovery.exhausted());
+        recovery.failed(uri,1,0);recovery.cancel();eq(null,recovery.poll(30_000_000_000L));
+        recovery.panic(uri,123,0,false);eq(null,recovery.poll(30_000_000_000L));
+        recovery.panic(uri,123,0,true);
+        var retry=recovery.poll(5_000_000_000L);check(retry!=null,"Panic while playing did not recover");
+        for(int i=0;i<5;i++){recovery.defer(retry,(i+1)*5_000_000_000L);retry=recovery.poll((i+2)*5_000_000_000L);check(retry!=null,"Readiness consumed retry");}
+        recovery.finished();eq(false,recovery.waiting());
+    }
+    static void customCanvasAndPalette() {
+        var p=HudProfile.custom("Meu formato");var t=PanelLayout.template(p);
+        for(var e:HudProfile.Element.values())eq(false,t.visible(e));
+        for(var e:new HudProfile.Element[]{HudProfile.Element.COVER,HudProfile.Element.TITLE,HudProfile.Element.PLAY}){
+            var b=PanelLayout.showBox(p,e);p=p.withBox(e,b);
+        }
+        t=PanelLayout.template(p);var cover=t.rect(HudProfile.Element.COVER);var title=t.rect(HudProfile.Element.TITLE);
+        check(cover.x()+cover.w()<=title.x()||title.x()+title.w()<=cover.x()||cover.y()+cover.h()<=title.y()||title.y()+title.h()<=cover.y(),"Unexpected overlap");
+        var oldTitle=t.box(HudProfile.Element.TITLE);
+        var colliding=oldTitle.move(t.box(HudProfile.Element.COVER).x(),t.box(HudProfile.Element.COVER).y());
+        var fitted=PanelLayout.fitBox(p,HudProfile.Element.TITLE,colliding);
+        check(!fitted.equals(colliding),"No attempt to avoid overlapping an element");
+        var elements=p.elements();p=p.withCanvas(320,240);t=PanelLayout.template(p);eq(elements,p.elements());eq(320,t.width());eq(240,t.height());
+        for(var e:HudProfile.Element.values()){var r=t.rect(e);check(r.x()>=0&&r.y()>=0&&r.x()+r.w()<=t.width()&&r.y()+r.h()<=t.height(),"Clipped element");}
+        eq(96,p.withCanvas(-5,999).canvas().width());eq(240,p.withCanvas(-5,999).canvas().height());
+        eq(0xFFFF0000,ColorPickerModel.rgb(0,1,1));eq(0xFFFFFFFF,ColorPickerModel.rgb(.3,0,1));eq(0xFF000000,ColorPickerModel.rgb(.3,1,0));
+        eq(37,ColorPickerModel.cells(8).size());eq(true,ColorPickerModel.hit(0,0,8));eq(false,ColorPickerModel.hit(8,6,8));
+        for(int rgb:new int[]{0xFF123456,0xFF000000,0xFFFFFFFF,0xFFFF0022}){var hsv=ColorPickerModel.hsv(rgb);eq(rgb,ColorPickerModel.rgb(hsv[0],hsv[1],hsv[2]));}
+    }
+
     public static void main(String[] args) {
-        elementColors();playlistQueue();playingIndicator();simpleFormatAndPreservation();playlistCache();
+        nextLyricsCache();windowAndRecovery();customCanvasAndPalette();elementColors();playlistQueue();playingIndicator();simpleFormatAndPreservation();playlistCache();
         previousPress();
         keyPressPolicy();
         preferences();
@@ -291,6 +348,6 @@ public final class PlayerBehaviorChecks {
         resizeAndText();
         long start = System.nanoTime();
         boundedGeometryPerformance();
-        System.out.printf("PASS: 13 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
+        System.out.printf("PASS: 16 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
     }
 }

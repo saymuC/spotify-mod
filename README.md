@@ -76,6 +76,10 @@ the panel. The studio highlights the panel in a central canvas:
   Edits autosave periodically while dragging and when released or leaving the screen.
   Renderer fonts may display some emoji as fallback glyphs; the Unicode text is saved.
 
+**Formatos do miniplayer** also lets you create named custom canvases, starting with no visible elements. Add elements with the checkboxes, move/resize the parent in the studio and edit foreground/background colors using the RGB honeycomb, hue strip, saturation/brightness square or HEX. Custom formats autosave and can be copied/imported as appearance-only JSON. The parent is bounded to 96–320 × 52–240 logical pixels; elements remain relative to the panel. The chat keeps the gameplay HUD visible without capturing chat input.
+
+Lyrics for the native queue's next track are prefetched when lyrics are enabled; current and upcoming lookups use separate workers with a 32-entry, five-minute in-memory cache (30 seconds for transient failures). Disconnect discards the cache. If Spotify transport fails or a load exceeds 45 seconds, the player reports the issue and attempts bounded recovery after connectivity returns. Starting a playlist replenishes one upcoming track at a time to reduce Connect state requests. These measures cannot prevent upstream rate limits or guarantee an audio stream during a network outage.
+
 The **Simples** format defaults to a transparent panel with cover, title, seek bar and animated bars. All four formats share the editor, with independent saved geometry and color overrides per format. Playlist metadata is cached in RAM for three minutes (up to 24 entries / 12,000 rows), never partial errors, and cleared at disconnect.
 
 Profile JSON is versioned, bounded and validates types. It includes only appearance

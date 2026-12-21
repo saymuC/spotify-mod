@@ -143,4 +143,24 @@ class ConfigFileTest {
         Files.writeString(path(), " ".repeat(262145));
         assertThrows(java.io.IOException.class, () -> ConfigFile.read(path()));
     }
+    @Test void customFormatsPersistAndShareIndependently() throws Exception {
+        var d=PlayerPreferences.DEFAULT;
+        var first=HudProfile.custom("Meu painel").withCanvas(260,140)
+                .withBox(HudProfile.Element.TITLE,new HudProfile.Box(.2,.3,.6,.1,true))
+                .withColor(HudProfile.Element.TITLE,false,0x172839);
+        var profiles=d.hudProfiles().add(first);
+        var saved=profiles.active();
+        profiles=profiles.add(HudProfile.custom("Outro painel").withCanvas(105,55));
+        var preferences=d.withProfiles(profiles);
+        ConfigFile.write(path(),preferences);
+        assertEquals(preferences,ConfigFile.read(path()));
+        var exported=HudProfileJson.exportProfile(saved);
+        var imported=HudProfileJson.importProfile(exported);
+        assertNotEquals(saved.id(),imported.id());
+        assertEquals(saved.canvas(),imported.canvas());
+        assertEquals(saved.elements(),imported.elements());
+        assertEquals(saved.colors(),imported.colors());
+        assertEquals(saved,profiles.select(saved.id()).active());
+        assertThrows(IllegalArgumentException.class,()->HudProfileJson.importProfile(exported.replace("\"width\": 260","\"width\": \"bad\"")));
+    }
 }

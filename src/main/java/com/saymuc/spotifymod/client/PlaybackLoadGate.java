@@ -5,7 +5,7 @@ import java.util.concurrent.TimeUnit;
 /** Rejects overlapping loads without blocking the playback worker. */
 final class PlaybackLoadGate {
     enum Decision { STARTED, BUSY, STALLED }
-    private static final long TIMEOUT = TimeUnit.SECONDS.toNanos(15);
+    private static final long TIMEOUT = TimeUnit.SECONDS.toNanos(45);
     private boolean loading;
     private long started;
 
@@ -15,6 +15,8 @@ final class PlaybackLoadGate {
         started = now;
         return Decision.STARTED;
     }
+
+    synchronized void markLoading(long now){if(!loading){loading=true;started=now;}}
 
     synchronized boolean isLoading() { return loading; }
 

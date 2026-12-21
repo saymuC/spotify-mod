@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import java.time.Duration;
 
 class PlayerBehaviorTest {
+    @Test void nextLyricsCache() { PlayerBehaviorChecks.nextLyricsCache(); }
+    @Test void windowAndRecovery() { PlayerBehaviorChecks.windowAndRecovery(); }
+    @Test void customCanvasAndPalette() { PlayerBehaviorChecks.customCanvasAndPalette(); }
     @Test void elementColors() { PlayerBehaviorChecks.elementColors(); }
     @Test void playlistQueue() { PlayerBehaviorChecks.playlistQueue(); }
     @Test void playingIndicator() { PlayerBehaviorChecks.playingIndicator(); }
