@@ -6,9 +6,9 @@ import java.util.UUID;
 /** Only metadata and commands are carried over the Minecraft connection, never audio or account tokens. */
 public final class RoomProtocol {
     private RoomProtocol() {}
-    public static final int VERSION = 2, MAX_COMMAND = 4096, MAX_SNAPSHOT = 196608;
+    public static final int VERSION = 3, MAX_COMMAND = 4096, MAX_SNAPSHOT = 196608;
     public enum Permission { ALLOW, APPROVAL_REQUIRED, DENY }
-    public enum Status { CONNECTED, BUFFERING, SYNCHRONIZING, SYNCHRONIZED, RECONNECTING, UNAVAILABLE, MUTED, GUEST }
+    public enum Status { CONNECTED, BUFFERING, SYNCHRONIZING, SYNCHRONIZED, RECONNECTING, UNAVAILABLE, MUTED, GUEST, LOCAL }
     public enum Action { LIST, CREATE, JOIN, LEAVE, CLOSE, SETTINGS, ADD, REMOVE, MOVE, CLEAR, APPROVE, REJECT,
         PAUSE, RESUME, NEXT, PREVIOUS, SEEK, KICK, TRANSFER, STATUS, FRIEND, UNFRIEND, INVITE, CAPABILITY, BAN, SUGGEST, RESOLVE }
     public record Track(String uri, String title, String artist, String art, long durationMs) {}

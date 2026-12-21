@@ -169,44 +169,95 @@ Use at your own risk, with your own account.
 
 ## Salas de música (experimental)
 
-Instale a mesma versão do mod nos clientes **e no servidor Fabric** (ou use um mundo
-integrado/LAN). Servidores vanilla ou sem o mod **não** suportam salas, mesmo se
-todos os clientes tiverem o mod. Abra **Salas de música** pelo ESC, player ou
-**F7** (configurável no mod e nos Controles do Minecraft). O protocolo de salas
-v2 requer a mesma versão em ambos os lados.
+Abra **Salas de música** pelo ESC, player ou **F7** (configurável no mod e
+nos Controles do Minecraft). O protocolo de salas v3 exige versões compatíveis.
 
-O Host precisa de uma sessão Spotify Premium; cada ouvinte também usa sua própria
-sessão autorizada. Convidados sem conta/Premium podem entrar, acompanhar metadados,
-editar a HUD e sugerir faixas pelo link/URI, mas não recebem áudio. O Host consulta
-a duração/metadados usando sua sessão e aplica a permissão da fila. A resolução é
-limitada a uma sugestão por vez, com expiração e limites de fila. Não há circulação
-de áudio nem credenciais; o servidor recebe apenas comandos e metadados.
-O cliente verifica o atributo de produto informado pelo Spotify; o servidor Minecraft
-recebe uma indicação do cliente, **não** uma prova criptográfica de Premium.
-Clientes modificados podem falsear essa indicação, mas não ganham acesso ao Spotify.
+### Transporte nativo e relay independente
 
-O servidor é a autoridade: criação, senha numérica (PBKDF2 com salt), capacidade,
-fila, aprovação, administração, timestamps monotônicos, revisões e uma reserva
-de reconexão de 30 segundos. Servidores dedicados precisam de autenticação
-Minecraft (online mode). Não compartilhe tokens ou credenciais. As salas são
-temporárias e restritas ao servidor atual; não há backend público entre servidores
-nem integração com amigos Microsoft/Xbox. A aba Amigos usa a lista de jogadores
-marcados pelo próprio jogador durante a execução do serviço (inclusive após reconectar). Os convites são
-enviados através do servidor, sem revelar PIN. A sincronização corrige a posição
-local somente quando necessário; volume é local (controle no player/miniplayer).
-O Host pode expulsar (10 s de bloqueio de reentrada), transferir apenas para um
-participante conectado que informou Premium, ou banir com confirmação. Os banimentos
-são vinculados ao UUID Minecraft do Host e persistidos em `spotify-room-bans.txt`
-na pasta do mundo, inclusive para novas salas dele e após reiniciar o servidor.
-Eles não são globais entre servidores; não há interface de desbanimento nesta versão.
-Se não houver sucessor elegível, a sala é encerrada após a tolerância de reconexão.
+- **Nativo:** a mesma versão do mod nos clientes e no servidor Fabric (ou mundo
+  integrado/LAN). Sem serviço extra. Fabric, sozinho, não conhece os pacotes do mod.
+- **Relay:** funciona independentemente do servidor Minecraft, inclusive vanilla,
+  desde que os jogadores instalem o mod e conectem ao mesmo relay. Não precisa
+  instalar o mod no servidor Minecraft. O relay é um serviço separado que precisa
+  estar em execução, não um serviço público já oferecido pelo projeto.
+  Em Salas de música, selecione **Configurar relay** ou **Relay...**, informe o
+  endereço HTTPS e a chave de acesso. Desative o relay para voltar ao modo nativo.
 
-O teste de integração usa um mundo Minecraft real com metadados sintéticos e
-pacotes Fabric. O modelo de salas é testado também sem o jogo, inclusive
-concorrência, limites e recuperação. Não representa áudio real, latência de rede,
-benchmark de FPS/TPS nem um soak de 24h. A política de uso do Spotify e a
-compatibilidade de reprodução entre contas devem ser verificadas antes de uma
-distribuição pública.
+O relay usa o mesmo modelo de salas, moderação e fila, com mensagens HTTP JSON
+limitadas, polling de 1 s durante a sala, 2 s na lista e timeout de 15 s.
+Só envia nome de exibição, identidade derivada por relay e metadados/comandos
+da sala — nunca áudio, tokens ou senhas Spotify. O endpoint escolhido recebe
+essas informações; use somente relay de confiança. O arquivo
+`config/spotify-mod/room-relay.json` contém chave de acesso e segredo de identidade;
+não publique nem compartilhe esse arquivo. A identidade é autenticada pelo bearer
+aleatório por endpoint, e o nome Minecraft **não** é uma identidade autenticada.
+O diretório é compartilhado por todos usuários do mesmo relay, não filtrado
+automaticamente pelo endereço Minecraft. Banimentos vinculam-se à identidade local
+e ao host e não atravessam relays; reinstalações podem criar nova identidade.
+
+#### Executar o relay
+
+O GitHub Actions publica `spotify-room-relay.jar` separado do mod. Também pode
+gerar com `./gradlew relayJar` (Java 21+), em `build/relay/`.
+Execute no diretório de dados do serviço:
+
+```sh
+# Use uma chave aleatória, secreta, de no mínimo 16 caracteres.
+export SPOTIFY_ROOM_RELAY_KEY="SUA_CHAVE_PRIVADA_AQUI"
+java -jar spotify-room-relay.jar 8788
+```
+
+No PowerShell, use `$env:SPOTIFY_ROOM_RELAY_KEY = "SUA_CHAVE_PRIVADA_AQUI"`.
+O serviço escuta somente em 127.0.0.1. Para jogadores remotos, hospede-o em uma
+máquina acessível, atrás de um proxy HTTPS com certificado válido, limite de
+requisições, limite de corpo de pelo menos 8 KiB e timeout de corpo/resposta
+curto. Encaminhe POST /v1/room para 127.0.0.1:8788, preservando Authorization e
+X-Room-Key. Não exponha a porta HTTP diretamente nem registre cabeçalhos ou
+corpos de autorização. Compartilhe o endereço HTTPS e a chave apenas com
+participantes de confiança. HTTP é aceito pelo cliente exclusivamente em
+localhost para teste. O relay suporta até 256 sessões ativas; reiniciá-lo encerra
+salas temporárias, preservando banimentos no arquivo `spotify-room-bans.txt`.
+
+### Reprodução e áudio local
+
+O Host precisa de uma sessão Spotify Premium. O servidor recebe a indicação de
+produto do cliente, não uma prova criptográfica de Premium. Cada ouvinte Premium
+reproduz na própria sessão Spotify. Criar uma sala importa a música atual,
+posição e estado de pausa/reprodução de forma atômica, evitando parar/recarregar
+a faixa. Se os metadados ainda não estiverem completos, aguarde o carregamento.
+
+Convidados sem Premium podem entrar, acompanhar metadados, editar HUD, sugerir
+faixas e ouvir com uma **gravação local autorizada** da mesma faixa.
+Na sala, acesse **Áudio local → Copiar caminho WAV**. Salve seu arquivo em
+`config/spotify-mod/room-audio/<id Spotify>.wav`.
+O próprio cliente reproduz o WAV: nenhuma transferência de áudio, captura ou
+extração do Spotify. WAV PCM 16-bit mono/stereo, 44,1 ou 48 kHz, até 64 MiB,
+com duração compatível. Para converter uma gravação local que você tem
+autorização para reproduzir, opcionalmente use FFmpeg:
+
+```sh
+ffmpeg -i "minha-gravacao-autorizada.flac" -ar 44100 -ac 2 -c:a pcm_s16le "CAMINHO_COPIADO.wav"
+```
+
+O FFmpeg não é instalado nem executado pelo mod. O modo local não busca
+automaticamente músicas protegidas em outros serviços; se o arquivo estiver
+ausente, incorreto ou não houver dispositivo de áudio compatível, o convidado
+permanece sem áudio. Volume local, pause, seek, troca de faixa e saída são
+sincronizados com a sala sem transmitir áudio. Há um limite de uma faixa aberta
+por cliente, e carregamento fora da thread de renderização.
+
+O Host consulta metadados das sugestões por link/URI e aplica a permissão da fila.
+O servidor é autoridade sobre capacidade, PIN, fila, aprovação, administração,
+timestamps monotônicos e reserva de reconexão. A expulsão bloqueia reentrada por
+10 s; transferência exige indicação Premium e conexão ativa; o banimento persiste
+por host e mundo (modo nativo) ou relay. Sem sucessor elegível, a sala fecha.
+No modo nativo, servidores dedicados precisam de online-mode.
+
+Os testes verificam modelo, importação de faixa, WAV sintético e dispositivo
+simulado, HTTP real em loopback e o cliente Minecraft com fixtures.
+Isso não comprova reprodução real Spotify Premium, saída sonora de um dispositivo
+específico ou sincronização de várias pessoas pela internet. A licença de cada
+gravação e a disponibilidade do relay precisam ser verificadas.
 
 ### Editor e recuperação
 

@@ -15,7 +15,21 @@ repositories {
 	maven { url = 'https://jitpack.io' }
 }
 
+// The relay is a stock Java service, intentionally not part of the Minecraft mod JAR.
+sourceSets {
+    relay {
+        java.srcDirs = ['src/relay/java', 'src/main/java']
+        java.include 'com/saymuc/spotifymod/party/RoomRelay.java',
+            'com/saymuc/spotifymod/party/RelayWire.java',
+            'com/saymuc/spotifymod/party/RoomManager.java',
+            'com/saymuc/spotifymod/party/RoomProtocol.java',
+            'com/saymuc/spotifymod/party/RoomBans.java'
+    }
+}
+
 dependencies {
+    relayImplementation 'com.google.code.gson:gson:2.11.0'
+    testImplementation sourceSets.relay.output
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	mappings loom.officialMojangMappings()
 	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -62,3 +76,17 @@ fabricApi {
 		enableClientGameTests = true
 	}
 }
+
+dependencies { gametestImplementation sourceSets.relay.output }
+
+tasks.register('relayJar', Jar) {
+    dependsOn tasks.named('relayClasses')
+    archiveFileName = 'spotify-room-relay.jar'
+    destinationDirectory = layout.buildDirectory.dir('relay')
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest { attributes 'Main-Class': 'com.saymuc.spotifymod.party.RoomRelay' }
+    from sourceSets.relay.output
+    from { configurations.relayRuntimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'module-info.class', 'META-INF/versions/**/module-info.class'
+}
+tasks.named('build') { dependsOn tasks.named('relayJar') }

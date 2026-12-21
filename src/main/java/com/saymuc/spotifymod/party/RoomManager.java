@@ -114,6 +114,13 @@ public final class RoomManager {
                     require(s.room==null,"Saia da sala atual primeiro.");
                     rate(s.creates,now,3,60_000);require(rooms.size()<MAX_ROOMS,"Limite de salas atingido.");
                     ActiveRoom newRoom=new ActiveRoom(actor);configure(newRoom,c);
+                    // Creation and import are one atomic operation. No empty snapshot can pause the host.
+                    if(c.track()!=null){
+                        Track t=validate(c.track());
+                        newRoom.current=new Entry(UUID.randomUUID(),actor,s.name,t);
+                        newRoom.position=Math.max(0,Math.min(t.durationMs(),c.value()));
+                        newRoom.reference=now;newRoom.playing=c.flag();newRoom.sequence=1;
+                    }
                     rooms.put(newRoom.id,newRoom);s.room=newRoom.id;s.status=Status.CONNECTED;changed(newRoom);
                     notice(s,"Sala criada.");
                 }
@@ -139,7 +146,7 @@ public final class RoomManager {
                     require(r!=null,"Você não está em uma sala.");
                     boolean owner=r.host.equals(actor),host=owner&&s.premium;
                     switch(c.action()){
-                        case LEAVE -> {leave(s,true);notice(s,"Você saiu da sala.");}
+                        case LEAVE -> {require(c.target()==null||r.id.equals(c.target()),"Sala alterada.");leave(s,true);notice(s,"Você saiu da sala.");}
                         case CLOSE -> {host(owner);require(c.flag(),"Confirme o encerramento.");close(r,"Sala encerrada.");}
                         case SETTINGS -> {host(host);configure(r,c);if(r.permission==Permission.DENY){
                             for(Entry e:r.requests)notice(e.addedBy(),"Solicitação cancelada pela nova permissão.");r.requests.clear();
@@ -202,7 +209,7 @@ public final class RoomManager {
                             leave(member,true);notice(member,c.action()==Action.BAN?"Você foi banido pelo Host.":"Você foi expulso. Aguarde 10 segundos.");
                         }
                         case TRANSFER -> {host(host);Session member=member(r,c.target());require(member.connected&&member.premium,"O novo Host precisa de Spotify Premium conectado.");promote(r,member.id);}
-                        case STATUS -> {require(c.status()!=null&&c.status()!=Status.RECONNECTING,"Estado inválido.");Status status=s.premium?c.status():Status.GUEST;if(s.status!=status){s.status=status;changed(r);}}
+                        case STATUS -> {require(c.status()!=null&&c.status()!=Status.RECONNECTING,"Estado inválido.");Status status=s.premium?c.status():c.status()==Status.LOCAL?Status.LOCAL:Status.GUEST;if(s.status!=status){s.status=status;changed(r);}}
                         case INVITE -> {Session target=sessions.get(c.target());require(target!=null&&target.connected&&!r.members.contains(target.id),"Jogador indisponível.");
                             require(!bans.contains(r.host,target.id),"Jogador banido pelo Host.");
                             require(target.invites.size()<16||target.invites.containsKey(r.id),"Muitos convites pendentes.");

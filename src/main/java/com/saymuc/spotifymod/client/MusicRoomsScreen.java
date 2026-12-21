@@ -60,6 +60,7 @@ final class MusicRoomsScreen extends Screen {
         visibleRooms.clear();visibleEntries.clear();visibleMembers.clear();visiblePeople.clear();
         button("×",x+w-25,y+5,20,18,this::onClose);
         if(!party.available()){
+            button("Configurar relay",x+8,y+57,135,20,()->minecraft.setScreen(new RoomRelayScreen(parent)));
             button("Voltar",x+w-80,y+h-24,72,18,this::onClose);return;
         }
         switch(page){
@@ -75,7 +76,7 @@ final class MusicRoomsScreen extends Screen {
         }
     }
     private void browser(){
-        button("Servidor",x+7,y+26,69,18,()->{friendsOnly=false;offset=0;rebuildWidgets();}).active=friendsOnly;
+        button(party.viaRelay()?"Relay":"Servidor",x+7,y+26,69,18,()->{friendsOnly=false;offset=0;rebuildWidgets();}).active=friendsOnly;
         button("Amigos",x+79,y+26,62,18,()->{friendsOnly=true;offset=0;rebuildWidgets();}).active=!friendsOnly;
         button("Jogadores",x+w-82,y+26,75,18,()->page(Page.PEOPLE));
         int sw=Math.max(48,w-20);
@@ -85,6 +86,7 @@ final class MusicRoomsScreen extends Screen {
         listTop=y+67;listBottom=y+h-30;
         button(party.active()?"Minha sala":"+ Criar sala",x+w-95,y+h-25,88,19,()->{if(party.active()){page(Page.ROOM);return;}if(!ready())return;permission=Permission.ALLOW;protectedRoom=false;changePin=false;page(Page.CREATE);});
         button("Atualizar",x+7,y+h-25,62,19,party::refresh);
+        if(!party.active())button("Relay...",x+w-96,y+5,65,18,()->minecraft.setScreen(new RoomRelayScreen(parent)));
         fillDirectory();
     }
     private boolean ready(){if(SpotifyModClient.spotify().hasPremium()&&!SpotifyModClient.spotify().transportDown())return true;party.notice("Para criar uma sala, conecte uma conta Spotify Premium.");return false;}
@@ -179,6 +181,7 @@ final class MusicRoomsScreen extends Screen {
         if(!wide)button("Pessoas",x+w-72,top+49,64,18,()->{tab=Tab.MEMBERS;offset=0;rebuildWidgets();}).active=tab!=Tab.MEMBERS;
         if(!wide&&tab==Tab.MEMBERS)button("+",x+w-28,top+27,20,18,()->page(Page.PEOPLE));
         if(host&&wide&&qwidth>260)button("Limpar fila",x+w-75,top+49,67,18,()->party.send(Command.of(Action.CLEAR)));
+        if(!host&&!SpotifyModClient.spotify().hasPremium())button("Áudio local",queueX,top+27,75,18,()->minecraft.setScreen(new RoomLocalAudioScreen(this)));
         if(host){
             button("⏮",queueX,top+27,22,18,()->party.controls(Action.PREVIOUS,0));
             button(r.playing()?"Ⅱ":"▶",queueX+25,top+27,22,18,()->party.controls(r.playing()?Action.PAUSE:Action.RESUME,0));
@@ -274,11 +277,12 @@ final class MusicRoomsScreen extends Screen {
     @Override public void render(GuiGraphics g,int mx,int my,float delta){
         g.fill(0,0,width,height,0xB0101519);g.fill(x,y,x+w,y+h,0xFF182329);g.fill(x,y,x+w,y+1,GREEN);
         String header=switch(page){case ROOM->party.active()?party.room().name():"Salas de música";case CREATE->"Criar sala";case SETTINGS->"Configurações da sala";case JOIN->"Entrar na sala";case LEAVE->"Sair da sala";case CLOSE->"Encerrar sala";case PEOPLE->"Jogadores e amigos";case MEMBER->"Participante";case BAN->"Banir participante";case SUGGEST->"Adicionar faixa";default->"Salas de música";};
-        text(g,header,x+8,y+10,WHITE,w-62);
-        if(!party.available())text(g,"Servidor sem suporte a salas de música.",x+8,y+37,MUTED,w-16);
+        text(g,header,x+8,y+10,WHITE,page==Page.BROWSE&&!party.active()?w-107:w-62);
+        if(!party.available())text(g,"Servidor sem o mod. Você pode usar um relay independente.",x+8,y+37,MUTED,w-16);
         else switch(page){
             case BROWSE -> {
-                if(party.snapshot()==null)text(g,"Carregando salas...",x+8,listTop+5,MUTED,w-16);
+                if(!party.relayMessage().isBlank())text(g,party.relayMessage(),x+8,listTop+5,MUTED,w-16);
+                else if(party.snapshot()==null)text(g,"Carregando salas...",x+8,listTop+5,MUTED,w-16);
                 else if(visibleRooms.isEmpty())text(g,"Nenhuma sala encontrada.",x+8,listTop+5,MUTED,w-16);
                 int i=0;
                 for(var r:visibleRooms){int ry=listTop+i++*34;g.fill(x+5,ry,x+w-5,ry+32,0xFF253239);avatar(g,r.host(),x+10,ry+7);
@@ -287,12 +291,12 @@ final class MusicRoomsScreen extends Screen {
             }
             case ROOM -> {
                 Room r=party.room();if(r==null)break;
-                text(g,r.members().size()+"/"+r.capacity()+" · "+(r.protectedRoom()?"Protegida":"Pública")+(SpotifyModClient.spotify().hasPremium()?"":" · Sem áudio (Premium necessário)"),x+8,y+22,MUTED,w-16);
+                text(g,r.members().size()+"/"+r.capacity()+" · "+(r.protectedRoom()?"Protegida":"Pública")+(SpotifyModClient.spotify().hasPremium()?"":" · "+party.localAudioLabel()),x+8,y+22,MUTED,w-16);
                 int top=y+26;int tw=x+w-10-queueX;
                 if(r.current()!=null){
                     var track=r.current().track();cover(g,track,queueX,top+2,23);
                     text(g,track.title(),queueX+27,top+2,GREEN,tw-27);text(g,track.artist(),queueX+27,top+13,MUTED,tw-27);
-                    int bx=queueX+(party.host()?77:0),bw=Math.max(1,x+w-9-bx);
+                    int bx=queueX+(party.host()||party.localGuest()?77:0),bw=Math.max(1,x+w-9-bx);
                     long pos=party.position(),dur=track.durationMs();
                     g.fill(bx,top+34,bx+bw,top+37,0xFF465358);g.fill(bx,top+34,bx+(int)(bw*(pos/(double)dur)),top+37,GREEN);
                     text(g,time(pos)+" / "+time(dur),bx,top+39,MUTED,bw);
@@ -332,7 +336,7 @@ final class MusicRoomsScreen extends Screen {
         if(error!=null&&!error.isBlank())text(g,error,x+8,y+h-39,0xFFFF8B80,w-16);
         super.render(g,mx,my,delta);
     }
-    private static String status(Status s){return switch(s){case CONNECTED->"Conectado";case BUFFERING->"Carregando";case SYNCHRONIZING->"Sincronizando";case SYNCHRONIZED->"Sincronizado";case RECONNECTING->"Reconectando";case UNAVAILABLE->"Indisponível";case MUTED->"Silenciado";case GUEST->"Convidado · sem áudio";};}
+    private static String status(Status s){return switch(s){case CONNECTED->"Conectado";case BUFFERING->"Carregando";case SYNCHRONIZING->"Sincronizando";case SYNCHRONIZED->"Sincronizado";case RECONNECTING->"Reconectando";case UNAVAILABLE->"Indisponível";case MUTED->"Silenciado";case GUEST->"Convidado · sem áudio";case LOCAL->"Áudio local";};}
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event){
         if(!(getFocused() instanceof EditBox)&&SpotifyKeys.Action.ROOMS.mapping.matches(event)){onClose();return true;}
         return super.keyPressed(event);
