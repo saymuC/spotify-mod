@@ -152,8 +152,17 @@ public final class SpotifyService {
 	}
 
 	public boolean isConnected() {
-		return player != null;
-	}
+        return player != null;
+    }
+    /** Product info is supplied by Spotify; a successfully authenticated session alone
+     * does not establish a Premium entitlement. Unknown product fails closed. */
+    boolean hasPremium(){
+        Session current=session;
+        return player!=null&&current!=null&&"premium".equalsIgnoreCase(current.getUserAttribute("type",""));
+    }
+    boolean playerMenusAllowed(){return hasPremium()||PartyClient.get().active()||!state().uri().isEmpty()&&session==null;}
+    PlaybackState viewState(){return PartyClient.get().guestState(state());}
+
 
 	/** The account's display name, or {@code null} before a successful login. */
 	public String displayName() {
@@ -639,7 +648,7 @@ public final class SpotifyService {
         if(PartyClient.get().controls(com.saymuc.spotifymod.party.RoomProtocol.Action.RESUME,0))return;
 		submit(() -> {
 			Player p = player;
-			userPaused=false;if (p != null&&!recovery.disconnected()) p.play();
+			userPaused=false;if (hasPremium()&&p != null&&!recovery.disconnected()) p.play();
 			return null;
 		}, null);
 	}
@@ -686,14 +695,14 @@ public final class SpotifyService {
 	public void adjustVolume(boolean increase) {
 		submit(() -> {
 			Player p = player;
-			if (p != null) applyVolume(p, VolumeSteps.adjust(state.get().volume(), increase));
+			if (hasPremium()&&p != null) applyVolume(p, VolumeSteps.adjust(state.get().volume(), increase));
 			return null;
 		}, null);
 	}
 
 	private boolean canControlTrack(Player p) {
 		PlaybackState snapshot = state.get();
-		return p != null && !transportDown() && p.isReady() && !snapshot.uri().isEmpty() && !loadGate.isLoading();
+		return hasPremium() && p != null && !transportDown() && p.isReady() && !snapshot.uri().isEmpty() && !loadGate.isLoading();
 	}
 
 	public void seek(long positionMs) {
@@ -708,7 +717,7 @@ public final class SpotifyService {
 	}
 
 	public void setShuffle(boolean on) {
-        if(PartyClient.get().active())return;
+        if(PartyClient.get().active()||!hasPremium())return;
 		shuffle = on;
 		submit(() -> {
 			Player p = player;
@@ -728,7 +737,7 @@ public final class SpotifyService {
 	public void setVolume(int percent) {
 		submit(() -> {
 			Player p = player;
-			if (p != null) applyVolume(p, percent);
+			if (hasPremium()&&p != null) applyVolume(p, percent);
 			return null;
 		}, null);
 	}
@@ -1175,6 +1184,7 @@ public final class SpotifyService {
 	 * {@code load} before that makes librespot throw on its own queue thread. Fail promptly instead.
 	 */
 	private Player readyPlayer() throws Exception {
+        if(!hasPremium())throw new IllegalStateException("Spotify Premium necessário para reproduzir.");
         if(transportDown()||session!=null&&session.reconnecting())throw new IllegalStateException("Spotify está reconectando; aguarde alguns segundos.");
 		Player p = player();
 		if (!p.isReady())

@@ -18,7 +18,7 @@ public final class RoomServer {
     private static final Gson GSON=new Gson();
     private static final Map<MinecraftServer,RoomServer> SERVERS=new IdentityHashMap<>();
     private final MinecraftServer server;
-    private final RoomManager manager=new RoomManager(()->System.nanoTime()/1_000_000);
+    private final RoomManager manager;
     private final Map<UUID,ServerPlayer> peers=new LinkedHashMap<>();
     private final Set<UUID> subscribers=new HashSet<>(); // worker thread only // server thread
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,
@@ -26,7 +26,7 @@ public final class RoomServer {
     private final Map<UUID,Integer> pending=new HashMap<>(); // one in-flight client command per tick
     private long lastTick;
     private volatile boolean closed;
-    private RoomServer(MinecraftServer server){this.server=server;}
+    private RoomServer(MinecraftServer server){this.server=server;manager=new RoomManager(()->System.nanoTime()/1_000_000,new RoomBans(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("spotify-room-bans.txt")));}
     public static void register(){
         RoomPackets.register();
         ServerLifecycleEvents.SERVER_STARTED.register(s->{if(!(s instanceof net.minecraft.server.dedicated.DedicatedServer)||s.usesAuthentication())SERVERS.put(s,new RoomServer(s));});

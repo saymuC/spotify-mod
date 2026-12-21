@@ -123,6 +123,7 @@ public class SpotifyScreen extends Screen {
 	@Override
 	protected void init() {
         partyWidgets=PartyClient.get().active();
+        if(partyWidgets&&!spotify.hasPremium()&&mode!=Mode.SEARCH){mode=Mode.SEARCH;results=List.of();searchText="";}
 		if (list != null) preservedScroll = list.scrollAmount();
 		left = MARGIN;
 		right = this.width - MARGIN;
@@ -135,7 +136,7 @@ public class SpotifyScreen extends Screen {
 		lyricsTop = PANEL_TOP + 8;
 		lyricsBottom = PANEL_TOP + PANEL_H - 26;
 
-		boolean connected = spotify.isConnected()||!spotify.state().uri().isEmpty();
+		boolean connected = spotify.playerMenusAllowed();
 		if (connectedWidgets != connected) {
 			// Also reset when an asynchronous connection transition coincides with a resize.
 			request++;
@@ -156,8 +157,8 @@ public class SpotifyScreen extends Screen {
 		shuffleButton = null;
 		playlistPlay=playlistShuffle=null;
 		volumeSlider = null;
-		var roomsButton=addRenderableWidget(Button.builder(Component.literal(PartyClient.get().active()?"● ♫":"♫"), b->PartyClient.get().open(this))
-                .bounds(Math.max(left,right-143),4,22,20).build());
+		var roomsButton=addRenderableWidget(Button.builder(Component.literal("Salas de música"), b->PartyClient.get().open(this))
+                .bounds(Math.max(left,right-227),4,106,20).build());
         roomsButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Salas de música")));
         this.addRenderableWidget(Button.builder(Component.literal("Configurações"),
 						b -> this.minecraft.setScreen(new SpotifySettingsScreen(this)))
@@ -193,12 +194,12 @@ public class SpotifyScreen extends Screen {
 
 		// A single button to the right of the controls toggles search <-> playlists: one control, so
 		// it cannot end up sitting on top of the shuffle button, and it costs no vertical space.
-		this.addRenderableWidget(tab());
+		this.addRenderableWidget(tab()).active=!(PartyClient.get().active()&&!spotify.hasPremium());
 
 		if (mode == Mode.SEARCH) {
 			searchBox = new EditBox(this.font, left, searchY, right - left - 64, 20, Component.literal("Buscar"));
 			searchBox.setMaxLength(200);
-			searchBox.setHint(Component.literal("Busque uma música, álbum ou playlist...").withStyle(ChatFormatting.DARK_GRAY));
+			searchBox.setHint(Component.literal(PartyClient.get().active()&&!spotify.hasPremium()?"Cole o link de uma faixa Spotify...":"Busque uma música, álbum ou playlist...").withStyle(ChatFormatting.DARK_GRAY));
 			searchBox.setValue(searchText);
 			searchBox.setResponder(s -> searchText = s);
 			this.addRenderableWidget(searchBox);
@@ -267,7 +268,8 @@ public class SpotifyScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		boolean typing = searchBox != null && searchBox.isFocused() || filterBox != null && filterBox.isFocused();
-		if (!typing && SpotifyKeys.Action.OPEN.mapping.matches(event)) { onClose(); return true; }
+		if(!typing&&SpotifyKeys.Action.ROOMS.mapping.matches(event)){PartyClient.get().open(this);return true;}
+        if (!typing && SpotifyKeys.Action.OPEN.mapping.matches(event)) { onClose(); return true; }
 		if (searchBox != null && searchBox.isFocused()
 				&& (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
 			doSearch();
@@ -286,6 +288,10 @@ public class SpotifyScreen extends Screen {
 	private void doSearch() {
 		String query = searchBox.getValue().trim();
 		if (query.isEmpty()) return;
+        if(PartyClient.get().active()&&!spotify.hasPremium()){
+            if(PartyClient.get().suggest(query)){searchBox.setValue("");status="Sugestão enviada ao Host.";}
+            return;
+        }
 		setFocused(null);
 		searchBox.setFocused(false);
 		preservedScroll = 0;
@@ -470,30 +476,30 @@ public class SpotifyScreen extends Screen {
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		// Login/disconnect can finish while this screen is open.
-		if (connectedWidgets != (spotify.isConnected()||!spotify.state().uri().isEmpty())||partyWidgets!=PartyClient.get().active()) rebuildWidgets();
+		if (connectedWidgets != (spotify.playerMenusAllowed())||partyWidgets!=PartyClient.get().active()) rebuildWidgets();
 		if (!connectedWidgets) {
 			graphics.fill(left, PANEL_TOP, right, PANEL_TOP + PANEL_H, 0x90000000);
-			graphics.drawCenteredString(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
+
 			graphics.drawCenteredString(this.font,
-					Component.literal("Conecte sua conta para ouvir Spotify no jogo.").withStyle(ChatFormatting.GRAY),
+					Component.literal("Conecte Spotify Premium para ouvir, ou entre em uma sala.").withStyle(ChatFormatting.GRAY),
 					this.width / 2, PANEL_TOP + 18, 0xFFA0A0A0);
 			super.render(graphics, mouseX, mouseY, partialTick);
 			return;
 		}
 
-		PlaybackState state = spotify.state();
-        if(PartyClient.get().active())graphics.drawString(font,trim("Sala: "+PartyClient.get().room().name()+" · + fila",Math.max(0,right-left-145)),left,6,0xFF65D6A4);
+		PlaybackState state = spotify.viewState();
+        if(PartyClient.get().active())graphics.drawString(font,trim("Sala: "+PartyClient.get().room().name()+(spotify.hasPremium()?" · + fila":" · sem áudio"),Math.max(0,right-left-229)),left,6,0xFF65D6A4);
 		renderNowPlaying(graphics, state);
 		boolean globalAllowed=!PartyClient.get().active()||PartyClient.get().host();
         if(previousButton!=null)previousButton.active=globalAllowed;
         if(nextButton!=null)nextButton.active=globalAllowed;
         if(playPauseButton!=null)playPauseButton.active=globalAllowed;
         if (seekSlider != null){seekSlider.active=globalAllowed;seekSlider.sync();}
-		if (volumeSlider != null) volumeSlider.sync();
+		if (volumeSlider != null) {volumeSlider.active=spotify.hasPremium()||!PartyClient.get().active();volumeSlider.sync();}
 		if (playPauseButton != null) playPauseButton.setMessage(Component.literal(state.playing() ? "⏸" : "▶"));
 		if (shuffleButton != null) shuffleButton.setMessage(shuffleLabel());
 		if(playlistPlay!=null) {
-			playlistPlay.active=!playlistStarting;playlistShuffle.active=!playlistStarting;
+			playlistPlay.active=!playlistStarting&&!PartyClient.get().active();playlistShuffle.active=!playlistStarting&&!PartyClient.get().active();
 			playlistShuffle.setMessage(playlistShuffleLabel());
 		}
 
@@ -511,6 +517,7 @@ public class SpotifyScreen extends Screen {
 		int cx = left + 6;
 		int cy = PANEL_TOP + (PANEL_H - COVER) / 2;
 		Identifier cover = state.uri().isEmpty() ? null : CoverTextures.get(state.uri());
+        if(PartyClient.get().active()&&!spotify.hasPremium()&&state.coverId().matches("https://i\\.scdn\\.co/image/[0-9a-fA-F]{40,64}")){spotify.loadImage(state.coverId());cover=CoverTextures.get(state.coverId());}
 		if (cover != null) {
 			graphics.blit(cover, cx, cy, cx + COVER, cy + COVER, 0f, 1f, 0f, 1f);
 		} else {
@@ -525,7 +532,7 @@ public class SpotifyScreen extends Screen {
 		}
 		graphics.drawString(this.font, Component.literal(trim(state.title(), maxW)), tx, cy + 12, 0xFFFFFFFF);
 		graphics.drawString(this.font, Component.literal(trim(state.artist(), maxW)), tx, cy + 24, 0xFFA0A0A0);
-		String health=spotify.connectionStatus();
+		String health=PartyClient.get().active()&&!spotify.hasPremium()?"Convidado · sem áudio":spotify.connectionStatus();
         if(!health.isBlank()||state.buffering())
             graphics.drawString(this.font, Component.literal(trim(health.isBlank()?"Carregando...":health,Math.max(0,maxW))), tx, cy + 36, 0xFFFFC04D);
 		renderLyrics(graphics, state);

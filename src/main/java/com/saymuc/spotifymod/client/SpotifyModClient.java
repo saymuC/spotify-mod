@@ -74,6 +74,7 @@ public class SpotifyModClient implements ClientModInitializer {
 							return 1;
 						}))
 						.then(ClientCommandManager.literal("hud").executes(ctx -> {
+							if(!spotify.playerMenusAllowed()){ctx.getSource().sendError(Component.literal("Spotify Premium ou uma sala de música é necessário."));return 0;}
 							preferences.update(p -> p.withHud(!p.hudEnabled()));
 							return 1;
 						}))

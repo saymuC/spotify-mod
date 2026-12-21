@@ -9,5 +9,6 @@ class RoomBehaviorTest {
     @Test void security(){RoomBehaviorChecks.security();}
     @Test void socialAndSwitch(){RoomBehaviorChecks.socialAndSwitch();}
     @Test void concurrentLastSeat()throws Exception{RoomBehaviorChecks.concurrentLastSeat();}
+    @Test void guestsAndModeration()throws Exception{RoomBehaviorChecks.guestsAndModeration();}
     @Test void load(){RoomBehaviorChecks.load();}
 }

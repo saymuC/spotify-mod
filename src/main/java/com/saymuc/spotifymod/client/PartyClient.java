@@ -22,7 +22,10 @@ final class PartyClient {
     private Snapshot snapshot;
     private long received,halfRtt,lastCheck,lastPing,lastSequence=-1,nextLoad,entered;
     private UUID lastRoom;
-    private int attempts,persistent,mutedVolume=-1;
+    private int attempts,persistent;
+    private Boolean advertisedPremium;
+    private UUID resolving;
+    private long resolveDeadline;
     private Status reported;
     private String desired="";
     private boolean busy,wasDown;
@@ -61,7 +64,18 @@ final class PartyClient {
     UUID self(){return Minecraft.getInstance().player==null?null:Minecraft.getInstance().player.getUUID();}
     long position(){return PlaybackSync.position(room(),received,now(),halfRtt);}
     void open(Screen parent){Minecraft.getInstance().setScreen(new MusicRoomsScreen(parent));if(available())refresh();}
-    void refresh(){long n=now();lastPing=n;send(Command.of(Action.LIST).value(n).flag(Minecraft.getInstance().screen instanceof MusicRoomsScreen));}
+    void refresh(){advertise();long n=now();lastPing=n;send(Command.of(Action.LIST).value(n).flag(Minecraft.getInstance().screen instanceof MusicRoomsScreen));}
+    private void advertise(){
+        boolean premium=SpotifyModClient.spotify().hasPremium();
+        if(!Boolean.valueOf(premium).equals(advertisedPremium)&&send(Command.of(Action.CAPABILITY).flag(premium)))advertisedPremium=premium;
+    }
+    PlaybackState guestState(PlaybackState local){
+        Room r=room();
+        if(r==null||SpotifyModClient.spotify().hasPremium())return local;
+        if(r.current()==null)return PlaybackState.EMPTY;
+        Track t=r.current().track();
+        return PlaybackState.EMPTY.withTrack(t.uri(),t.title(),t.artist(),"",t.durationMs(),t.art()).withPosition(position()).withPlaying(r.playing());
+    }
     boolean send(Command c){
         if(!available()){notice("Este servidor não oferece salas de música.");return false;}
         String json=GSON.toJson(c);
@@ -76,27 +90,29 @@ final class PartyClient {
         if(next.echo()>0&&next.echo()<=n&&n-next.echo()<5000)halfRtt=Math.min(1000,(n-next.echo())/2);
         Room room=room();boolean switched=old==null?room!=null:room==null||!old.id().equals(room.id());
         if(switched){
-            generation++;desired="";attempts=0;busy=false;reported=null;lastSequence=-1;lastCheck=0;nextLoad=0;entered=n;
+            generation++;resolving=null;desired="";attempts=0;busy=false;reported=null;lastSequence=-1;lastCheck=0;nextLoad=0;entered=n;
             SpotifyModClient.spotify().partyStop();
-            if(room==null&&mutedVolume>=0){SpotifyModClient.spotify().setVolume(mutedVolume);mutedVolume=-1;}
         }
         if(next.notice()!=null&&!next.notice().isBlank())notice(next.notice());
         if(next.error()!=null&&!next.error().isBlank())notice(next.error());
         if(Minecraft.getInstance().screen instanceof MusicRoomsScreen screen)screen.changed();
     }
     void reset(){
-        snapshot=null;generation++;desired="";wasDown=false;lastRoom=null;lastSequence=-1;attempts=0;reported=null;busy=false;lastCheck=lastPing=nextLoad=0;mutedVolume=-1;
+        snapshot=null;generation++;desired="";wasDown=false;lastRoom=null;lastSequence=-1;attempts=0;reported=null;busy=false;lastCheck=lastPing=nextLoad=0;advertisedPremium=null;resolving=null;
     }
     void tick(){
         if(!available())return;
-        long n=now();
+        long n=now();advertise();
         if(snapshot==null){if(n-lastPing>=2000)refresh();return;}
         if(n-lastPing>=15_000&&(active()||Minecraft.getInstance().screen instanceof MusicRoomsScreen))refresh();
         Room r=room();if(r==null)return;
+        SpotifyService s=SpotifyModClient.spotify();
+        if(resolving!=null&&(r.suggestions()==null||r.suggestions().stream().noneMatch(e->e.id().equals(resolving))))resolving=null;
+        if(host()&&s.hasPremium()&&!s.transportDown())resolveSuggestions(r,n);
+        if(!s.hasPremium()){if(reported!=Status.GUEST){desired="";generation++;busy=false;lastSequence=-1;s.partyStop();report(Status.GUEST);}return;}
         boolean changed=!r.id().equals(lastRoom)||r.sequence()!=lastSequence;
         if(!changed&&n-lastCheck<(reported==Status.BUFFERING||reported==Status.SYNCHRONIZING?500:5000))return;
         lastCheck=n;lastRoom=r.id();lastSequence=r.sequence();
-        SpotifyService s=SpotifyModClient.spotify();
         if(r.current()==null){if(!desired.isEmpty()||s.state().playing())s.partyStop();desired="";report(Status.CONNECTED);return;}
         String uri=r.current().track().uri();
         if(!uri.equals(desired)){desired=uri;attempts=0;nextLoad=0;busy=false;generation++;persistent=0;}
@@ -118,7 +134,18 @@ final class PartyClient {
         if(seek||p.playing()!=r.playing()){
             report(Status.SYNCHRONIZING);
             s.partyAlign(uri,target,r.playing(),seek);
-        }else report(mutedVolume>=0?Status.MUTED:Status.SYNCHRONIZED);
+        }else report(Status.SYNCHRONIZED);
+    }
+    private void resolveSuggestions(Room r,long n){
+        if(resolving!=null&&n<resolveDeadline)return;
+        if(r.suggestions()==null||r.suggestions().isEmpty()){resolving=null;return;}
+        Entry e=r.suggestions().getFirst();resolving=e.id();resolveDeadline=n+12_000;
+        UUID ticket=resolving,roomId=r.id();
+        SpotifyModClient.spotify().resolvePartyTrack(new SearchItem(e.track().uri(),"","",""),track->{
+            if(!ticket.equals(resolving)||!host()||room()==null||!roomId.equals(room().id()))return;
+            send(Command.of(Action.RESOLVE).target(ticket).track(track).flag(track!=null));
+            // Keep the in-flight marker until the server removes the suggestion (or timeout).
+        });
     }
     private void report(Status status){if(reported!=status&&send(Command.of(Action.STATUS).status(status)))reported=status;}
     boolean controls(Action action,long value){
@@ -131,6 +158,7 @@ final class PartyClient {
     boolean add(SearchItem item){
         if(!active())return false;
         if(!item.uri().startsWith("spotify:track:")){notice("Escolha uma faixa individual.");return true;}
+        if(!SpotifyModClient.spotify().hasPremium()&&item.durationMs()<=0){suggest(item.uri());return true;}
         UUID roomId=room().id();
         SpotifyModClient.spotify().resolvePartyTrack(item,track->{
             if(room()==null||!roomId.equals(room().id()))return;
@@ -139,10 +167,11 @@ final class PartyClient {
         });
         return true;
     }
-    void toggleMute(){
-        SpotifyService s=SpotifyModClient.spotify();
-        if(mutedVolume>=0){int volume=mutedVolume;mutedVolume=-1;s.setVolume(volume);}
-        else {mutedVolume=s.state().volume();s.setVolume(0);}
-        reported=null;lastCheck=0;
+    boolean suggest(String input){
+        try{
+            String uri=SpotifyUri.parse(input);
+            if(!uri.matches("spotify:track:[0-9A-Za-z]{22}"))throw new IllegalArgumentException();
+            return send(Command.of(Action.SUGGEST).track(new Track(uri,"","","",0)));
+        }catch(IllegalArgumentException ex){notice("Cole um link ou URI de uma faixa do Spotify.");return false;}
     }
 }

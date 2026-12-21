@@ -53,7 +53,7 @@ final class SpotifySettingsScreen extends Screen {
         lyrics = addRenderableWidget(Button.builder(Component.empty(), b -> {
             store.update(p -> p.withLyrics(!p.lyricsEnabled())); refresh();
         }).bounds(x, y + 106, half, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Posicionar HUD"), b -> {
+        Button position=addRenderableWidget(Button.builder(Component.literal("Posicionar HUD"), b -> {
             saveName(); minecraft.setScreen(new HudEditorScreen(this));
         }).bounds(x + half + 4, y + 106, w - half - 4, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Atalhos / teclas"), b -> {
@@ -64,6 +64,8 @@ final class SpotifySettingsScreen extends Screen {
         }).bounds(x+half+4,y+130,w-half-4,20).build());
         addRenderableWidget(Button.builder(Component.literal("Salvar e voltar"), b -> onClose())
                 .bounds(x,y+154,w,20).build());
+        boolean allowed=SpotifyModClient.spotify().playerMenusAllowed();
+        for(Button control:new Button[]{hud,overlays,format,size,lyrics,shortcutLabels,position})control.active=allowed;
         refresh();
     }
 
