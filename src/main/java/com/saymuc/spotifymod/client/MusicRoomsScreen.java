@@ -84,7 +84,7 @@ final class MusicRoomsScreen extends Screen {
         button("Atualizar",x+7,y+h-25,62,19,party::refresh);
         fillDirectory();
     }
-    private boolean ready(){if(SpotifyModClient.spotify().isConnected())return true;party.notice("Conecte sua conta Spotify antes de entrar em uma sala.");return false;}
+    private boolean ready(){if(SpotifyModClient.spotify().isConnected()&&!SpotifyModClient.spotify().transportDown())return true;party.notice("Conecte sua conta Spotify antes de entrar em uma sala.");return false;}
     private void refreshRows(){
         // Preserve typed text and focus. Rebuild only visible rows on the next tick.
         refreshPending=true;
@@ -165,7 +165,7 @@ final class MusicRoomsScreen extends Screen {
         int top=y+26;queueX=wide?x+153:x+8;
         if(host)button("⚙",x+w-52,y+5,23,18,()->{changePin=false;page(Page.SETTINGS);});
         button("Abrir player",x+8,y+h-25,83,19,()->minecraft.setScreen(SpotifyScreen.forWorld()));
-        button("Som",x+95,y+h-25,42,19,party::toggleMute);
+        button(SpotifyModClient.spotify().state().volume()==0?"Som ×":"Som",x+95,y+h-25,42,19,party::toggleMute);
         button("Sair",x+w-61,y+h-25,54,19,()->page(Page.LEAVE));
         button("Salas",x+140,y+h-25,48,19,()->page(Page.BROWSE));
         if(wide)button("+ Convidar",x+8,y+h-48,137,18,()->page(Page.PEOPLE));
@@ -173,6 +173,7 @@ final class MusicRoomsScreen extends Screen {
         button("Fila ("+r.queue().size()+")",queueX,top+49,65,18,()->{tab=Tab.QUEUE;offset=0;rebuildWidgets();}).active=tab!=Tab.QUEUE;
         if(host)button("Pedidos ("+r.requests().size()+")",queueX+69,top+49,78,18,()->{tab=Tab.REQUESTS;offset=0;rebuildWidgets();}).active=tab!=Tab.REQUESTS;
         if(!wide)button("Pessoas",x+w-72,top+49,64,18,()->{tab=Tab.MEMBERS;offset=0;rebuildWidgets();}).active=tab!=Tab.MEMBERS;
+        if(!wide&&tab==Tab.MEMBERS)button("+",x+w-28,top+27,20,18,()->page(Page.PEOPLE));
         if(host&&wide&&qwidth>260)button("Limpar fila",x+w-75,top+49,67,18,()->party.send(Command.of(Action.CLEAR)));
         if(host){
             button("⏮",queueX,top+27,22,18,()->party.controls(Action.PREVIOUS,0));

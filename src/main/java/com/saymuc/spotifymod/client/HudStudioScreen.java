@@ -115,10 +115,10 @@ final class HudStudioScreen extends Screen {
     }
     private void openPopup(boolean bg,int anchor,int y){
         Element target=selected;
-        popup=new HudColorPopup(width,anchor,y,color(bg),rgb->{
+        popup=new HudColorPopup(width,anchor,y,Math.max(28,Math.min(112,(y-canvasY-20)/2)),color(bg),rgb->{
             draft=draft.withColor(target,bg,rgb);changed(false);refreshColors();
         });
-        setFocused(null);
+        dragStart=null;parentStart=null;parentPreview=null;setFocused(null);
     }
     private int fallback(boolean bg) {
         var c=draft.palette();
@@ -174,12 +174,13 @@ final class HudStudioScreen extends Screen {
 
     PanelLayout.Placement preview() {
         var t=PanelLayout.template(draft);
-        double scale=Math.max(.01,Math.min(2.0,Math.min((canvasW-10.0)/t.width(),(canvasH-10.0)/t.height())));
+        int liveH=popup==null?canvasH:Math.max(15,Math.min(canvasH,popup.top()-canvasY-4));
+        double scale=Math.max(.01,Math.min(2.0,Math.min((canvasW-10.0)/t.width(),(liveH-10.0)/t.height())));
         if(draft.format()==PlayerPreferences.Format.CUSTOM){
-            var p=PanelLayout.place(t,Math.max(.01,scale*.82),store.get().hudPosition(),canvasW,canvasH);
+            var p=PanelLayout.place(t,Math.max(.01,scale*.82),store.get().hudPosition(),canvasW,liveH);
             return new PanelLayout.Placement(t,canvasX+p.x(),canvasY+p.y(),p.scale(),p.travelX(),p.travelY(),canvasX+p.marginX(),canvasY+p.marginY());
         }
-        double x=canvasX+(canvasW-t.width()*scale)/2,y=canvasY+(canvasH-t.height()*scale)/2;
+        double x=canvasX+(canvasW-t.width()*scale)/2,y=canvasY+(liveH-t.height()*scale)/2;
         return new PanelLayout.Placement(t,x,y,scale,0,0,0,0);
     }
 

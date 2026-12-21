@@ -41,6 +41,7 @@ public class SpotifyScreen extends Screen {
 	private enum Mode { SEARCH, LIBRARY, PLAYLIST }
 
 	private boolean partyWidgets;
+    private Button previousButton,nextButton;
 	private final SpotifyService spotify = SpotifyModClient.spotify();
 
 	private EditBox searchBox;
@@ -174,12 +175,12 @@ public class SpotifyScreen extends Screen {
 		this.addRenderableWidget(seekSlider);
 
 		int cy = controlsY;
-		this.addRenderableWidget(Button.builder(Component.literal("⏮"), b -> spotify.previous())
+		previousButton=this.addRenderableWidget(Button.builder(Component.literal("⏮"), b -> spotify.previous())
 				.bounds(left, cy, 20, 20).build());
 		playPauseButton = Button.builder(Component.literal("▶"), b -> togglePlay())
 				.bounds(left + 24, cy, 20, 20).build();
 		this.addRenderableWidget(playPauseButton);
-		this.addRenderableWidget(Button.builder(Component.literal("⏭"), b -> spotify.next())
+		nextButton=this.addRenderableWidget(Button.builder(Component.literal("⏭"), b -> spotify.next())
 				.bounds(left + 48, cy, 20, 20).build());
 		int available = Math.max(56, right - left - 76 - 92 - 76 - 8);
 		int volumeW = Math.min(120, available);
@@ -483,7 +484,11 @@ public class SpotifyScreen extends Screen {
 		PlaybackState state = spotify.state();
         if(PartyClient.get().active())graphics.drawString(font,trim("Sala: "+PartyClient.get().room().name()+" · + fila",Math.max(0,right-left-145)),left,6,0xFF65D6A4);
 		renderNowPlaying(graphics, state);
-		if (seekSlider != null) seekSlider.sync();
+		boolean globalAllowed=!PartyClient.get().active()||PartyClient.get().host();
+        if(previousButton!=null)previousButton.active=globalAllowed;
+        if(nextButton!=null)nextButton.active=globalAllowed;
+        if(playPauseButton!=null)playPauseButton.active=globalAllowed;
+        if (seekSlider != null){seekSlider.active=globalAllowed;seekSlider.sync();}
 		if (volumeSlider != null) volumeSlider.sync();
 		if (playPauseButton != null) playPauseButton.setMessage(Component.literal(state.playing() ? "⏸" : "▶"));
 		if (shuffleButton != null) shuffleButton.setMessage(shuffleLabel());

@@ -106,6 +106,16 @@ public final class RoomBehaviorChecks {
         ok(m,B,join(r,""));denied(m,B,join(other,"0012"));denied(m,B,join(other,"1111").flag(true));
         check(room(m,B).id().equals(r),"failed switch lost membership");ok(m,B,join(other,"0012").flag(true));check(room(m,B).id().equals(other),"switch");
     }
+    public static void acknowledgmentsAndFanout(){
+        var now=new AtomicLong();var m=manager(now);UUID r=create(m,A,2,Permission.ALLOW,"");
+        m.takeDirty();ok(m,B,join(r,""));check(m.takeDirty().equals(Set.of(A,B)),"join fanout");
+        ok(m,A,Command.of(Action.ADD).track(TRACK));check(m.takeDirty().equals(Set.of(A,B)),"track fanout");
+        var id=UUID.randomUUID();var snap=m.snapshot(B,"Sem permissão",123,id);
+        check(id.equals(snap.responseId())&&snap.error().equals("Sem permissão")&&snap.echo()==123,"ack correlation");
+        check(!m.snapshot(C,"",0).rooms().isEmpty()&&room(m,C)==null,"external directory without membership");
+        ok(m,A,Command.of(Action.INVITE).target(C));check(m.takeDirty().equals(Set.of(C)),"invite targeted");
+        m.disconnect(B);now.set(31_000);m.connect(B,"Friend");check(room(m,B)==null,"expired seat restored without tick");
+    }
     public static void concurrentLastSeat()throws Exception{
         var now=new AtomicLong();var m=manager(now);UUID r=create(m,A,2,Permission.ALLOW,"");
         try(var pool=Executors.newFixedThreadPool(2)){
@@ -128,7 +138,7 @@ public final class RoomBehaviorChecks {
         check(ms<10_000,"room model performance regression");
     }
     public static void main(String[] args)throws Exception{
-        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();concurrentLastSeat();load();
-        System.out.println("PASS: 8 music-room behavioral scenarios");
+        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();acknowledgmentsAndFanout();concurrentLastSeat();load();
+        System.out.println("PASS: 9 music-room behavioral scenarios");
     }
 }

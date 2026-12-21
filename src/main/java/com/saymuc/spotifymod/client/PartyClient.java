@@ -25,7 +25,7 @@ final class PartyClient {
     private int attempts,persistent,mutedVolume=-1;
     private Status reported;
     private String desired="";
-    private boolean busy;
+    private boolean busy,wasDown;
     private long generation;
     private final PreviousPress previous=new PreviousPress();
     private PartyClient(){}
@@ -85,7 +85,7 @@ final class PartyClient {
         if(Minecraft.getInstance().screen instanceof MusicRoomsScreen screen)screen.changed();
     }
     void reset(){
-        snapshot=null;generation++;desired="";lastRoom=null;lastSequence=-1;attempts=0;reported=null;busy=false;lastCheck=lastPing=nextLoad=0;mutedVolume=-1;
+        snapshot=null;generation++;desired="";wasDown=false;lastRoom=null;lastSequence=-1;attempts=0;reported=null;busy=false;lastCheck=lastPing=nextLoad=0;mutedVolume=-1;
     }
     void tick(){
         if(!available())return;
@@ -100,7 +100,8 @@ final class PartyClient {
         if(r.current()==null){if(!desired.isEmpty()||s.state().playing())s.partyStop();desired="";report(Status.CONNECTED);return;}
         String uri=r.current().track().uri();
         if(!uri.equals(desired)){desired=uri;attempts=0;nextLoad=0;busy=false;generation++;persistent=0;}
-        if(!s.isConnected()||s.transportDown()){report(Status.UNAVAILABLE);return;}
+        if(!s.isConnected()||s.transportDown()){wasDown=true;report(Status.UNAVAILABLE);return;}
+        if(wasDown){wasDown=false;attempts=0;nextLoad=0;busy=false;}
         PlaybackState p=s.state();
         if(!uri.equals(p.uri())){
             report(Status.BUFFERING);

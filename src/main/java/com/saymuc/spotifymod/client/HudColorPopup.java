@@ -11,13 +11,14 @@ final class HudColorPopup {
     private final int x,y,size,hueX,gridX,gridY,radius,left,right,bottom;
     private final List<ColorPickerModel.Cell> cells;
     private int drag;
-    HudColorPopup(int width,int anchorX,int anchorY,int rgb,IntConsumer apply){
+    HudColorPopup(int width,int anchorX,int anchorY,int maxSize,int rgb,IntConsumer apply){
         this.apply=apply;setRgb(rgb);
-        size=Math.max(28,Math.min(112,Math.min((width-44)/2,anchorY-23)));
+        size=Math.max(28,Math.min(maxSize,Math.min((width-44)/2,anchorY-23)));
         int total=size*2+33;left=Math.max(3,Math.min(width-total-3,anchorX-total+35));right=left+total;
         y=Math.max(4,anchorY-size-12);x=left+5;hueX=x+size+4;gridX=hueX+19+size/2;gridY=y+size/2-4;
         radius=Math.max(2,Math.min(8,size/14));cells=ColorPickerModel.cells(radius);bottom=y+size+5;
     }
+    int top(){return y-5;}
     double[] square(){return new double[]{x+size*.7,y+size*.6};}
     private int color(){return ColorPickerModel.rgb(hue,saturation,value);}
     private void setRgb(int rgb){float[] h=ColorPickerModel.hsv(rgb);hue=h[0];saturation=h[1];value=h[2];}

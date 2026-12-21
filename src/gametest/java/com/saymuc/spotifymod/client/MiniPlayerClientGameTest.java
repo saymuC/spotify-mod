@@ -408,12 +408,29 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             com.saymuc.spotifymod.party.RoomProtocol.Permission.ALLOW,"")));
         context.waitFor(client->PartyClient.get().active(),120);
         context.takeScreenshot("spotify-room-created");
-        context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
-            com.saymuc.spotifymod.party.RoomProtocol.Action.ADD).track(new com.saymuc.spotifymod.party.RoomProtocol.Track(
-            "spotify:track:0000000000000000000001","Synthetic track","Fixture","",180000))));
+        clickButton(context,"Abrir player");
+        context.waitForScreen(SpotifyScreen.class);
+        context.runOnClient(client->{
+            state().set(PlaybackState.EMPTY.withTrack(URI,"Fixture track","Artist","",180000,""));
+            screenField(client.screen,"results",List.of(new SearchItem("spotify:track:0000000000000000000001","Synthetic track","Fixture","",180000)));
+            try{
+                var rebuild=net.minecraft.client.gui.screens.Screen.class.getDeclaredMethod("rebuildWidgets");
+                rebuild.setAccessible(true);rebuild.invoke(client.screen);
+            }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+        });
+        context.waitTicks(3);
+        var row=context.computeOnClient(client->new double[]{client.screen.width/2.0,(int)screenField(client.screen,"listTop",null)+16});
+        cursor(context,row[0],row[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
         context.waitFor(client->PartyClient.get().active()&&PartyClient.get().room().current()!=null,120);
         context.runOnClient(client->check(PartyClient.get().room().playing(),"Room did not start fixture"));
+        context.takeScreenshot("spotify-party-player");
+        clickButton(context,"● ♫");
+        context.waitForScreen(MusicRoomsScreen.class);
         context.takeScreenshot("spotify-room-playing");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitForScreen(SpotifyScreen.class);
+        clickButton(context,"X");
+        context.waitForScreen(null);
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
         context.runOnClient(client->check(PartyClient.get().active(),"Closing room window left membership"));
@@ -422,6 +439,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
             com.saymuc.spotifymod.party.RoomProtocol.Action.LEAVE)));
         context.waitFor(client->!PartyClient.get().active(),120);
+        context.runOnClient(client->state().set(PlaybackState.EMPTY.withTrack(URI,"Fixture track","Offline artist","Test album",180000,"fixture").withPosition(42000).withPlaying(true).withVolume(35)));
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
@@ -443,11 +461,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         clickButton(context,"[ ]");clickButton(context,"[ ]");
         check(PanelLayout.template(store.get().profile()).visible(HudProfile.Element.COVER),"Custom cover not enabled");
         check(PanelLayout.template(store.get().profile()).visible(HudProfile.Element.TITLE),"Custom title not enabled");
-        var field=context.computeOnClient(client->{
-            var f=client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).findFirst().orElseThrow();
-            return new double[]{f.getX()+f.getWidth()/2.0,f.getY()+f.getHeight()/2.0};
-        });
-        cursor(context,field[0],field[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        clickButton(context,"RGB");
         context.waitForScreen(HudStudioScreen.class);
         var square=context.computeOnClient(client->((HudStudioScreen)client.screen).popupSquare());
         check(square!=null,"RGB did not open inline");

@@ -1,6 +1,7 @@
 package com.saymuc.spotifymod.party;
 import org.junit.jupiter.api.Test;
 class RoomBehaviorTest {
+    @Test void acknowledgmentsAndFanout(){RoomBehaviorChecks.acknowledgmentsAndFanout();}
     @Test void lifecycle(){RoomBehaviorChecks.lifecycle();}
     @Test void permissions(){RoomBehaviorChecks.permissions();}
     @Test void synchronization(){RoomBehaviorChecks.synchronization();}
