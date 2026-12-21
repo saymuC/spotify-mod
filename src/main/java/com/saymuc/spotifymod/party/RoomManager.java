@@ -45,13 +45,13 @@ public final class RoomManager {
     }
     private static final class ActiveRoom {
         final UUID id=UUID.randomUUID();
-        UUID host; String name; int capacity; Permission permission; Pin pin;
+        UUID host; final Source source; String name; int capacity; Permission permission; Pin pin;
         long revision,sequence,position,reference;
         boolean playing; Entry current;
         final LinkedHashSet<UUID> members=new LinkedHashSet<>();
         final ArrayList<Entry> queue=new ArrayList<>(),requests=new ArrayList<>(),history=new ArrayList<>(),suggestions=new ArrayList<>();
         final Map<UUID,Long> kicked=new HashMap<>(),suggestedAt=new HashMap<>();
-        ActiveRoom(UUID host){this.host=host;members.add(host);}
+        ActiveRoom(UUID host,Source source){this.host=host;this.source=source;members.add(host);}
         long position(long now){
             if(current==null)return 0;
             return Math.max(0,Math.min(current.track().durationMs(),position+(playing?Math.max(0,now-reference):0)));
@@ -65,7 +65,7 @@ public final class RoomManager {
         Session s=sessions.computeIfAbsent(id,k->new Session(id,clean(name,32)));
         if(!s.connected&&clock.getAsLong()-s.offlineAt>=GRACE_MS)leave(s,false);
         if(!s.connected)s.ineligibleAt=clock.getAsLong();
-        s.name=clean(name,32);if(savedFriends.containsKey(id))s.friends.addAll(savedFriends.get(id));s.connected=true;s.status=s.premium?Status.CONNECTED:Status.GUEST;s.offlineAt=0;dirty.add(id);changed(room(s));
+        s.name=clean(name,32);if(savedFriends.containsKey(id))s.friends.addAll(savedFriends.get(id));s.connected=true;s.status=eligible(room(s),s)?Status.CONNECTED:Status.GUEST;s.offlineAt=0;dirty.add(id);changed(room(s));
     }
     public synchronized void disconnect(UUID id){
         Session s=sessions.get(id);if(s==null||!s.connected)return;
@@ -83,7 +83,7 @@ public final class RoomManager {
                 removeSuggestion(r,e);notice(e.addedBy(),"Não foi possível consultar a faixa a tempo.");changed(r);
             }
             Session owner=sessions.get(r.host);
-            if(owner.connected&&!owner.premium&&now-owner.ineligibleAt>=GRACE_MS){transferOldest(r);if(!rooms.containsKey(r.id))continue;}
+            if(owner.connected&&r.source==Source.SPOTIFY&&!owner.premium&&now-owner.ineligibleAt>=GRACE_MS){transferOldest(r);if(!rooms.containsKey(r.id))continue;}
             if(r.playing&&r.current!=null&&r.position(now)>=r.current.track().durationMs())advance(r,now,true);
             if(!sessions.get(r.host).connected){
                 Session h=sessions.get(r.host);
@@ -106,17 +106,19 @@ public final class RoomManager {
                 case CAPABILITY -> {
                     if(s.premium!=c.flag()){
                         s.premium=c.flag();s.ineligibleAt=now;
-                        s.status=s.premium?Status.CONNECTED:Status.GUEST;dirty.add(actor);changed(r);
+                        s.status=eligible(r,s)?Status.CONNECTED:Status.GUEST;dirty.add(actor);changed(r);
                     }
                 }
                 case CREATE -> {
-                    require(s.premium,"Somente uma conta Spotify Premium pode hospedar.");
+                    Source source=c.source()==null?Source.SPOTIFY:c.source();
+                    require(source==Source.AUDIUS||s.premium,"Somente uma conta Spotify Premium pode hospedar esta sala.");
                     require(s.room==null,"Saia da sala atual primeiro.");
                     rate(s.creates,now,3,60_000);require(rooms.size()<MAX_ROOMS,"Limite de salas atingido.");
-                    ActiveRoom newRoom=new ActiveRoom(actor);configure(newRoom,c);
+                    ActiveRoom newRoom=new ActiveRoom(actor,source);configure(newRoom,c);
                     // Creation and import are one atomic operation. No empty snapshot can pause the host.
                     if(c.track()!=null){
-                        Track t=validate(c.track());
+                        require(source==Source.SPOTIFY,"Salas Audius começam com sua própria fila.");
+                        Track t=validate(c.track(),source);
                         newRoom.current=new Entry(UUID.randomUUID(),actor,s.name,t);
                         newRoom.position=Math.max(0,Math.min(t.durationMs(),c.value()));
                         newRoom.reference=now;newRoom.playing=c.flag();newRoom.sequence=1;
@@ -132,7 +134,7 @@ public final class RoomManager {
                     require(dest.kicked.getOrDefault(actor,Long.MIN_VALUE)<=now,"Aguarde 10 segundos após a expulsão.");
                     require(dest.members.size()<dest.capacity,"Sala lotada.");
                     if(dest.pin!=null){rate(s.joins,now,5,60_000);require(dest.pin.matches(c.pin()),"Senha incorreta.");}
-                    leave(s,true);dest.members.add(actor);s.room=dest.id;s.status=s.premium?Status.SYNCHRONIZING:Status.GUEST;
+                    leave(s,true);dest.members.add(actor);s.room=dest.id;s.status=eligible(dest,s)?Status.SYNCHRONIZING:Status.GUEST;
                     announce(dest,s.name+" entrou na sala.");s.invites.remove(dest.id);changed(dest);
                 }
                 case FRIEND,UNFRIEND -> {
@@ -144,7 +146,7 @@ public final class RoomManager {
                 }
                 default -> {
                     require(r!=null,"Você não está em uma sala.");
-                    boolean owner=r.host.equals(actor),host=owner&&s.premium;
+                    boolean owner=r.host.equals(actor),host=owner&&eligible(r,s);
                     switch(c.action()){
                         case LEAVE -> {require(c.target()==null||r.id.equals(c.target()),"Sala alterada.");leave(s,true);notice(s,"Você saiu da sala.");}
                         case CLOSE -> {host(owner);require(c.flag(),"Confirme o encerramento.");close(r,"Sala encerrada.");}
@@ -155,11 +157,12 @@ public final class RoomManager {
                         case ADD -> {
                             require(host||r.permission!=Permission.DENY,"O Host não permite adicionar músicas.");
                             rate(s.adds,now,5,10_000);
-                            require(s.premium,"Convidados devem sugerir um link para o Host.");
-                            Track t=validate(c.track());Entry e=new Entry(UUID.randomUUID(),actor,s.name,t);
+                            require(eligible(r,s),"Convidados devem sugerir um link para o Host.");
+                            Track t=validate(c.track(),r.source);Entry e=new Entry(UUID.randomUUID(),actor,s.name,t);
                             accept(r,e,host,now);
                         }
                         case SUGGEST -> {
+                            require(r.source==Source.SPOTIFY,"Pesquise no catálogo Audius.");
                             require(host||r.permission!=Permission.DENY,"O Host não permite adicionar músicas.");
                             rate(s.adds,now,5,10_000);
                             String uri=c.track()==null?null:c.track().uri();
@@ -169,9 +172,9 @@ public final class RoomManager {
                             r.suggestions.add(e);r.suggestedAt.put(e.id(),now);notice(s,"Consultando faixa pelo Host…");changed(r);
                         }
                         case RESOLVE -> {
-                            host(host);Entry e=find(r.suggestions,c.target());
+                            host(host);require(r.source==Source.SPOTIFY,"Catálogo incompatível.");Entry e=find(r.suggestions,c.target());
                             if(!c.flag()){removeSuggestion(r,e);notice(e.addedBy(),"Faixa indisponível.");changed(r);break;}
-                            Track t=validate(c.track());require(t.uri().equals(e.track().uri()),"Faixa diferente da sugestão.");
+                            Track t=validate(c.track(),r.source);require(t.uri().equals(e.track().uri()),"Faixa diferente da sugestão.");
                             removeSuggestion(r,e);changed(r);
                             if(!r.members.contains(e.addedBy())||(!e.addedBy().equals(r.host)&&r.permission==Permission.DENY)){
                                 notice(e.addedBy(),"Sugestão cancelada.");break;
@@ -208,8 +211,8 @@ public final class RoomManager {
                             else{require(r.kicked.containsKey(member.id)||r.kicked.size()<1024,"Muitas expulsões; aguarde.");r.kicked.put(member.id,now+KICK_MS);}
                             leave(member,true);notice(member,c.action()==Action.BAN?"Você foi banido pelo Host.":"Você foi expulso. Aguarde 10 segundos.");
                         }
-                        case TRANSFER -> {host(host);Session member=member(r,c.target());require(member.connected&&member.premium,"O novo Host precisa de Spotify Premium conectado.");promote(r,member.id);}
-                        case STATUS -> {require(c.status()!=null&&c.status()!=Status.RECONNECTING,"Estado inválido.");Status status=s.premium?c.status():c.status()==Status.LOCAL?Status.LOCAL:Status.GUEST;if(s.status!=status){s.status=status;changed(r);}}
+                        case TRANSFER -> {host(host);Session member=member(r,c.target());require(member.connected&&eligible(r,member),"O novo Host precisa estar conectado e ter acesso ao catálogo da sala.");promote(r,member.id);}
+                        case STATUS -> {require(c.status()!=null&&c.status()!=Status.RECONNECTING,"Estado inválido.");Status status=eligible(r,s)?c.status():c.status()==Status.LOCAL?Status.LOCAL:Status.GUEST;if(s.status!=status){s.status=status;changed(r);}}
                         case INVITE -> {Session target=sessions.get(c.target());require(target!=null&&target.connected&&!r.members.contains(target.id),"Jogador indisponível.");
                             require(!bans.contains(r.host,target.id),"Jogador banido pelo Host.");
                             require(target.invites.size()<16||target.invites.containsKey(r.id),"Muitos convites pendentes.");
@@ -250,7 +253,7 @@ public final class RoomManager {
         else {if(r.host.equals(s.id))transferOldest(r);if(rooms.containsKey(r.id)){if(voluntary)announce(r,s.name+" saiu da sala.");changed(r);}}
     }
     private void transferOldest(ActiveRoom r){
-        UUID next=r.members.stream().filter(id->!id.equals(r.host)&&sessions.get(id).connected&&sessions.get(id).premium).findFirst().orElse(null);
+        UUID next=r.members.stream().filter(id->!id.equals(r.host)&&sessions.get(id).connected&&eligible(r,sessions.get(id))).findFirst().orElse(null);
         if(next==null){close(r,"Sala encerrada.");return;}
         promote(r,next);
     }
@@ -279,10 +282,11 @@ public final class RoomManager {
         return value.codePoints().filter(c->!Character.isISOControl(c)&&c!=167&&Character.getType(c)!=Character.FORMAT)
             .limit(max).collect(StringBuilder::new,StringBuilder::appendCodePoint,StringBuilder::append).toString().strip();
     }
-    private static Track validate(Track t){
-        require(t!=null&&t.uri()!=null&&t.uri().matches("spotify:track:[0-9A-Za-z]{22}"),"Faixa inválida.");
-        require(t.durationMs()>=1000&&t.durationMs()<=86_400_000,"Duração indisponível.");
-        String art=t.art()!=null&&t.art().matches("https://i\\.scdn\\.co/image/[0-9a-fA-F]{40,64}")?t.art():"";
+    private static boolean eligible(ActiveRoom r,Session s){return (r!=null&&r.source==Source.AUDIUS)||s.premium;}
+    private static Track validate(Track t,Source source){
+        require(t!=null&&uriMatches(source,t.uri()),"Faixa inválida.");
+        require(t.durationMs()>=1000&&t.durationMs()<=(source==Source.AUDIUS?3_600_000:86_400_000),"Duração indisponível.");
+        String art=source==Source.SPOTIFY&&t.art()!=null&&t.art().matches("https://i\\.scdn\\.co/image/[0-9a-fA-F]{40,64}")?t.art():"";
         String title=clean(t.title(),120);return new Track(t.uri(),title.isBlank()?t.uri():title,clean(t.artist(),120),art,t.durationMs());
     }
     private Member memberView(Session s){return new Member(s.id,s.name,s.status,s.premium);}
@@ -295,9 +299,9 @@ public final class RoomManager {
         Session s=sessions.get(id);if(s==null)return new Snapshot(revision,null,List.of(),List.of(),List.of(),List.of(),"Sessão indisponível.",echo,responseId,"Sessão indisponível.");
         ActiveRoom r=room(s);long now=clock.getAsLong();
         Room view=r==null?null:new Room(r.id,r.name,r.host,r.capacity,r.permission,r.pin!=null,r.revision,r.sequence,r.current,r.playing,r.position(now),
-            r.members.stream().map(sessions::get).map(this::memberView).toList(),List.copyOf(r.queue),r.host.equals(id)?List.copyOf(r.requests):r.requests.stream().filter(e->e.addedBy().equals(id)).toList(),r.host.equals(id)?List.copyOf(r.suggestions):List.of());
+            r.members.stream().map(sessions::get).map(this::memberView).toList(),List.copyOf(r.queue),r.host.equals(id)?List.copyOf(r.requests):r.requests.stream().filter(e->e.addedBy().equals(id)).toList(),r.host.equals(id)?List.copyOf(r.suggestions):List.of(),r.source);
         List<Directory> directory=rooms.values().stream().map(q->new Directory(q.id,q.name,q.host,sessions.get(q.host).name,q.members.size(),q.capacity,q.pin!=null,
-            q.current==null?"":q.current.track().title(),q.members.stream().anyMatch(s.friends::contains)))
+            q.current==null?"":q.current.track().title(),q.members.stream().anyMatch(s.friends::contains),q.source))
             .sorted(Comparator.comparing((Directory d)->d.count()>=d.capacity()).thenComparing(Directory::name,String.CASE_INSENSITIVE_ORDER)).toList();
         String notice=notices.remove(id);
         return new Snapshot(revision,view,directory,sessions.values().stream().filter(p->p.connected&&!p.id.equals(id)).limit(128).map(this::memberView).toList(),

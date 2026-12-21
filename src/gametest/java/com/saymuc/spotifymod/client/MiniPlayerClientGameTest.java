@@ -341,6 +341,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
             testRoomNetwork(context);
+            testAudiusRoom(context);
             testRelayNetwork(context);
             // Inventory is a real world-interaction screen, not a custom stand-in.
             context.getInput().pressKey(options -> options.keyInventory);
@@ -456,6 +457,50 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitForScreen(null);
+    }
+
+    /** Free hosts create a separate catalogue using actual Minecraft controls and packets.
+     * Muted playback makes this deterministic; MP3 decoding/PCM output is tested separately. */
+    private static void testAudiusRoom(ClientGameTestContext context){
+        context.runOnClient(client->{PartyClient.get().localVolume(0);PartyClient.get().open(null);});
+        context.waitForScreen(MusicRoomsScreen.class);
+        context.waitFor(client->PartyClient.get().snapshot()!=null,120);
+        clickButton(context,"+ Criar sala");
+        clickButton(context,"Audius · gratuito");
+        clickButton(context,"Criar sala");
+        context.waitFor(client->PartyClient.get().audius(),120);
+        context.runOnClient(client->{
+            check(PartyClient.get().host()&&!SpotifyModClient.spotify().hasPremium(),"Audius host must not require Premium");
+            check(PartyClient.get().room().current()==null,"Audius must not import Spotify playback");
+        });
+        clickButton(context,"Abrir player");
+        context.waitForScreen(SpotifyScreen.class);
+        context.runOnClient(client->{
+            screenField(client.screen,"results",List.of(new SearchItem("audius:track:Fixture1","Audius fixture","Public artist","",180000)));
+            try{
+                var rebuild=net.minecraft.client.gui.screens.Screen.class.getDeclaredMethod("rebuildWidgets");
+                rebuild.setAccessible(true);rebuild.invoke(client.screen);
+            }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+        });
+        context.waitTicks(3);
+        var row=context.computeOnClient(client->new double[]{client.screen.width/2.0,(int)screenField(client.screen,"listTop",null)+16});
+        cursor(context,row[0],row[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitFor(client->PartyClient.get().room().current()!=null,120);
+        context.runOnClient(client->{
+            check(SpotifyModClient.spotify().viewState().uri().equals("audius:track:Fixture1"),"Audius timeline not exposed");
+            check(SpotifyModClient.spotify().viewState().volume()==0,"Room volume not independent");
+            PartyClient.get().controls(com.saymuc.spotifymod.party.RoomProtocol.Action.PAUSE,0);
+        });
+        context.waitFor(client->!PartyClient.get().room().playing(),120);
+        context.takeScreenshot("audius-party-player-fixture");
+        clickButton(context,"Salas de música");
+        context.waitForScreen(MusicRoomsScreen.class);
+        context.takeScreenshot("audius-free-host-room");
+        context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
+            com.saymuc.spotifymod.party.RoomProtocol.Action.LEAVE)));
+        context.waitFor(client->!PartyClient.get().active(),120);
+        context.runOnClient(client->{PartyClient.get().localVolume(20);client.setScreen(null);});
         context.waitForScreen(null);
     }
 

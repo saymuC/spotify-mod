@@ -24,7 +24,7 @@ final class MiniPlayerPanel {
         var geometry=place.template(); var state=spotify.viewState(); var colors=prefs.profile().palette(); var custom=prefs.profile().colors();
         int panelBackground=custom.resolve(null,true,colors.background),panelAccent=custom.resolve(null,false,colors.accent);
         Font font=Minecraft.getInstance().font; int w=geometry.width(),h=geometry.height();
-        long progressMs=PartyClient.get().active()&&!spotify.hasPremium()?state.positionMs():spotify.framePositionMs(); long now=System.nanoTime()/1_000_000;
+        long progressMs=PartyClient.get().localGuest()?state.positionMs():spotify.framePositionMs(); long now=System.nanoTime()/1_000_000;
         var pose=g.pose(); pose.pushMatrix();
         try {
             pose.translate((float)place.x(),(float)place.y()); pose.scale((float)place.scale());

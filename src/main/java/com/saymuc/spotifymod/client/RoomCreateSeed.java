@@ -6,7 +6,7 @@ import com.saymuc.spotifymod.party.RoomProtocol.*;
 final class RoomCreateSeed {
     private RoomCreateSeed(){}
     static Command apply(Command create,PlaybackState local,long position){
-        if(create.action()!=Action.CREATE||create.track()!=null||local.uri().isEmpty())return create;
+        if(create.action()!=Action.CREATE||create.source()==Source.AUDIUS||create.track()!=null||local.uri().isEmpty())return create;
         if(local.buffering())throw new IllegalArgumentException("Aguarde a música carregar antes de criar a sala.");
         if(!local.uri().matches("spotify:track:[0-9A-Za-z]{22}")||local.durationMs()<1000||local.durationMs()>86_400_000){
             if(!local.playing())return create; // Paused unsupported media does not block an empty room.

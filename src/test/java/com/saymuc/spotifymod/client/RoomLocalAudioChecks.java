@@ -31,7 +31,7 @@ public final class RoomLocalAudioChecks {
         try{RoomCreateSeed.apply(c,PlaybackState.EMPTY.withUri("spotify:episode:fixture").withPlaying(true),0);throw new AssertionError("active unsupported media accepted");}catch(IllegalArgumentException expected){}
         UUID self=UUID.randomUUID();
         Room r=new Room(UUID.randomUUID(),"Name",self,8,Permission.ALLOW,false,1,1,
-            new Entry(UUID.randomUUID(),self,"Host",command.track()),true,42_000,java.util.List.of(),java.util.List.of(),java.util.List.of(),java.util.List.of());
+            new Entry(UUID.randomUUID(),self,"Host",command.track()),true,42_000,java.util.List.of(),java.util.List.of(),java.util.List.of(),java.util.List.of(),Source.SPOTIFY);
         check(RoomCreateSeed.preserve(null,r,self,state),"same track continues");
         check(!RoomCreateSeed.preserve(null,r,UUID.randomUUID(),state),"other host must align");
         try{RoomCreateSeed.apply(c,state.withBuffering(true),0);throw new AssertionError("buffering accepted");}catch(IllegalArgumentException expected){}

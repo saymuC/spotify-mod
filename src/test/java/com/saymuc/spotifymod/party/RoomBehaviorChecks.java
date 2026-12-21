@@ -206,8 +206,40 @@ public final class RoomBehaviorChecks {
         }
         check(RelayWire.endpoint("http://127.0.0.1:8788").getPath().equals("/v1/room"),"loopback endpoint");
     }
+    public static void audiusRooms(){
+        var now=new AtomicLong(1000);var m=new RoomManager(now::get);
+        m.connect(A,"Free host");m.connect(B,"Free guest");m.connect(C,"Other");
+        Track audio=new Track("audius:track:AB12","Public track","Audius artist","",180_000);
+        denied(m,A,Command.of(Action.CREATE).settings("Spotify",8,Permission.ALLOW,""));
+        denied(m,A,Command.of(Action.CREATE).source(Source.AUDIUS).settings("Audius",8,Permission.ALLOW,"").track(TRACK));
+        ok(m,A,Command.of(Action.CREATE).source(Source.AUDIUS).settings("Audius",8,Permission.APPROVAL_REQUIRED,""));
+        Room r=room(m,A);check(r.source()==Source.AUDIUS&&r.current()==null,"independent empty room");
+        check(m.snapshot(B,"",0).rooms().getFirst().source()==Source.AUDIUS,"directory catalog");
+        ok(m,B,join(r.id(),""));ok(m,C,join(r.id(),""));
+        denied(m,B,Command.of(Action.ADD).track(TRACK));
+        denied(m,B,Command.of(Action.SUGGEST).track(TRACK));
+        denied(m,A,Command.of(Action.ADD).track(new Track("audius:track:../bad","x","y","",1000)));
+        ok(m,B,Command.of(Action.ADD).track(audio));
+        check(room(m,A).requests().size()==1,"free guest approval");
+        ok(m,A,Command.of(Action.APPROVE).target(room(m,A).requests().getFirst().id()));
+        check(room(m,C).current().track().equals(audio)&&room(m,C).playing(),"free room playback timeline");
+        now.addAndGet(40_000);m.tick();check(room(m,B).host().equals(A),"free host not evicted");
+        ok(m,A,Command.of(Action.PAUSE));now.addAndGet(2000);check(room(m,C).positionMs()==40_000,"pause");
+        ok(m,A,Command.of(Action.SEEK).value(80_000));ok(m,A,Command.of(Action.RESUME));
+        ok(m,B,Command.of(Action.STATUS).status(Status.SYNCHRONIZED));
+        check(room(m,A).members().stream().filter(v->v.id().equals(B)).findFirst().orElseThrow().status()==Status.SYNCHRONIZED,"guest audio status");
+        ok(m,A,Command.of(Action.TRANSFER).target(B));check(room(m,A).host().equals(B),"free transfer");
+        ok(m,B,Command.of(Action.SETTINGS).settings("Updated",8,Permission.ALLOW,null).source(Source.SPOTIFY));
+        check(room(m,A).source()==Source.AUDIUS,"source immutable");
+        ok(m,B,Command.of(Action.ADD).track(audio));now.addAndGet(100_000);m.tick();
+        check(room(m,A).positionMs()==0&&room(m,A).current().track().equals(audio),"automatic next");
+        m.disconnect(B);now.addAndGet(30_001);m.tick();check(room(m,A).host().equals(A),"free failover");
+        ok(m,A,Command.of(Action.CLOSE).flag(true));check(room(m,C)==null,"cleanup");
+        ok(m,A,Command.of(Action.CAPABILITY).flag(true));create(m,A,8,Permission.ALLOW,"");
+        denied(m,A,Command.of(Action.ADD).track(audio));
+    }
     public static void main(String[] args)throws Exception{
-        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();acknowledgmentsAndFanout();concurrentLastSeat();load();guestsAndModeration();creationSeedAndRelay();
-        System.out.println("PASS: 11 music-room behavioral scenarios");
+        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();acknowledgmentsAndFanout();concurrentLastSeat();load();guestsAndModeration();creationSeedAndRelay();audiusRooms();
+        System.out.println("PASS: 12 music-room behavioral scenarios");
     }
 }

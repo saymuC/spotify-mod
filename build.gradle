@@ -40,6 +40,10 @@ dependencies {
 	implementation "com.github.librespot-org.librespot-java:librespot-player:${project.librespot_version}"
 	include "com.github.librespot-org.librespot-java:librespot-player:${project.librespot_version}"
 
+	// Small incremental MP3 decoder for public Audius streams (bundled, no FFmpeg install).
+	implementation 'javazoom:jlayer:1.0.1'
+	include 'javazoom:jlayer:1.0.1'
+
 	// Unit tests for the pure, game-free helpers (Lyrics parsing, TextWrap, Playhead, URI parsing).
 	testImplementation 'org.junit.jupiter:junit-jupiter:5.11.3'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.3'
