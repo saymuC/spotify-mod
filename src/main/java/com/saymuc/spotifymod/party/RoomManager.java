@@ -110,14 +110,14 @@ public final class RoomManager {
                     }
                 }
                 case CREATE -> {
-                    Source source=c.source()==null?Source.SPOTIFY:c.source();
+                    Source source=c.source()==null?Source.AUDIUS:c.source();
                     require(source==Source.AUDIUS||s.premium,"Somente uma conta Spotify Premium pode hospedar esta sala.");
                     require(s.room==null,"Saia da sala atual primeiro.");
                     rate(s.creates,now,3,60_000);require(rooms.size()<MAX_ROOMS,"Limite de salas atingido.");
                     ActiveRoom newRoom=new ActiveRoom(actor,source);configure(newRoom,c);
                     // Creation and import are one atomic operation. No empty snapshot can pause the host.
                     if(c.track()!=null){
-                        require(source==Source.SPOTIFY,"Salas Audius começam com sua própria fila.");
+                        require(source==Source.SPOTIFY,"A sala começa com uma fila vazia.");
                         Track t=validate(c.track(),source);
                         newRoom.current=new Entry(UUID.randomUUID(),actor,s.name,t);
                         newRoom.position=Math.max(0,Math.min(t.durationMs(),c.value()));
@@ -162,7 +162,7 @@ public final class RoomManager {
                             accept(r,e,host,now);
                         }
                         case SUGGEST -> {
-                            require(r.source==Source.SPOTIFY,"Pesquise no catálogo Audius.");
+                            require(r.source==Source.SPOTIFY,"Busque uma música no player.");
                             require(host||r.permission!=Permission.DENY,"O Host não permite adicionar músicas.");
                             rate(s.adds,now,5,10_000);
                             String uri=c.track()==null?null:c.track().uri();

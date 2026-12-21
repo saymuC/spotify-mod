@@ -11,7 +11,7 @@ import net.minecraft.network.chat.Component;
 
 /** One screen for discovery, configuration and the active room. Closing never changes membership. */
 final class MusicRoomsScreen extends Screen {
-    private enum Page { BROWSE, ROOM, SOURCE, CREATE, SETTINGS, JOIN, LEAVE, CLOSE, PEOPLE, MEMBER, BAN, SUGGEST }
+    private enum Page { BROWSE, ROOM, CREATE, SETTINGS, JOIN, LEAVE, CLOSE, PEOPLE, MEMBER, BAN, SUGGEST }
     private enum Tab { QUEUE, REQUESTS, MEMBERS, FRIENDS }
     private final Screen parent;
     private final PartyClient party=PartyClient.get();
@@ -26,7 +26,6 @@ final class MusicRoomsScreen extends Screen {
     private long revision=-1;
     private EditBox name,capacity,pin,search,link;
     private Permission permission=Permission.ALLOW;
-    private Source source=Source.AUDIUS;
     private boolean protectedRoom,changePin;
     private UUID pending;
     private long pendingSince;
@@ -67,7 +66,6 @@ final class MusicRoomsScreen extends Screen {
         switch(page){
             case BROWSE -> browser();
             case ROOM -> room();
-            case SOURCE -> source();
             case CREATE,SETTINGS -> form();
             case JOIN -> join();
             case LEAVE,CLOSE -> confirmation();
@@ -86,21 +84,14 @@ final class MusicRoomsScreen extends Screen {
         search.setHint(Component.literal("Nome da sala ou Host"));search.setValue(filter);search.setMaxLength(80);
         search.setResponder(v->{filter=v;offset=0;refreshRows();});addRenderableWidget(search);
         listTop=y+67;listBottom=y+h-30;
-        button(party.active()?"Minha sala":"+ Criar sala",x+w-95,y+h-25,88,19,()->{if(party.active()){page(Page.ROOM);return;}page(Page.SOURCE);});
+        button(party.active()?"Minha sala":"+ Criar sala",x+w-95,y+h-25,88,19,()->{if(party.active()){page(Page.ROOM);return;}newRoom();});
         button("Atualizar",x+7,y+h-25,62,19,party::refresh);
         if(!party.active())button("Relay...",x+w-96,y+5,65,18,()->minecraft.setScreen(new RoomRelayScreen(parent)));
         fillDirectory();
     }
-    private void source(){
-        int bw=Math.min(220,w-16);
-        button("Audius · gratuito",x+8,y+60,bw,22,()->newRoom(Source.AUDIUS));
-        button("Spotify · Premium",x+8,y+117,bw,22,()->{if(ready())newRoom(Source.SPOTIFY);});
-        button("Voltar",x+8,y+h-24,70,18,this::back);
+    private void newRoom(){
+        permission=Permission.ALLOW;protectedRoom=false;changePin=false;page(Page.CREATE);
     }
-    private void newRoom(Source selected){
-        source=selected;permission=Permission.ALLOW;protectedRoom=false;changePin=false;page(Page.CREATE);
-    }
-    private boolean ready(){if(SpotifyModClient.spotify().hasPremium()&&!SpotifyModClient.spotify().transportDown())return true;party.notice("Para criar uma sala, conecte uma conta Spotify Premium.");return false;}
     private void refreshRows(){
         // Preserve typed text and focus. Rebuild only visible rows on the next tick.
         refreshPending=true;
@@ -168,7 +159,7 @@ final class MusicRoomsScreen extends Screen {
             try{
                 int max=Integer.parseInt(capacity.getValue());String pass=protectedRoom?(settings&&!changePin?null:pin.getValue()):"";
                 if(protectedRoom&&pass!=null&&!pass.matches("[0-9]{4,6}")){error="Senha deve ter 4 a 6 dígitos.";return;}
-                submit(Command.of(settings?Action.SETTINGS:Action.CREATE).settings(name.getValue(),max,permission,pass).source(settings&&r!=null?r.source():source));
+                submit(Command.of(settings?Action.SETTINGS:Action.CREATE).settings(name.getValue(),max,permission,pass));
             }catch(NumberFormatException e){error="Capacidade inválida.";}
         });
         formPermission=p;formProtect=protect;
@@ -287,7 +278,7 @@ final class MusicRoomsScreen extends Screen {
     private static String time(long ms){return (ms/60_000)+":"+String.format(Locale.ROOT,"%02d",(ms/1000)%60);}
     @Override public void render(GuiGraphics g,int mx,int my,float delta){
         g.fill(0,0,width,height,0xB0101519);g.fill(x,y,x+w,y+h,0xFF182329);g.fill(x,y,x+w,y+1,GREEN);
-        String header=switch(page){case ROOM->party.active()?party.room().name():"Salas de música";case SOURCE->"Catálogo da sala";case CREATE->"Criar sala · "+(source==Source.AUDIUS?"Audius":"Spotify");case SETTINGS->"Configurações da sala";case JOIN->"Entrar na sala";case LEAVE->"Sair da sala";case CLOSE->"Encerrar sala";case PEOPLE->"Jogadores e amigos";case MEMBER->"Participante";case BAN->"Banir participante";case SUGGEST->"Adicionar faixa";default->"Salas de música";};
+        String header=switch(page){case ROOM->party.active()?party.room().name():"Salas de música";case CREATE->"Criar sala";case SETTINGS->"Configurações da sala";case JOIN->"Entrar na sala";case LEAVE->"Sair da sala";case CLOSE->"Encerrar sala";case PEOPLE->"Jogadores e amigos";case MEMBER->"Participante";case BAN->"Banir participante";case SUGGEST->"Adicionar faixa";default->"Salas de música";};
         text(g,header,x+8,y+10,WHITE,page==Page.BROWSE&&!party.active()?w-107:w-62);
         if(!party.available())text(g,"Servidor sem o mod. Você pode usar um relay independente.",x+8,y+37,MUTED,w-16);
         else switch(page){
@@ -298,11 +289,11 @@ final class MusicRoomsScreen extends Screen {
                 int i=0;
                 for(var r:visibleRooms){int ry=listTop+i++*34;g.fill(x+5,ry,x+w-5,ry+32,0xFF253239);avatar(g,r.host(),x+10,ry+7);
                     text(g,(r.protectedRoom()?"[PIN] ":"")+r.name()+" · "+r.count()+"/"+r.capacity(),x+34,ry+4,WHITE,w-102);
-                    text(g,r.source()+" · "+r.hostName()+" · "+(r.playing().isEmpty()?"Sem música":r.playing()),x+34,ry+17,MUTED,w-102);}
+                    text(g,r.hostName()+" · "+(r.playing().isEmpty()?"Sem música":r.playing()),x+34,ry+17,MUTED,w-102);}
             }
             case ROOM -> {
                 Room r=party.room();if(r==null)break;
-                text(g,!party.relayMessage().isBlank()?party.relayMessage():r.members().size()+"/"+r.capacity()+" · "+(r.protectedRoom()?"Protegida":"Pública")+(party.localGuest()?" · "+party.localAudioLabel():" · Spotify"),x+8,y+22,MUTED,w-16);
+                text(g,!party.relayMessage().isBlank()?party.relayMessage():r.members().size()+"/"+r.capacity()+" · "+(r.protectedRoom()?"Protegida":"Pública")+(party.localGuest()?" · "+party.localAudioLabel():""),x+8,y+22,MUTED,w-16);
                 int top=y+34;int tw=x+w-10-queueX;
                 if(r.current()!=null){
                     var track=r.current().track();cover(g,track,queueX,top+2,23);
@@ -322,12 +313,6 @@ final class MusicRoomsScreen extends Screen {
                     text(g,(tab==Tab.QUEUE?(offset+i+1)+". ":"")+e.track().title(),queueX+26,ry+3,WHITE,tw-105);
                     text(g,e.track().artist()+" · "+e.addedByName()+" · "+time(e.track().durationMs()),queueX+26,ry+15,MUTED,tw-105);i++;}
                 if(visibleEntries.isEmpty()&&(wide||tab!=Tab.MEMBERS))text(g,tab==Tab.REQUESTS?"Nenhum pedido":"Fila vazia",queueX,listTop+5,MUTED,tw);
-            }
-            case SOURCE -> {
-                text(g,"Escolha um catálogo independente.",x+8,y+34,WHITE,w-16);
-                text(g,"Todos podem ouvir sem conta ou download.",x+8,y+47,MUTED,w-16);
-                text(g,"Catálogo de faixas públicas do Audius.",x+8,y+87,MUTED,w-16);
-                text(g,"Spotify usa somente o próprio catálogo.",x+8,y+103,MUTED,w-16);
             }
             case CREATE,SETTINGS -> {
                 text(g,"Nome da sala · 3–40",x+9,y+28,MUTED,w-16);text(g,"Capacidade",x+9,y+62,MUTED,w-16);

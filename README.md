@@ -218,9 +218,11 @@ participantes de confiança. HTTP é aceito pelo cliente exclusivamente em
 localhost para teste. O relay suporta até 256 sessões ativas; reiniciá-lo encerra
 salas temporárias, preservando banimentos no arquivo `spotify-room-bans.txt`.
 
-### Salas Audius (gratuitas, catálogo independente)
+### Salas de música (gratuitas, catálogo automático)
 
-Ao criar, selecione **Audius · gratuito**. Host e participantes não precisam de
+Clique em **Criar sala**, informe nome, capacidade e permissões. O catálogo
+Audius é selecionado automaticamente, inclusive para hosts Premium. Não há
+seletor de fonte nem rótulos do provedor na interface de salas. Host e participantes não precisam de
 Spotify Premium ou conta Audius para consultar e ouvir faixas públicas disponíveis
 anonimamente. Use **+ Faixa** ou **Abrir player** para buscar pelo nome/artista
 no catálogo Audius e inserir faixas na fila, conforme a permissão da sala.
@@ -248,9 +250,11 @@ Premium, e mantém as permissões, PIN, expulsão e banimento existentes.
 Atualize o mod em todos os clientes e, conforme o transporte, no servidor
 Fabric ou relay: a versão 4 do protocolo distingue os catálogos.
 
-### Salas Spotify e reprodução local (modo anterior)
+### Compatibilidade interna: salas Spotify e reprodução local (modo anterior)
 
-O Host precisa de uma sessão Spotify Premium. O servidor recebe a indicação de
+A criação de salas pelo player usa somente o modo automático descrito acima.
+O protocolo mantém o modo anterior explicitamente para compatibilidade e regressões;
+não há opção na interface para criá-lo. Nesse modo, o Host precisa de uma sessão Spotify Premium. O servidor recebe a indicação de
 produto do cliente, não uma prova criptográfica de Premium. Cada ouvinte Premium
 reproduz na própria sessão Spotify. Criar uma sala importa a música atual,
 posição e estado de pausa/reprodução de forma atômica, evitando parar/recarregar

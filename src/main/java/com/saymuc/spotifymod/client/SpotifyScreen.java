@@ -215,7 +215,7 @@ public class SpotifyScreen extends Screen {
 		if (mode == Mode.SEARCH) {
 			searchBox = new EditBox(this.font, left, searchY, right - left - 64, 20, Component.literal("Buscar"));
 			searchBox.setMaxLength(200);
-			searchBox.setHint(Component.literal(audiusWidgets?"Buscar faixa ou artista no Audius...":PartyClient.get().localGuest()?"Cole o link de uma faixa Spotify...":"Busque uma música, álbum ou playlist...").withStyle(ChatFormatting.DARK_GRAY));
+			searchBox.setHint(Component.literal(audiusWidgets?"Buscar música ou artista...":PartyClient.get().localGuest()?"Cole o link de uma faixa Spotify...":"Busque uma música, álbum ou playlist...").withStyle(ChatFormatting.DARK_GRAY));
 			searchBox.setValue(searchText);
 			searchBox.setResponder(s -> searchText = s);
 			this.addRenderableWidget(searchBox);
@@ -505,7 +505,7 @@ public class SpotifyScreen extends Screen {
 		}
 
 		PlaybackState state = spotify.viewState();
-        if(PartyClient.get().active())graphics.drawString(font,trim("Sala: "+PartyClient.get().room().name()+(audiusWidgets?" · Audius":spotify.hasPremium()?" · + fila":" · áudio local"),Math.max(0,right-left-229)),left,6,0xFF65D6A4);
+        if(PartyClient.get().active())graphics.drawString(font,trim("Sala: "+PartyClient.get().room().name()+(audiusWidgets?"":spotify.hasPremium()?" · + fila":" · áudio local"),Math.max(0,right-left-229)),left,6,0xFF65D6A4);
 		renderNowPlaying(graphics, state);
 		boolean globalAllowed=!PartyClient.get().active()||PartyClient.get().host();
         if(previousButton!=null)previousButton.active=globalAllowed;

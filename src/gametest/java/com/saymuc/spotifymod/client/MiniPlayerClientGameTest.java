@@ -416,7 +416,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             com.saymuc.spotifymod.party.RoomProtocol.Action.CAPABILITY).flag(true)));
         context.waitTicks(5);
         context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
-            com.saymuc.spotifymod.party.RoomProtocol.Action.CREATE).settings("Fixture room",8,
+            com.saymuc.spotifymod.party.RoomProtocol.Action.CREATE).source(com.saymuc.spotifymod.party.RoomProtocol.Source.SPOTIFY).settings("Fixture room",8,
             com.saymuc.spotifymod.party.RoomProtocol.Permission.ALLOW,"")));
         context.waitFor(client->PartyClient.get().active(),120);
         context.takeScreenshot("spotify-room-created");
@@ -467,17 +467,24 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.waitForScreen(MusicRoomsScreen.class);
         context.waitFor(client->PartyClient.get().snapshot()!=null,120);
         clickButton(context,"+ Criar sala");
-        clickButton(context,"Audius · gratuito");
+        context.runOnClient(client->{
+            check(client.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                .noneMatch(b->b.getMessage().getString().toLowerCase(java.util.Locale.ROOT).contains("audius")
+                    ||b.getMessage().getString().toLowerCase(java.util.Locale.ROOT).contains("premium")),"Provider picker must not appear");
+            check(client.screen.children().stream().filter(EditBox.class::isInstance).count()>=2,"Create form must open directly");
+        });
+        context.takeScreenshot("room-create-direct");
         clickButton(context,"Criar sala");
         context.waitFor(client->PartyClient.get().audius(),120);
         context.runOnClient(client->{
             check(PartyClient.get().host()&&!SpotifyModClient.spotify().hasPremium(),"Audius host must not require Premium");
-            check(PartyClient.get().room().current()==null,"Audius must not import Spotify playback");
+            check(PartyClient.get().room().current()==null,"Automatic shared room must not import Spotify playback");
+            check(!PartyClient.get().localAudioLabel().toLowerCase(java.util.Locale.ROOT).contains("audius"),"Provider exposed in status");
         });
         clickButton(context,"Abrir player");
         context.waitForScreen(SpotifyScreen.class);
         context.runOnClient(client->{
-            screenField(client.screen,"results",List.of(new SearchItem("audius:track:Fixture1","Audius fixture","Public artist","",180000)));
+            screenField(client.screen,"results",List.of(new SearchItem("audius:track:Fixture1","Faixa de teste","Artista de teste","",180000)));
             try{
                 var rebuild=net.minecraft.client.gui.screens.Screen.class.getDeclaredMethod("rebuildWidgets");
                 rebuild.setAccessible(true);rebuild.invoke(client.screen);
@@ -518,7 +525,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 String endpoint="http://127.0.0.1:"+relay.port();
                 var track=new com.saymuc.spotifymod.party.RoomProtocol.Track(uri,"Relay fixture","Offline artist","",180000);
                 var command=com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.CREATE)
-                    .settings("External fixture",8,com.saymuc.spotifymod.party.RoomProtocol.Permission.ALLOW,"").track(track).value(42000).flag(true);
+                    .source(com.saymuc.spotifymod.party.RoomProtocol.Source.SPOTIFY).settings("External fixture",8,com.saymuc.spotifymod.party.RoomProtocol.Permission.ALLOW,"").track(track).value(42000).flag(true);
                 var gson=new com.google.gson.Gson();
                 var req=java.net.http.HttpRequest.newBuilder(java.net.URI.create(endpoint+"/v1/room"))
                     .header("Authorization","Bearer "+token).header("X-Room-Key",key)

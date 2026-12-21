@@ -113,8 +113,8 @@ final class PartyClient {
     void localVolume(int value){localVolume=VolumeSteps.clamp(value);localCheck=0;}
     java.nio.file.Path audioPath(String uri){return localAudio.path(uri);}
     String localAudioLabel(){if(audius())return switch(audiusAudio.state()){
-        case READY->room().playing()?(localVolume==0?"Audius · silenciado":"Audius · áudio sincronizado"):"Audius · em pausa";case BUFFERING->"Audius · carregando";case RETRYING->"Audius · reconectando";
-        case UNAVAILABLE->"Faixa ou saída Audius indisponível";case IDLE->"Audius · sem áudio";
+        case READY->room().playing()?(localVolume==0?"Silenciado":"Áudio sincronizado"):"Em pausa";case BUFFERING->"Carregando música";case RETRYING->"Reconectando áudio";
+        case UNAVAILABLE->"Faixa ou saída de áudio indisponível";case IDLE->"Sem música";
     };return switch(localAudio.state()){
         case READY->"Áudio local sincronizado";case LOADING->"Carregando WAV";case MISSING->"Arquivo WAV necessário";
         case INVALID->"WAV inválido ou duração diferente";case UNAVAILABLE->"Saída de áudio local indisponível";case IDLE->"Sem áudio local";
@@ -129,7 +129,7 @@ final class PartyClient {
     }
     boolean send(Command c){
         if(!available()){notice("Configure um relay para jogar em servidores sem o mod.");return false;}
-        if(c.action()==Action.CREATE&&c.source()!=Source.AUDIUS&&SpotifyModClient.spotify().hasPremium()){
+        if(c.action()==Action.CREATE&&c.source()==Source.SPOTIFY&&SpotifyModClient.spotify().hasPremium()){
             try{
                 var spotify=SpotifyModClient.spotify();var local=spotify.state();
                 c=RoomCreateSeed.apply(c,local,spotify.framePositionMs()+(relay.configured()&&local.playing()?halfRtt:0));
@@ -261,7 +261,7 @@ final class PartyClient {
     boolean add(SearchItem item){
         if(!active())return false;
         if(audius()){
-            if(!uriMatches(Source.AUDIUS,item.uri())||item.durationMs()<1000){notice("Selecione uma faixa do catálogo Audius.");return true;}
+            if(!uriMatches(Source.AUDIUS,item.uri())||item.durationMs()<1000){notice("Selecione uma faixa válida da sala.");return true;}
             send(Command.of(Action.ADD).track(new Track(item.uri(),item.title(),item.subtitle(),"",item.durationMs())));return true;
         }
         if(!item.uri().startsWith("spotify:track:")){notice("Escolha uma faixa individual.");return true;}
@@ -275,7 +275,7 @@ final class PartyClient {
         return true;
     }
     boolean suggest(String input){
-        if(audius()){notice("Pesquise no catálogo Audius da sala.");return false;}
+        if(audius()){notice("Busque uma música no player.");return false;}
         try{
             String uri=SpotifyUri.parse(input);
             if(!uri.matches("spotify:track:[0-9A-Za-z]{22}"))throw new IllegalArgumentException();

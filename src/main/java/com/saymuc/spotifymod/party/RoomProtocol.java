@@ -31,7 +31,7 @@ public final class RoomProtocol {
     public record Command(int version, UUID requestId, Action action, UUID target, String name, int capacity,
                           Permission permission, String pin, Track track, long value, boolean flag, Status status, Source source) {
         public static Command of(Action action) {
-            return new Command(VERSION, UUID.randomUUID(), action,null,null,0,null,null,null,0,false,null,Source.SPOTIFY);
+            return new Command(VERSION, UUID.randomUUID(), action,null,null,0,null,null,null,0,false,null,action==Action.CREATE?Source.AUDIUS:Source.SPOTIFY);
         }
         public Command target(UUID id){return new Command(version,requestId,action,id,name,capacity,permission,pin,track,value,flag,status,source);}
         public Command settings(String name,int capacity,Permission permission,String pin){
