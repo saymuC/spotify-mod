@@ -21,7 +21,7 @@ public final class RoomProtocol {
                        List<Member> members, List<Entry> queue, List<Entry> requests) {}
     public record Invite(UUID roomId, String name, String from) {}
     public record Snapshot(long revision, Room room, List<Directory> rooms, List<Member> online,
-                           List<UUID> friends, List<Invite> invites, String notice, long echo) {}
+                           List<UUID> friends, List<Invite> invites, String notice, long echo, UUID responseId, String error) {}
     /** Actor is deliberately absent: the transport supplies the authenticated player's UUID. */
     public record Command(int version, UUID requestId, Action action, UUID target, String name, int capacity,
                           Permission permission, String pin, Track track, long value, boolean flag, Status status) {

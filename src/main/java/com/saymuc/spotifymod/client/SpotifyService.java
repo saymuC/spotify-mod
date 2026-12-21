@@ -122,6 +122,7 @@ public final class SpotifyService {
 	private volatile boolean shuffle;
 	private final AtomicLong worldGeneration = new AtomicLong();
 	private final AtomicLong playlistRequest = new AtomicLong();
+    private final AtomicLong partyGeneration=new AtomicLong();
 	// Only report a playlist as started when librespot confirms its first track.
 	private record PlaylistStart(Player player,String uri,Consumer<Exception> callback,long started,long generation,long request) {}
 	private final AtomicReference<PlaylistStart> pendingPlaylist=new AtomicReference<>();
@@ -591,13 +592,14 @@ public final class SpotifyService {
 
     boolean transportDown(){return recovery.disconnected()||!transport.ready(System.nanoTime());}
     void partyStop(){
-        playlistRequest.incrementAndGet();
+        partyGeneration.incrementAndGet();playlistRequest.incrementAndGet();
         submit(()->{playlistWindow=null;playingPlaylist="";pendingPlaylist.set(null);userPaused=true;recovery.cancel();
             Player p=player;if(p!=null)p.pause();return null;},null);
     }
     void partyLoad(String uri,Consumer<Exception> result){
-        playlistRequest.incrementAndGet();
+        long token=partyGeneration.get();playlistRequest.incrementAndGet();
         submit(()->{
+            if(token!=partyGeneration.get())return null;
             Player p=readyPlayer();playlistWindow=null;playingPlaylist="";pendingPlaylist.set(null);
             restorePosition=null;recovery.cancel();loadGate.end();loadGate.markLoading(System.nanoTime());
             intendedUri=uri;userPaused=false;p.setShuffle(false);
@@ -605,7 +607,8 @@ public final class SpotifyService {
         },result);
     }
     void partyAlign(String uri,long position,boolean playing,boolean seek){
-        submit(()->{Player p=readyPlayer();PlaybackState s=state.get();
+        long token=partyGeneration.get();
+        submit(()->{if(token!=partyGeneration.get())return null;Player p=readyPlayer();PlaybackState s=state.get();
             if(!uri.equals(s.uri())||s.buffering())return null;
             if(seek)p.seek((int)Math.min(Integer.MAX_VALUE,position));
             if(playing!=s.playing()){if(playing)p.play();else p.pause();}return null;},null);
@@ -738,7 +741,7 @@ public final class SpotifyService {
 	}
 
 	public void close() {
-		long generation=worldGeneration.incrementAndGet();
+		long generation=worldGeneration.incrementAndGet();partyGeneration.incrementAndGet();
         connectionFeedback.reset(generation);transport.reset();
 		playlistCache.clear();lyricCache.clear();
 		playlistRequest.incrementAndGet();

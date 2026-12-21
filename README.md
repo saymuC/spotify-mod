@@ -182,7 +182,7 @@ de reconexão de 30 segundos. Servidores dedicados precisam de autenticação
 Minecraft (online mode). Não compartilhe tokens ou credenciais. As salas são
 temporárias e restritas ao servidor atual; não há backend público entre servidores
 nem integração com amigos Microsoft/Xbox. A aba Amigos usa a lista de jogadores
-marcados pelo próprio jogador durante a sessão do serviço. Os convites são
+marcados pelo próprio jogador durante a execução do serviço (inclusive após reconectar). Os convites são
 enviados através do servidor, sem revelar PIN. A sincronização corrige a posição
 local somente quando necessário; volume e silenciamento são locais.
 

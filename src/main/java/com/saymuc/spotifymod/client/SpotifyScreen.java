@@ -790,7 +790,7 @@ public class SpotifyScreen extends Screen {
 
 				// Action button in the far-right corner (the whole row is clickable too).
 				graphics.fill(btnX, btnY, btnX + btn, btnY + btn, hovered ? 0x60FFFFFF : 0x40000000);
-				graphics.drawString(Minecraft.getInstance().font, Component.literal(glyph), btnX + 5, btnY + 4, 0xFFFFFFFF);
+				graphics.drawString(Minecraft.getInstance().font, Component.literal(item.uri().startsWith("spotify:playlist:")?"›":glyph), btnX + 5, btnY + 4, 0xFFFFFFFF);
 			}
 
 			@Override

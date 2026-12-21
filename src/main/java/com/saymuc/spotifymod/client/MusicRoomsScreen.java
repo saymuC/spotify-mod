@@ -27,7 +27,8 @@ final class MusicRoomsScreen extends Screen {
     private EditBox name,capacity,pin,search;
     private Permission permission=Permission.ALLOW;
     private boolean protectedRoom,changePin;
-    private boolean pending;
+    private UUID pending;
+    private long pendingSince;
     private final List<Directory> visibleRooms=new ArrayList<>();
     private final List<Entry> visibleEntries=new ArrayList<>();
     private final List<Member> visibleMembers=new ArrayList<>();
@@ -37,9 +38,9 @@ final class MusicRoomsScreen extends Screen {
     private Button button(String label,int bx,int by,int bw,int bh,Runnable run){
         return addRenderableWidget(Button.builder(Component.literal(label),b->run.run()).bounds(bx,by,Math.max(1,bw),bh).build());
     }
-    private void page(Page next){page=next;offset=memberOffset=0;error="";pending=false;rebuildWidgets();}
+    private void page(Page next){page=next;offset=memberOffset=0;error="";pending=null;rebuildWidgets();}
     private void back(){page(party.active()?Page.ROOM:Page.BROWSE);}
-    @Override public void onClose(){minecraft.setScreen(parent);}
+    @Override public void onClose(){minecraft.setScreen(parent);if(party.available())party.refresh();}
     @Override public boolean isPauseScreen(){return false;}
     void changed(){
         if(minecraft==null||minecraft.screen!=this)return;
@@ -47,10 +48,10 @@ final class MusicRoomsScreen extends Screen {
         UUID room=party.active()?party.room().id():null;
         boolean switched=!Objects.equals(room,knownRoom);
         if(switched){knownRoom=room;page(room==null?Page.BROWSE:Page.ROOM);return;}
-        if(pending){pending=false;error=snap.notice();if(error.isBlank()&&(page==Page.SETTINGS)){back();return;}}
+        if(pending!=null&&pending.equals(snap.responseId())){pending=null;error=snap.error();if(error.isBlank()&&page==Page.SETTINGS){back();return;}}
         if(revision==snap.revision())return;
         revision=snap.revision();
-        if(page==Page.BROWSE||page==Page.ROOM||page==Page.PEOPLE||page==Page.MEMBER)rebuildWidgets();
+        if(page==Page.BROWSE)refreshRows();else if(page==Page.ROOM||page==Page.PEOPLE||page==Page.MEMBER)rebuildWidgets();
     }
     @Override protected void init(){
         w=Math.min(650,Math.max(1,width-12));h=Math.min(390,Math.max(1,height-12));x=(width-w)/2;y=(height-h)/2;
@@ -90,6 +91,7 @@ final class MusicRoomsScreen extends Screen {
     }
     private boolean refreshPending;
     @Override public void tick(){
+        if(pending!=null&&System.nanoTime()-pendingSince>8_000_000_000L){pending=null;error="Sem resposta. Tente novamente.";}
         if(refreshPending){refreshPending=false;boolean focused=search!=null&&search.isFocused();rebuildWidgets();if(focused&&page==Page.BROWSE&&search!=null)setInitialFocus(search);}
     }
     private void fillDirectory(){
@@ -106,10 +108,15 @@ final class MusicRoomsScreen extends Screen {
             var invite=snap.invites().getFirst();snap.rooms().stream().filter(r->r.id().equals(invite.roomId())).findFirst().ifPresent(this::joinPrompt);
         });
     }
+    private void submit(Command c){
+        if(pending!=null)return;
+        pending=c.requestId();pendingSince=System.nanoTime();error="";
+        if(!party.send(c))pending=null;
+    }
     private void joinPrompt(Directory r){
         if(!ready())return;joinRoom=r;target=r.id();
         if(r.protectedRoom()||party.active()){page(Page.JOIN);return;}
-        pending=true;party.send(Command.of(Action.JOIN).target(r.id()).settings(null,0,null,""));
+        submit(Command.of(Action.JOIN).target(r.id()).settings(null,0,null,""));
     }
     private void join(){
         if(joinRoom==null){back();return;}
@@ -119,7 +126,7 @@ final class MusicRoomsScreen extends Screen {
         }else pin=null;
         button("Cancelar",x+8,y+h-25,70,19,this::back);
         button(party.active()?"Trocar de sala":"Entrar",x+w-105,y+h-25,97,19,()->{
-            pending=true;party.send(Command.of(Action.JOIN).target(target).settings(null,0,null,pin==null?"":pin.getValue()).flag(party.active()));
+            submit(Command.of(Action.JOIN).target(target).settings(null,0,null,pin==null?"":pin.getValue()).flag(party.active()));
         });
     }
     private void form(){
@@ -139,12 +146,13 @@ final class MusicRoomsScreen extends Screen {
         pin=new EditBox(font,x+115,y+101,Math.max(28,Math.min(90,w-124)),18,Component.literal("PIN"));
         pin.setMaxLength(6);pin.setFilter(t->t.matches("[0-9]{0,6}"));pin.setHint(Component.literal(settings?"Novo PIN":"4–6 dígitos"));pin.active=protectedRoom;pin.visible=protectedRoom;
         pin.setResponder(v->{changePin=true;});addRenderableWidget(pin);
+        if(settings&&r!=null)button("Limpar fila",x+w-89,y+127,81,18,()->party.send(Command.of(Action.CLEAR)));
         button("Cancelar",x+8,y+h-24,70,18,this::back);
         button(settings?"Salvar":"Criar sala",x+w-88,y+h-24,80,18,()->{
             try{
                 int max=Integer.parseInt(capacity.getValue());String pass=protectedRoom?(settings&&!changePin?null:pin.getValue()):"";
                 if(protectedRoom&&pass!=null&&!pass.matches("[0-9]{4,6}")){error="Senha deve ter 4 a 6 dígitos.";return;}
-                pending=true;party.send(Command.of(settings?Action.SETTINGS:Action.CREATE).settings(name.getValue(),max,permission,pass));
+                submit(Command.of(settings?Action.SETTINGS:Action.CREATE).settings(name.getValue(),max,permission,pass));
             }catch(NumberFormatException e){error="Capacidade inválida.";}
         });
         formPermission=p;formProtect=protect;
@@ -229,8 +237,11 @@ final class MusicRoomsScreen extends Screen {
     }
     private void text(GuiGraphics g,String text,int tx,int ty,int color,int max){g.drawString(font,tr(text,max),tx,ty,color,false);}
     private static final int WHITE=0xFFF3F5F6,MUTED=0xFFA7B8BF,GREEN=0xFF65D6A4;
-    private void avatar(GuiGraphics g,String name,int ax,int ay){
-        g.fill(ax,ay,ax+18,ay+18,0xFF385047);g.drawCenteredString(font,name.isBlank()?"?":name.substring(0,1).toUpperCase(Locale.ROOT),ax+9,ay+5,WHITE);
+    private void avatar(GuiGraphics g,UUID id,int ax,int ay){
+        var connection=minecraft.getConnection();
+        var info=connection==null?null:connection.getPlayerInfo(id);
+        var skin=info==null?net.minecraft.client.resources.DefaultPlayerSkin.get(id):info.getSkin();
+        net.minecraft.client.gui.components.PlayerFaceRenderer.draw(g,skin,ax,ay,18);
     }
     private void cover(GuiGraphics g,Track t,int ax,int ay,int size){
         if(t.art()!=null&&t.art().matches("https://i\\.scdn\\.co/image/[0-9a-fA-F]{40,64}"))SpotifyModClient.spotify().loadImage(t.art());
@@ -249,7 +260,7 @@ final class MusicRoomsScreen extends Screen {
                 if(party.snapshot()==null)text(g,"Carregando salas...",x+8,listTop+5,MUTED,w-16);
                 else if(visibleRooms.isEmpty())text(g,"Nenhuma sala encontrada.",x+8,listTop+5,MUTED,w-16);
                 int i=0;
-                for(var r:visibleRooms){int ry=listTop+i++*34;g.fill(x+5,ry,x+w-5,ry+32,0xFF253239);avatar(g,r.hostName(),x+10,ry+7);
+                for(var r:visibleRooms){int ry=listTop+i++*34;g.fill(x+5,ry,x+w-5,ry+32,0xFF253239);avatar(g,r.host(),x+10,ry+7);
                     text(g,(r.protectedRoom()?"[PIN] ":"")+r.name()+" · "+r.count()+"/"+r.capacity(),x+34,ry+4,WHITE,w-102);
                     text(g,r.hostName()+" · "+(r.playing().isEmpty()?"Sem música":r.playing()),x+34,ry+17,MUTED,w-102);}
             }
@@ -267,9 +278,9 @@ final class MusicRoomsScreen extends Screen {
                 }else text(g,"Nenhuma música · adicione pelo player",queueX,top+7,MUTED,tw);
                 boolean wide=w>=420;
                 int mi=0;
-                for(var m:visibleMembers){int my=(wide?top+4:listTop)+mi++*26;avatar(g,m.name(),x+9,my+3);
-                    text(g,(r.host().equals(m.id())?"♛ ":"")+m.name(),x+31,my+3,WHITE,(wide?137:w-16)-56);
-                    text(g,status(m.status()),x+31,my+14,GREEN,(wide?137:w-16)-56);}
+                for(var m:visibleMembers){int rowY=(wide?top+4:listTop)+mi++*26;avatar(g,m.id(),x+9,rowY+3);
+                    text(g,(r.host().equals(m.id())?"♛ ":"")+m.name(),x+31,rowY+3,WHITE,(wide?137:w-16)-56);
+                    text(g,status(m.status()),x+31,rowY+14,GREEN,(wide?137:w-16)-56);}
                 int i=0;
                 for(var e:visibleEntries){int ry=listTop+i*30;g.fill(queueX,ry,x+w-5,ry+28,0xFF253239);cover(g,e.track(),queueX+2,ry+4,20);
                     text(g,(tab==Tab.QUEUE?(offset+i+1)+". ":"")+e.track().title(),queueX+26,ry+3,WHITE,tw-105);
@@ -282,12 +293,12 @@ final class MusicRoomsScreen extends Screen {
                 if(formProtect!=null)formProtect.setMessage(Component.literal(protectedRoom?"Senha: sim":"Senha: não"));
             }
             case JOIN -> {text(g,joinRoom==null?"":joinRoom.name()+" · "+joinRoom.hostName(),x+8,y+34,WHITE,w-16);text(g,party.active()?"Confirme a troca de sala.":"Informe a senha para entrar.",x+8,y+48,MUTED,w-16);}
-            case PEOPLE -> {int i=0;for(var m:visiblePeople){int ry=listTop+i++*26;avatar(g,m.name(),x+9,ry+3);text(g,m.name(),x+32,ry+8,WHITE,w-(party.active()?190:110));}if(visiblePeople.isEmpty())text(g,"Nenhum outro jogador com o mod.",x+8,listTop+5,MUTED,w-16);}
+            case PEOPLE -> {int i=0;for(var m:visiblePeople){int ry=listTop+i++*26;avatar(g,m.id(),x+9,ry+3);text(g,m.name(),x+32,ry+8,WHITE,w-(party.active()?190:110));}if(visiblePeople.isEmpty())text(g,"Nenhum outro jogador com o mod.",x+8,listTop+5,MUTED,w-16);}
             case MEMBER -> {if(selectedMember!=null)text(g,selectedMember.name()+" · "+status(selectedMember.status()),x+9,y+34,WHITE,w-16);}
             case LEAVE -> text(g,party.host()?"Escolha como deseja sair.":"Deseja sair da sala?",x+8,y+34,WHITE,w-16);
             case CLOSE -> text(g,"Todos serão desconectados. Confirmar?",x+8,y+34,WHITE,w-16);
         }
-        if(!error.isBlank())text(g,error,x+8,y+h-39,0xFFFF8B80,w-16);
+        if(error!=null&&!error.isBlank())text(g,error,x+8,y+h-39,0xFFFF8B80,w-16);
         super.render(g,mx,my,delta);
     }
     private static String status(Status s){return switch(s){case CONNECTED->"Conectado";case BUFFERING->"Carregando";case SYNCHRONIZING->"Sincronizando";case SYNCHRONIZED->"Sincronizado";case RECONNECTING->"Reconectando";case UNAVAILABLE->"Indisponível";case MUTED->"Silenciado";};}

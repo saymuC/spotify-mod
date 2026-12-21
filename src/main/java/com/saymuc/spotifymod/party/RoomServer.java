@@ -19,7 +19,8 @@ public final class RoomServer {
     private static final Map<MinecraftServer,RoomServer> SERVERS=new IdentityHashMap<>();
     private final MinecraftServer server;
     private final RoomManager manager=new RoomManager(()->System.nanoTime()/1_000_000);
-    private final Map<UUID,ServerPlayer> peers=new LinkedHashMap<>(); // server thread
+    private final Map<UUID,ServerPlayer> peers=new LinkedHashMap<>();
+    private final Set<UUID> subscribers=new HashSet<>(); // worker thread only // server thread
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(512),r->{Thread t=new Thread(r,"spotify-rooms");t.setDaemon(true);return t;});
     private final Map<UUID,Integer> pending=new HashMap<>(); // one in-flight client command per tick
@@ -38,18 +39,22 @@ public final class RoomServer {
         });
         ServerPlayNetworking.registerGlobalReceiver(RoomPackets.Request.TYPE,(packet,context)->{
             var r=SERVERS.get(context.server());if(r!=null)r.receive(context.player(),packet.json());
+            else if(ServerPlayNetworking.canSend(context.player(),RoomPackets.Update.TYPE)){
+                var unsupported=new RoomProtocol.Snapshot(0,null,List.of(),List.of(),List.of(),List.of(),"",0,null,"Servidor sem suporte: ative online-mode.");
+                ServerPlayNetworking.send(context.player(),new RoomPackets.Update(GSON.toJson(unsupported)));
+            }
         });
         ServerTickEvents.END_SERVER_TICK.register(s->{var r=SERVERS.get(s);if(r!=null)r.tick();});
     }
     private void join(ServerPlayer p){
         UUID id=p.getUUID();if(peers.get(id)==p)return;
         peers.put(id,p);String name=p.getGameProfile().name();
-        var targets=List.copyOf(peers.keySet());submit(()->{manager.connect(id,name);broadcast(targets,id,"",0);});
+        var targets=List.copyOf(peers.keySet());submit(()->{manager.connect(id,name);broadcast(targets,id,"",0,null);});
     }
     private void disconnect(ServerPlayer p){
         UUID id=p.getUUID();if(peers.get(id)!=p)return;
         peers.remove(id);pending.remove(id);var targets=List.copyOf(peers.keySet());
-        submit(()->{manager.disconnect(id);broadcast(targets,null,"",0);});
+        submit(()->{subscribers.remove(id);manager.disconnect(id);broadcast(targets,null,"",0,null);});
     }
     private void receive(ServerPlayer p,String json){
         if(!ServerPlayNetworking.canSend(p,RoomPackets.Update.TYPE))return;
@@ -60,34 +65,39 @@ public final class RoomServer {
         if(!submit(()->{
             try{
                 CommandEnvelope result=command(id,json);
-                if(result.changed)broadcast(targets,id,result.error,result.echo);
-                else send(id,manager.snapshot(id,result.error,result.echo));
+                if(result.changed)broadcast(targets,id,result.error,result.echo,result.responseId);
+                else send(id,manager.snapshot(id,result.error,result.echo,result.responseId));
             }finally{server.execute(()->release(id));}
         }))release(id);
     }
     private void release(UUID id){pending.computeIfPresent(id,(k,v)->v<=1?null:v-1);}
-    private record CommandEnvelope(boolean changed,String error,long echo){}
+    private record CommandEnvelope(boolean changed,String error,long echo,UUID responseId){}
     private CommandEnvelope command(UUID id,String json){
         long before=manager.revision();
         try{
             var c=GSON.fromJson(json,RoomProtocol.Command.class);
             String error=manager.execute(id,c);
-            return new CommandEnvelope(before!=manager.revision(),error,c!=null&&c.action()==RoomProtocol.Action.LIST?c.value():0);
-        }catch(RuntimeException ex){return new CommandEnvelope(false,"Comando inválido.",0);}
+            if(c!=null&&c.action()==RoomProtocol.Action.LIST&&error.isEmpty()){
+                if(c.flag())subscribers.add(id);else subscribers.remove(id);
+            }
+            return new CommandEnvelope(before!=manager.revision(),error,c!=null&&c.action()==RoomProtocol.Action.LIST?c.value():0,c==null?null:c.requestId());
+        }catch(RuntimeException ex){return new CommandEnvelope(false,"Comando inválido.",0,null);}
     }
     private void tick(){
         long now=System.nanoTime();if(now-lastTick<250_000_000L)return;lastTick=now;
         if(worker.getQueue().size()>64)return;
         var targets=List.copyOf(peers.keySet());
-        submit(()->{long before=manager.revision();manager.tick();if(before!=manager.revision())broadcast(targets,null,"",0);});
+        submit(()->{long before=manager.revision();manager.tick();if(before!=manager.revision())broadcast(targets,null,"",0,null);});
     }
     private boolean submit(Runnable task){
         if(closed)return false;
         try{worker.execute(()->{try{task.run();}catch(RuntimeException ex){SpotifyMod.LOGGER.warn("Room service operation failed",ex);}});return true;}
         catch(RejectedExecutionException ignored){return false;}
     }
-    private void broadcast(List<UUID> targets,UUID actor,String error,long echo){
-        for(UUID id:targets)send(id,manager.snapshot(id,id.equals(actor)?error:"",id.equals(actor)?echo:0));
+    private void broadcast(List<UUID> targets,UUID actor,String error,long echo,UUID responseId){
+        var affected=new HashSet<>(manager.takeDirty());affected.addAll(subscribers);
+        if(actor!=null)affected.add(actor);
+        for(UUID id:targets)if(affected.contains(id))send(id,manager.snapshot(id,id.equals(actor)?error:"",id.equals(actor)?echo:0,id.equals(actor)?responseId:null));
     }
     private void send(UUID id,RoomProtocol.Snapshot snapshot){
         String json=GSON.toJson(snapshot);

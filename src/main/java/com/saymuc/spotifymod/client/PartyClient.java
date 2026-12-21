@@ -60,8 +60,8 @@ final class PartyClient {
     boolean host(){return active()&&Minecraft.getInstance().player!=null&&room().host().equals(Minecraft.getInstance().player.getUUID());}
     UUID self(){return Minecraft.getInstance().player==null?null:Minecraft.getInstance().player.getUUID();}
     long position(){return PlaybackSync.position(room(),received,now(),halfRtt);}
-    void open(Screen parent){if(available())refresh();Minecraft.getInstance().setScreen(new MusicRoomsScreen(parent));}
-    void refresh(){long n=now();lastPing=n;send(Command.of(Action.LIST).value(n));}
+    void open(Screen parent){Minecraft.getInstance().setScreen(new MusicRoomsScreen(parent));if(available())refresh();}
+    void refresh(){long n=now();lastPing=n;send(Command.of(Action.LIST).value(n).flag(Minecraft.getInstance().screen instanceof MusicRoomsScreen));}
     boolean send(Command c){
         if(!available()){notice("Este servidor não oferece salas de música.");return false;}
         String json=GSON.toJson(c);
@@ -70,7 +70,7 @@ final class PartyClient {
     }
     void notice(String message){SpotifyModClient.showToast(Component.literal(message));}
     private void receive(Snapshot next){
-        if(next==null||!available()||snapshot!=null&&!PlaybackSync.accepts(snapshot.revision(),next.revision()))return;
+        if(next==null||next.rooms()==null||next.online()==null||next.invites()==null||next.friends()==null||!available()||snapshot!=null&&!PlaybackSync.accepts(snapshot.revision(),next.revision()))return;
         Room old=room();long n=now();
         snapshot=next;received=n;
         if(next.echo()>0&&next.echo()<=n&&n-next.echo()<5000)halfRtt=Math.min(1000,(n-next.echo())/2);
@@ -80,7 +80,8 @@ final class PartyClient {
             SpotifyModClient.spotify().partyStop();
             if(room==null&&mutedVolume>=0){SpotifyModClient.spotify().setVolume(mutedVolume);mutedVolume=-1;}
         }
-        if(!next.notice().isBlank())notice(next.notice());
+        if(next.notice()!=null&&!next.notice().isBlank())notice(next.notice());
+        if(next.error()!=null&&!next.error().isBlank())notice(next.error());
         if(Minecraft.getInstance().screen instanceof MusicRoomsScreen screen)screen.changed();
     }
     void reset(){

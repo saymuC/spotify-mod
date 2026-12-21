@@ -14,9 +14,11 @@ public final class RoomManager {
     public static final int MAX_QUEUE=100, MAX_REQUESTS=50, MAX_ROOMS=128;
     private final LongSupplier clock;
     private final Map<UUID,Session> sessions=new LinkedHashMap<>();
+    private final Map<UUID,LinkedHashSet<UUID>> savedFriends=new LinkedHashMap<>();
     private final Map<UUID,ActiveRoom> rooms=new LinkedHashMap<>();
     private final Map<UUID,String> notices=new HashMap<>();
     private long revision;
+    private final Set<UUID> dirty=new HashSet<>();
     private static final SecureRandom RANDOM=new SecureRandom();
     private record Pin(byte[] salt,byte[] hash) {
         static Pin create(String str) {
@@ -55,9 +57,11 @@ public final class RoomManager {
     }
     public RoomManager(LongSupplier clock){this.clock=clock;}
     public synchronized long revision(){return revision;}
+    public synchronized Set<UUID> takeDirty(){var result=Set.copyOf(dirty);dirty.clear();return result;}
     public synchronized void connect(UUID id,String name){
         Session s=sessions.computeIfAbsent(id,k->new Session(id,clean(name,32)));
-        s.name=clean(name,32);s.connected=true;s.status=Status.CONNECTED;s.offlineAt=0;changed(room(s));
+        if(!s.connected&&clock.getAsLong()-s.offlineAt>=GRACE_MS)leave(s,false);
+        s.name=clean(name,32);if(savedFriends.containsKey(id))s.friends.addAll(savedFriends.get(id));s.connected=true;s.status=Status.CONNECTED;s.offlineAt=0;dirty.add(id);changed(room(s));
     }
     public synchronized void disconnect(UUID id){
         Session s=sessions.get(id);if(s==null||!s.connected)return;
@@ -66,7 +70,8 @@ public final class RoomManager {
     public synchronized void tick(){
         long now=clock.getAsLong();
         for(Session s:List.copyOf(sessions.values()))if(!s.connected&&now-s.offlineAt>=GRACE_MS){
-            leave(s,false);sessions.remove(s.id);notices.remove(s.id);
+            leave(s,false);
+            if(now-s.offlineAt>=300_000){sessions.remove(s.id);notices.remove(s.id);dirty.remove(s.id);}
         }
         for(ActiveRoom r:List.copyOf(rooms.values())){
             if(r.playing&&r.current!=null&&r.position(now)>=r.current.track().durationMs())advance(r,now,true);
@@ -107,7 +112,9 @@ public final class RoomManager {
                 case FRIEND,UNFRIEND -> {
                     require(c.target()!=null&&!actor.equals(c.target())&&sessions.containsKey(c.target()),"Jogador indisponível.");
                     if(c.action()==Action.FRIEND){require(s.friends.size()<128,"Limite de amigos.");s.friends.add(c.target());}
-                    else s.friends.remove(c.target());changed(null);
+                    else s.friends.remove(c.target());
+                    if(!savedFriends.containsKey(actor)&&savedFriends.size()>=4096)savedFriends.remove(savedFriends.keySet().iterator().next());
+                    savedFriends.put(actor,new LinkedHashSet<>(s.friends));dirty.add(actor);changed(null);
                 }
                 default -> {
                     require(r!=null,"Você não está em uma sala.");
@@ -178,7 +185,7 @@ public final class RoomManager {
         r.current=r.queue.isEmpty()?null:r.queue.removeFirst();r.playing=r.current!=null;r.position=0;r.reference=now;r.sequence++;changed(r);
     }
     private void leave(Session s,boolean voluntary){
-        ActiveRoom r=room(s);if(r==null)return;s.room=null;s.status=Status.CONNECTED;r.members.remove(s.id);
+        ActiveRoom r=room(s);if(r==null)return;s.room=null;s.status=Status.CONNECTED;r.members.remove(s.id);dirty.add(s.id);
         r.requests.removeIf(e->e.addedBy().equals(s.id));
         if(r.members.isEmpty())close(r,"Sala encerrada.");
         else {if(r.host.equals(s.id))transferOldest(r);if(rooms.containsKey(r.id)){if(voluntary)announce(r,s.name+" saiu da sala.");changed(r);}}
@@ -213,12 +220,13 @@ public final class RoomManager {
         String title=clean(t.title(),120);return new Track(t.uri(),title.isBlank()?t.uri():title,clean(t.artist(),120),art,t.durationMs());
     }
     private Member memberView(Session s){return new Member(s.id,s.name,s.status);}
-    private void changed(ActiveRoom r){revision++;if(r!=null)r.revision++;}
+    private void changed(ActiveRoom r){revision++;if(r!=null){r.revision++;dirty.addAll(r.members);}}
     private void notice(Session s,String msg){notice(s.id,msg);}
-    private void notice(UUID id,String msg){notices.put(id,msg);}
+    private void notice(UUID id,String msg){notices.put(id,msg);dirty.add(id);}
     private void announce(ActiveRoom r,String msg){for(UUID id:r.members)notice(id,msg);}
-    public synchronized Snapshot snapshot(UUID id,String error,long echo){
-        Session s=sessions.get(id);if(s==null)return new Snapshot(revision,null,List.of(),List.of(),List.of(),List.of(),"Sessão indisponível.",echo);
+    public synchronized Snapshot snapshot(UUID id,String error,long echo){return snapshot(id,error,echo,null);}
+    public synchronized Snapshot snapshot(UUID id,String error,long echo,UUID responseId){
+        Session s=sessions.get(id);if(s==null)return new Snapshot(revision,null,List.of(),List.of(),List.of(),List.of(),"Sessão indisponível.",echo,responseId,"Sessão indisponível.");
         ActiveRoom r=room(s);long now=clock.getAsLong();
         Room view=r==null?null:new Room(r.id,r.name,r.host,r.capacity,r.permission,r.pin!=null,r.revision,r.sequence,r.current,r.playing,r.position(now),
             r.members.stream().map(sessions::get).map(this::memberView).toList(),List.copyOf(r.queue),r.host.equals(id)?List.copyOf(r.requests):r.requests.stream().filter(e->e.addedBy().equals(id)).toList());
@@ -227,6 +235,6 @@ public final class RoomManager {
             .sorted(Comparator.comparing((Directory d)->d.count()>=d.capacity()).thenComparing(Directory::name,String.CASE_INSENSITIVE_ORDER)).toList();
         String notice=notices.remove(id);
         return new Snapshot(revision,view,directory,sessions.values().stream().filter(p->p.connected&&!p.id.equals(id)).limit(128).map(this::memberView).toList(),
-            List.copyOf(s.friends),List.copyOf(s.invites.values()),error!=null&&!error.isEmpty()?error:notice==null?"":notice,echo);
+            List.copyOf(s.friends),List.copyOf(s.invites.values()),notice==null?"":notice,echo,responseId,error==null?"":error);
     }
 }
