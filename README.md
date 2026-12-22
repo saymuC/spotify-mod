@@ -170,7 +170,7 @@ Use at your own risk, with your own account.
 ## Salas de música (experimental)
 
 Abra **Salas de música** pelo ESC, player ou **F7** (configurável no mod e
-nos Controles do Minecraft). O protocolo de salas v3 exige versões compatíveis.
+nos Controles do Minecraft). O protocolo de salas v4 exige versões compatíveis.
 
 ### Transporte nativo e relay independente
 
@@ -218,9 +218,43 @@ participantes de confiança. HTTP é aceito pelo cliente exclusivamente em
 localhost para teste. O relay suporta até 256 sessões ativas; reiniciá-lo encerra
 salas temporárias, preservando banimentos no arquivo `spotify-room-bans.txt`.
 
-### Reprodução e áudio local
+### Salas de música (gratuitas, catálogo automático)
 
-O Host precisa de uma sessão Spotify Premium. O servidor recebe a indicação de
+Clique em **Criar sala**, informe nome, capacidade e permissões. O catálogo
+Audius é selecionado automaticamente, inclusive para hosts Premium. Não há
+seletor de fonte nem rótulos do provedor na interface de salas. Host e participantes não precisam de
+Spotify Premium ou conta Audius para consultar e ouvir faixas públicas disponíveis
+anonimamente. Use **+ Faixa** ou **Abrir player** para buscar pelo nome/artista
+no catálogo Audius e inserir faixas na fila, conforme a permissão da sala.
+Todas as pessoas reproduzem o próprio stream MP3 autorizado pela API oficial
+(`https://api.audius.co/v1`), sem instalar FFmpeg, baixar arquivos manualmente
+ou transmitir áudio pelo host/relay. As salas Audius não importam, pesquisam,
+traduzem ou reproduzem faixas do Spotify: cada sala tem uma fonte imutável.
+
+O áudio é decodificado incrementalmente com o JLayer (fork GDX já incluído no
+librespot) e uma saída JavaSound;
+há um stream por cliente, buffer de entrada de 32 KiB e buffer PCM solicitado
+de aproximadamente 125 ms (o mixer pode escolher outro tamanho). O áudio não
+é gravado no disco. A entrada tardia e o seek avançam por frames decodificados
+e podem levar mais tempo em músicas longas; seek para trás reabre o stream.
+Falhas temporárias têm até três tentativas com espera; restrição de acesso é
+terminal para o ciclo. Se houver falha, o player permite **Tentar áudio** novamente
+sem sair da sala. Não há recuperação automática ilimitada. Faixas pagas, privadas, bloqueadas ou indisponíveis não são contornadas.
+A busca devolve até 25 resultados públicos e aceita faixas de até 60 minutos.
+A fila já contém os metadados da próxima faixa; o áudio dela começa a carregar
+quando a reprodução muda (sem pré-download). O catálogo e a disponibilidade
+não são equivalentes ao Spotify; a integração não garante todas as músicas.
+
+O Host Audius pode transferir a sala a qualquer participante conectado, sem
+Premium, e mantém as permissões, PIN, expulsão e banimento existentes.
+Atualize o mod em todos os clientes e, conforme o transporte, no servidor
+Fabric ou relay: a versão 4 do protocolo distingue os catálogos.
+
+### Compatibilidade interna: salas Spotify e reprodução local (modo anterior)
+
+A criação de salas pelo player usa somente o modo automático descrito acima.
+O protocolo mantém o modo anterior explicitamente para compatibilidade e regressões;
+não há opção na interface para criá-lo. Nesse modo, o Host precisa de uma sessão Spotify Premium. O servidor recebe a indicação de
 produto do cliente, não uma prova criptográfica de Premium. Cada ouvinte Premium
 reproduz na própria sessão Spotify. Criar uma sala importa a música atual,
 posição e estado de pausa/reprodução de forma atômica, evitando parar/recarregar
@@ -249,12 +283,13 @@ por cliente, e carregamento fora da thread de renderização.
 O Host consulta metadados das sugestões por link/URI e aplica a permissão da fila.
 O servidor é autoridade sobre capacidade, PIN, fila, aprovação, administração,
 timestamps monotônicos e reserva de reconexão. A expulsão bloqueia reentrada por
-10 s; transferência exige indicação Premium e conexão ativa; o banimento persiste
+10 s; transferência exige conexão ativa (e indicação Premium no catálogo Spotify); o banimento persiste
 por host e mundo (modo nativo) ou relay. Sem sucessor elegível, a sala fecha.
 No modo nativo, servidores dedicados precisam de online-mode.
 
-Os testes verificam modelo, importação de faixa, WAV sintético e dispositivo
-simulado, HTTP real em loopback e o cliente Minecraft com fixtures.
+Os testes verificam modelo, importação de faixa, WAV sintético, decodificação de
+MP3 sintético, saída PCM simulada, falhas, HTTP real em loopback e o cliente
+Minecraft com fixtures. A API Audius ao vivo e o mixer físico não fazem parte do CI.
 Isso não comprova reprodução real Spotify Premium, saída sonora de um dispositivo
 específico ou sincronização de várias pessoas pela internet. A licença de cada
 gravação e a disponibilidade do relay precisam ser verificadas.

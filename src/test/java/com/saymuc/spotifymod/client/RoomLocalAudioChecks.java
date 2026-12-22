@@ -20,9 +20,12 @@ public final class RoomLocalAudioChecks {
         public void close(){closed=true;playing=false;}
     }
     public static void capture(){
-        var c=Command.of(Action.CREATE).settings("Seeded",8,Permission.ALLOW,"");
+        var c=Command.of(Action.CREATE).source(Source.SPOTIFY).settings("Seeded",8,Permission.ALLOW,"");
         check(RoomCreateSeed.apply(c,PlaybackState.EMPTY,0)==c,"empty creation");
         var state=PlaybackState.EMPTY.withTrack(URI,"Title","Artist","",180_000,"a".repeat(40)).withPosition(42_000).withPlaying(true);
+        var auto=Command.of(Action.CREATE).settings("Automatic",8,Permission.ALLOW,"");
+        check(RoomCreateSeed.apply(auto,state,42_000)==auto,"default create never imports Spotify playback");
+        check(RoomCreateSeed.apply(auto.source(null),state,42_000).track()==null,"missing source never imports Spotify playback");
         var command=RoomCreateSeed.apply(c,state,42_000);
         check(command.track().uri().equals(URI)&&command.value()==42_000&&command.flag(),"capture native timeline");
         check(command.track().art().startsWith("https://i.scdn.co/image/"),"cover conversion");
@@ -31,7 +34,7 @@ public final class RoomLocalAudioChecks {
         try{RoomCreateSeed.apply(c,PlaybackState.EMPTY.withUri("spotify:episode:fixture").withPlaying(true),0);throw new AssertionError("active unsupported media accepted");}catch(IllegalArgumentException expected){}
         UUID self=UUID.randomUUID();
         Room r=new Room(UUID.randomUUID(),"Name",self,8,Permission.ALLOW,false,1,1,
-            new Entry(UUID.randomUUID(),self,"Host",command.track()),true,42_000,java.util.List.of(),java.util.List.of(),java.util.List.of(),java.util.List.of());
+            new Entry(UUID.randomUUID(),self,"Host",command.track()),true,42_000,java.util.List.of(),java.util.List.of(),java.util.List.of(),java.util.List.of(),Source.SPOTIFY);
         check(RoomCreateSeed.preserve(null,r,self,state),"same track continues");
         check(!RoomCreateSeed.preserve(null,r,UUID.randomUUID(),state),"other host must align");
         try{RoomCreateSeed.apply(c,state.withBuffering(true),0);throw new AssertionError("buffering accepted");}catch(IllegalArgumentException expected){}
