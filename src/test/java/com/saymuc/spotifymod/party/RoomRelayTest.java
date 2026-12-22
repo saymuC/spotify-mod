@@ -29,29 +29,11 @@ class RoomRelayTest {
         var response=GSON.fromJson(reply.body(),RelayWire.Response.class);
         assertNotNull(response.epoch());return response.snapshot();
     }
-    @Test void automaticSharedCatalogueForPremiumAndFreeHosts()throws Exception{
-        var clock=new AtomicLong(1000);
-        try(var relay=new RoomRelay(new InetSocketAddress("127.0.0.1",0),KEY,dir.resolve("automatic-bans.txt"),clock::get)){
-            relay.start();
-            // No source passed by the caller, irrespective of playback capability.
-            var host=send(relay,A,true,Command.of(Action.CREATE).settings("Automatic",8,Permission.ALLOW,""));
-            assertTrue(host.error().isEmpty());assertEquals(Source.AUDIUS,host.room().source());assertNull(host.room().current());
-            var guest=send(relay,B,false,Command.of(Action.JOIN).target(host.room().id()));
-            assertTrue(guest.error().isEmpty());assertEquals(Source.AUDIUS,guest.room().source());
-            Track track=new Track("audius:track:Fixture1","Public fixture","Artist","",180_000);
-            var playing=send(relay,B,false,Command.of(Action.ADD).track(track));
-            assertTrue(playing.error().isEmpty());assertEquals(track,playing.room().current().track());
-            assertTrue(send(relay,A,true,Command.of(Action.TRANSFER).target(RelayWire.identity(B))).error().isEmpty());
-            assertTrue(send(relay,B,false,Command.of(Action.CLOSE).flag(true)).error().isEmpty());
-            var free=send(relay,B,false,Command.of(Action.CREATE).settings("Automatic free",8,Permission.ALLOW,""));
-            assertTrue(free.error().isEmpty());assertEquals(Source.AUDIUS,free.room().source());
-        }
-    }
     @Test void actualHttpWithoutMinecraft()throws Exception{
         AtomicLong clock=new AtomicLong(1000);
         try(var relay=new RoomRelay(new InetSocketAddress("127.0.0.1",0),KEY,dir.resolve("bans.txt"),clock::get)){
             relay.start();
-            var create=Command.of(Action.CREATE).source(Source.SPOTIFY).settings("Relay room",8,Permission.ALLOW,"").track(T).value(42_000).flag(true);
+            var create=Command.of(Action.CREATE).settings("Relay room",8,Permission.ALLOW,"").track(T).value(42_000).flag(true);
             var guestDenied=send(relay,B,false,create);assertFalse(guestDenied.error().isEmpty());assertNull(guestDenied.room());
             var host=send(relay,A,true,create);assertTrue(host.error().isEmpty());assertEquals(RelayWire.identity(A),host.room().host());
             assertEquals(42_000,host.room().positionMs());assertTrue(host.room().playing());
@@ -60,6 +42,10 @@ class RoomRelayTest {
             var guest=send(relay,B,false,Command.of(Action.JOIN).target(room).settings(null,0,null,""));
             assertEquals(43_000,guest.room().positionMs());assertEquals(2,guest.room().members().size());
             assertNotEquals(RelayWire.identity(A),RelayWire.identity(B));
+            var match=Command.of(Action.VIDEO_MATCH).target(guest.room().current().id()).settings("12345678901",0,null,null);
+            assertFalse(send(relay,B,false,match).error().isEmpty());
+            assertTrue(send(relay,A,true,match).error().isEmpty());
+            assertEquals("12345678901",send(relay,B,false,Command.of(Action.LIST)).room().videoId());
             assertFalse(send(relay,B,false,Command.of(Action.PAUSE)).error().isEmpty());
             assertTrue(send(relay,A,true,Command.of(Action.PAUSE)).error().isEmpty());
             assertFalse(send(relay,B,false,Command.of(Action.LIST)).room().playing());
@@ -77,7 +63,7 @@ class RoomRelayTest {
         }
         try(var relay=new RoomRelay(new InetSocketAddress("127.0.0.1",0),KEY,dir.resolve("bans.txt"),clock::get)){
             relay.start();
-            var host=send(relay,A,true,Command.of(Action.CREATE).source(Source.SPOTIFY).settings("New room",8,Permission.ALLOW,""));
+            var host=send(relay,A,true,Command.of(Action.CREATE).settings("New room",8,Permission.ALLOW,""));
             assertFalse(send(relay,B,false,Command.of(Action.JOIN).target(host.room().id())).error().isEmpty());
             clock.addAndGet(16_000);send(relay,B,false,Command.of(Action.LIST));
             clock.addAndGet(31_000);assertTrue(send(relay,B,false,Command.of(Action.LIST)).rooms().isEmpty());

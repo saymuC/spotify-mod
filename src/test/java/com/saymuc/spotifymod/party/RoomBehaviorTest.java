@@ -11,6 +11,6 @@ class RoomBehaviorTest {
     @Test void concurrentLastSeat()throws Exception{RoomBehaviorChecks.concurrentLastSeat();}
     @Test void guestsAndModeration()throws Exception{RoomBehaviorChecks.guestsAndModeration();}
     @Test void creationSeedAndRelay(){RoomBehaviorChecks.creationSeedAndRelay();}
-    @Test void audiusRooms(){RoomBehaviorChecks.audiusRooms();}
+    @Test void videoMatches(){RoomBehaviorChecks.videoMatches();}
     @Test void load(){RoomBehaviorChecks.load();}
 }
