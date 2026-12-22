@@ -20,9 +20,12 @@ final class PartyClient {
     private static final Gson GSON=new Gson();
     static PartyClient get(){return INSTANCE;}
     private final RoomRelayClient relay=new RoomRelayClient();
-    private final RoomLocalAudio localAudio=new RoomLocalAudio(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("spotify-mod/room-audio"));
-    private final AudiusPlayback audiusAudio=AudiusMp3.playback();
-    private final AudiusCatalog audiusCatalog=new AudiusCatalog(task->Minecraft.getInstance().execute(task));
+    private final YouTubeRoomPlayer guestVideo=new YouTubeRoomPlayer();
+    private final YouTubeRoomLookup videoLookup=new YouTubeRoomLookup(task->Minecraft.getInstance().execute(task));
+    private UUID videoEntry;
+    private long videoGeneration,videoSendAt;
+    private String videoResult;
+    private int videoSendAttempts;
     private boolean guestMode;
     private int localVolume=20;
     private long localCheck,localSequence=-1;
@@ -79,7 +82,7 @@ final class PartyClient {
     private void relayReceive(RelayWire.Response response){
         if(!relay.configured())return;
         if(relayEpoch!=null&&!relayEpoch.equals(response.epoch())){
-            if(active()){SpotifyModClient.spotify().partyStop();stopIndependentAudio();}
+            if(active()){SpotifyModClient.spotify().partyStop();stopGuestVideo();}
             snapshot=null;desired="";generation++;reported=null;lastSequence=-1;resolving=null;
         }
         relayEpoch=response.epoch();relayLastResponse=now();relayUnhealthy=false;relayMessage="";
@@ -99,37 +102,58 @@ final class PartyClient {
         boolean premium=SpotifyModClient.spotify().hasPremium();
         if(!Boolean.valueOf(premium).equals(advertisedPremium)&&send(Command.of(Action.CAPABILITY).flag(premium)))advertisedPremium=premium;
     }
-    boolean audius(){return active()&&room().source()==Source.AUDIUS;}
-    boolean audiusUnavailable(){return audius()&&audiusAudio.state()==AudiusPlayback.State.UNAVAILABLE;}
-    void retryAudius(){if(audiusUnavailable())audiusAudio.retry();}
-    boolean localGuest(){return active()&&(audius()||!SpotifyModClient.spotify().hasPremium());}
-    private void stopIndependentAudio(){localAudio.stop();audiusAudio.stop();audiusCatalog.cancel();}
-    void audiusSearch(String query,java.util.function.Consumer<LookupResult<SearchItem>> callback){
-        if(!audius()){callback.accept(LookupResult.failure());return;}
-        UUID id=room().id();
-        audiusCatalog.search(query,result->{if(audius()&&room().id().equals(id))callback.accept(result);});
-    }
+    boolean localGuest(){return RoomSearchAccess.of(SpotifyModClient.spotify().hasPremium(),active())==RoomSearchAccess.SUGGESTION;}
     int localVolume(){return localVolume;}
     void localVolume(int value){localVolume=VolumeSteps.clamp(value);localCheck=0;}
-    java.nio.file.Path audioPath(String uri){return localAudio.path(uri);}
-    String localAudioLabel(){if(audius())return switch(audiusAudio.state()){
-        case READY->room().playing()?(localVolume==0?"Silenciado":"Áudio sincronizado"):"Em pausa";case BUFFERING->"Carregando música";case RETRYING->"Reconectando áudio";
-        case UNAVAILABLE->"Faixa ou saída de áudio indisponível";case IDLE->"Sem música";
-    };return switch(localAudio.state()){
-        case READY->"Áudio local sincronizado";case LOADING->"Carregando WAV";case MISSING->"Arquivo WAV necessário";
-        case INVALID->"WAV inválido ou duração diferente";case UNAVAILABLE->"Saída de áudio local indisponível";case IDLE->"Sem áudio local";
-    };}
-    void shutdown(){localAudio.shutdown();audiusAudio.shutdown();audiusCatalog.shutdown();relay.reset();}
+    void openGuestVideo(){
+        if(!localGuest())return;
+        try{net.minecraft.util.Util.getPlatform().openUri(guestVideoUri());}
+        catch(java.io.IOException|RuntimeException e){notice("Não foi possível abrir o vídeo.");}
+    }
+    java.net.URI guestVideoUri()throws java.io.IOException{
+        if(!localGuest())throw new IllegalStateException("Somente convidados na sala.");
+        return guestVideo.open();
+    }
+    String localAudioLabel(){
+        Room r=room();
+        if(r==null||r.current()==null)return "Sem música";
+        if(r.videoId()==null)return "Buscando vídeo";
+        if(r.videoId().isBlank())return "Vídeo indisponível";
+        return guestVideo.recentlyPolled()?"Player de vídeo aberto":"Abra o vídeo da sala";
+    }
+    private void stopGuestVideo(){guestVideo.shutdown();videoLookup.cancel();videoEntry=null;videoResult=null;videoGeneration++;}
+    private void resolveVideo(Room r){
+        if(!host()||r.current()==null||r.videoId()!=null||r.members().stream().noneMatch(m->!m.premium()&&m.status()!=Status.RECONNECTING)){
+            if(videoEntry!=null&&!host()){videoLookup.cancel();videoEntry=null;videoResult=null;videoGeneration++;}
+            return;
+        }
+        UUID entry=r.current().id();
+        if(entry.equals(videoEntry)){
+            long n=now();
+            if(videoResult!=null&&videoSendAttempts<3&&n>=videoSendAt){
+                videoSendAttempts++;videoSendAt=n+2000;
+                send(Command.of(Action.VIDEO_MATCH).target(entry).settings(videoResult,0,null,null));
+            }
+            return;
+        }
+        videoEntry=entry;videoResult=null;videoSendAttempts=0;videoSendAt=0;
+        UUID roomId=r.id();long token=++videoGeneration;
+        videoLookup.lookup(r.current().track(),id->{
+            if(token!=videoGeneration||!host()||room()==null||!roomId.equals(room().id())||room().current()==null||!entry.equals(room().current().id()))return;
+            videoResult=id;
+        });
+    }
+    void shutdown(){stopGuestVideo();videoLookup.shutdown();relay.reset();}
     PlaybackState guestState(PlaybackState local){
         Room r=room();
-        if(r==null||!localGuest())return local;
+        if(r==null||SpotifyModClient.spotify().hasPremium())return local;
         if(r.current()==null)return PlaybackState.EMPTY.withVolume(localVolume);
         Track t=r.current().track();
-        return PlaybackState.EMPTY.withTrack(t.uri(),t.title(),t.artist(),"",t.durationMs(),t.art()).withPosition(position()).withPlaying(r.playing()).withVolume(localVolume).withBuffering(audius()&&(audiusAudio.state()==AudiusPlayback.State.BUFFERING||audiusAudio.state()==AudiusPlayback.State.RETRYING));
+        return PlaybackState.EMPTY.withTrack(t.uri(),t.title(),t.artist(),"",t.durationMs(),t.art()).withPosition(position()).withPlaying(r.playing()).withVolume(localVolume);
     }
     boolean send(Command c){
         if(!available()){notice("Configure um relay para jogar em servidores sem o mod.");return false;}
-        if(c.action()==Action.CREATE&&c.source()==Source.SPOTIFY&&SpotifyModClient.spotify().hasPremium()){
+        if(c.action()==Action.CREATE&&SpotifyModClient.spotify().hasPremium()){
             try{
                 var spotify=SpotifyModClient.spotify();var local=spotify.state();
                 c=RoomCreateSeed.apply(c,local,spotify.framePositionMs()+(relay.configured()&&local.playing()?halfRtt:0));
@@ -149,9 +173,9 @@ final class PartyClient {
         if(next.echo()>0&&next.echo()<=n&&n-next.echo()<5000)halfRtt=Math.min(1000,(n-next.echo())/2);
         Room room=room();boolean switched=old==null?room!=null:room==null||!old.id().equals(room.id());
         if(switched){
-            stopIndependentAudio();guestMode=false;localCheck=0;localSequence=-1;
+            stopGuestVideo();guestMode=false;localCheck=0;localSequence=-1;
             generation++;resolving=null;desired="";attempts=0;busy=false;reported=null;lastSequence=-1;lastCheck=0;nextLoad=0;entered=n;
-            if(room!=null&&room.source()!=Source.AUDIUS&&RoomCreateSeed.preserve(old,room,self(),SpotifyModClient.spotify().state())){
+            if(RoomCreateSeed.preserve(old,room,self(),SpotifyModClient.spotify().state())){
                 // Do not introduce a seek/pause in the first tick of a seeded room.
                 lastRoom=room.id();lastSequence=room.sequence();desired=room.current().track().uri();lastCheck=n;
             }else SpotifyModClient.spotify().partyStop();
@@ -161,7 +185,7 @@ final class PartyClient {
         if(Minecraft.getInstance().screen instanceof MusicRoomsScreen screen)screen.changed();
     }
     void reset(){
-        stopIndependentAudio();guestMode=false;localCheck=0;localSequence=-1;
+        stopGuestVideo();guestMode=false;localCheck=0;localSequence=-1;
         UUID prior=active()?room().id():null;
         relay.reset();
         if(prior!=null&&relay.configured())relay.leave(prior,playerName(),SpotifyModClient.spotify().hasPremium());
@@ -169,12 +193,12 @@ final class PartyClient {
         snapshot=null;halfRtt=0;generation++;desired="";wasDown=false;lastRoom=null;lastSequence=-1;attempts=0;reported=null;busy=false;lastCheck=lastPing=nextLoad=0;advertisedPremium=null;resolving=null;
     }
     void tick(){
-        if(!available())return;
+        if(!available()){guestVideo.stop();return;}
         long n=now();
         boolean browsing=Minecraft.getInstance().screen instanceof MusicRoomsScreen;
         if(relay.configured()&&!active()&&!browsing)return;
         if(relay.configured()&&active()&&relayLastResponse>0&&n-relayLastResponse>15_000){
-            if(!relayUnhealthy){relayUnhealthy=true;SpotifyModClient.spotify().partyStop();stopIndependentAudio();localCheck=0;desired="";lastSequence=-1;reported=null;}
+            if(!relayUnhealthy){relayUnhealthy=true;SpotifyModClient.spotify().partyStop();stopGuestVideo();localCheck=0;desired="";lastSequence=-1;reported=null;}
             if(n-lastPing>=2000)refresh();
             return;
         }
@@ -182,37 +206,20 @@ final class PartyClient {
         if(snapshot==null){if(n-lastPing>=2000)refresh();return;}
         if(n-lastPing>=(relay.configured()?(active()?1000:2000):15_000)&&(active()||browsing))refresh();
         Room r=room();if(r==null)return;
+        if(!host()&&videoEntry!=null){videoLookup.cancel();videoEntry=null;videoResult=null;videoGeneration++;}
         SpotifyService s=SpotifyModClient.spotify();
         if(resolving!=null&&(r.suggestions()==null||r.suggestions().stream().noneMatch(e->e.id().equals(resolving))))resolving=null;
-        if(audius()){
-            if(s.state().playing()&&n-lastCheck>=2000){lastCheck=n;s.partyStop();}
-            if(!guestMode){guestMode=true;desired="";generation++;busy=false;lastSequence=-1;s.partyStop();}
-            if(r.current()==null){
-                if(localSequence!=-1){audiusAudio.stop();localSequence=-1;}
-                report(Status.CONNECTED);return;
-            }
-            if(r.sequence()!=localSequence||n-localCheck>=250){
-                Track t=r.current().track();localSequence=r.sequence();localCheck=n;
-                audiusAudio.sync(new AudiusPlayback.Target(t.uri(),t.durationMs(),position(),r.playing(),r.sequence(),n,localVolume));
-            }
-            report(switch(audiusAudio.state()){
-                case READY->localVolume==0?Status.MUTED:Status.SYNCHRONIZED;
-                case BUFFERING,IDLE->Status.BUFFERING;
-                case RETRYING->Status.BUFFERING;
-                case UNAVAILABLE->Status.UNAVAILABLE;
-            });return;
-        }
-        if(host()&&s.hasPremium()&&!s.transportDown())resolveSuggestions(r,n);
+        if(host()&&s.hasPremium()&&!s.transportDown()){resolveSuggestions(r,n);resolveVideo(r);}
         if(!s.hasPremium()){
             if(!guestMode){guestMode=true;desired="";generation++;busy=false;lastSequence=-1;s.partyStop();}
-            if(r.current()==null){if(localSequence!=-1){stopIndependentAudio();localSequence=-1;}report(Status.GUEST);return;}
+            if(r.current()==null){guestVideo.stop();localSequence=-1;report(Status.GUEST);return;}
             if(r.sequence()!=localSequence||n-localCheck>=500){
-                Track t=r.current().track();localSequence=r.sequence();localCheck=n;
-                localAudio.sync(new RoomLocalAudio.Target(t.uri(),t.durationMs(),position(),r.playing(),r.sequence(),n,localVolume));
+                localSequence=r.sequence();localCheck=n;
+                guestVideo.sync(r.videoId(),position(),r.playing(),localVolume,r.sequence());
             }
-            report(localAudio.state()==RoomLocalAudio.State.READY?Status.LOCAL:Status.GUEST);return;
+            report(Status.GUEST);return;
         }
-        if(guestMode){guestMode=false;stopIndependentAudio();localSequence=-1;}
+        if(guestMode){guestMode=false;stopGuestVideo();localSequence=-1;}
         boolean changed=!r.id().equals(lastRoom)||r.sequence()!=lastSequence;
         if(!changed&&n-lastCheck<(reported==Status.BUFFERING||reported==Status.SYNCHRONIZING?500:5000))return;
         lastCheck=n;lastRoom=r.id();lastSequence=r.sequence();
@@ -260,10 +267,6 @@ final class PartyClient {
     }
     boolean add(SearchItem item){
         if(!active())return false;
-        if(audius()){
-            if(!uriMatches(Source.AUDIUS,item.uri())||item.durationMs()<1000){notice("Selecione uma faixa válida da sala.");return true;}
-            send(Command.of(Action.ADD).track(new Track(item.uri(),item.title(),item.subtitle(),"",item.durationMs())));return true;
-        }
         if(!item.uri().startsWith("spotify:track:")){notice("Escolha uma faixa individual.");return true;}
         if(!SpotifyModClient.spotify().hasPremium()&&item.durationMs()<=0){suggest(item.uri());return true;}
         UUID roomId=room().id();
@@ -275,7 +278,6 @@ final class PartyClient {
         return true;
     }
     boolean suggest(String input){
-        if(audius()){notice("Busque uma música no player.");return false;}
         try{
             String uri=SpotifyUri.parse(input);
             if(!uri.matches("spotify:track:[0-9A-Za-z]{22}"))throw new IllegalArgumentException();

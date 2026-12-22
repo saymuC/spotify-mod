@@ -341,7 +341,6 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
             context.waitForScreen(null);
             testRoomNetwork(context);
-            testAudiusRoom(context);
             testRelayNetwork(context);
             // Inventory is a real world-interaction screen, not a custom stand-in.
             context.getInput().pressKey(options -> options.keyInventory);
@@ -416,7 +415,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             com.saymuc.spotifymod.party.RoomProtocol.Action.CAPABILITY).flag(true)));
         context.waitTicks(5);
         context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
-            com.saymuc.spotifymod.party.RoomProtocol.Action.CREATE).source(com.saymuc.spotifymod.party.RoomProtocol.Source.SPOTIFY).settings("Fixture room",8,
+            com.saymuc.spotifymod.party.RoomProtocol.Action.CREATE).settings("Fixture room",8,
             com.saymuc.spotifymod.party.RoomProtocol.Permission.ALLOW,"")));
         context.waitFor(client->PartyClient.get().active(),120);
         context.takeScreenshot("spotify-room-created");
@@ -460,58 +459,6 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.waitForScreen(null);
     }
 
-    /** Free hosts create a separate catalogue using actual Minecraft controls and packets.
-     * Muted playback makes this deterministic; MP3 decoding/PCM output is tested separately. */
-    private static void testAudiusRoom(ClientGameTestContext context){
-        context.runOnClient(client->{PartyClient.get().localVolume(0);PartyClient.get().open(null);});
-        context.waitForScreen(MusicRoomsScreen.class);
-        context.waitFor(client->PartyClient.get().snapshot()!=null,120);
-        clickButton(context,"+ Criar sala");
-        context.runOnClient(client->{
-            check(client.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                .noneMatch(b->b.getMessage().getString().toLowerCase(java.util.Locale.ROOT).contains("audius")
-                    ||b.getMessage().getString().toLowerCase(java.util.Locale.ROOT).contains("premium")),"Provider picker must not appear");
-            check(client.screen.children().stream().filter(EditBox.class::isInstance).count()>=2,"Create form must open directly");
-        });
-        context.takeScreenshot("room-create-direct");
-        clickButton(context,"Criar sala");
-        context.waitFor(client->PartyClient.get().audius(),120);
-        context.runOnClient(client->{
-            check(PartyClient.get().host()&&!SpotifyModClient.spotify().hasPremium(),"Audius host must not require Premium");
-            check(PartyClient.get().room().current()==null,"Automatic shared room must not import Spotify playback");
-            check(!PartyClient.get().localAudioLabel().toLowerCase(java.util.Locale.ROOT).contains("audius"),"Provider exposed in status");
-        });
-        clickButton(context,"Abrir player");
-        context.waitForScreen(SpotifyScreen.class);
-        context.runOnClient(client->{
-            screenField(client.screen,"results",List.of(new SearchItem("audius:track:Fixture1","Faixa de teste","Artista de teste","",180000)));
-            try{
-                var rebuild=net.minecraft.client.gui.screens.Screen.class.getDeclaredMethod("rebuildWidgets");
-                rebuild.setAccessible(true);rebuild.invoke(client.screen);
-            }catch(ReflectiveOperationException e){throw new AssertionError(e);}
-        });
-        context.waitTicks(3);
-        var row=context.computeOnClient(client->new double[]{client.screen.width/2.0,(int)screenField(client.screen,"listTop",null)+16});
-        cursor(context,row[0],row[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
-        context.waitFor(client->PartyClient.get().room().current()!=null,120);
-        context.runOnClient(client->{
-            check(SpotifyModClient.spotify().viewState().uri().equals("audius:track:Fixture1"),"Audius timeline not exposed");
-            check(SpotifyModClient.spotify().viewState().volume()==0,"Room volume not independent");
-            PartyClient.get().controls(com.saymuc.spotifymod.party.RoomProtocol.Action.PAUSE,0);
-        });
-        context.waitFor(client->!PartyClient.get().room().playing(),120);
-        context.runOnClient(client->client.getToastManager().clear());
-        context.takeScreenshot("audius-party-player-fixture");
-        clickButton(context,"Salas de música");
-        context.waitForScreen(MusicRoomsScreen.class);
-        context.takeScreenshot("audius-free-host-room");
-        context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
-            com.saymuc.spotifymod.party.RoomProtocol.Action.LEAVE)));
-        context.waitFor(client->!PartyClient.get().active(),120);
-        context.runOnClient(client->{PartyClient.get().localVolume(20);client.setScreen(null);});
-        context.waitForScreen(null);
-    }
-
     /** Real HTTP room transport from a running Minecraft client, independent of Fabric packets.
      * Host is a synthetic external client; no Spotify account or audio is required. */
     private static void testRelayNetwork(ClientGameTestContext context){
@@ -525,7 +472,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 String endpoint="http://127.0.0.1:"+relay.port();
                 var track=new com.saymuc.spotifymod.party.RoomProtocol.Track(uri,"Relay fixture","Offline artist","",180000);
                 var command=com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.CREATE)
-                    .source(com.saymuc.spotifymod.party.RoomProtocol.Source.SPOTIFY).settings("External fixture",8,com.saymuc.spotifymod.party.RoomProtocol.Permission.ALLOW,"").track(track).value(42000).flag(true);
+                    .settings("External fixture",8,com.saymuc.spotifymod.party.RoomProtocol.Permission.ALLOW,"").track(track).value(42000).flag(true);
                 var gson=new com.google.gson.Gson();
                 var req=java.net.http.HttpRequest.newBuilder(java.net.URI.create(endpoint+"/v1/room"))
                     .header("Authorization","Bearer "+token).header("X-Room-Key",key)
@@ -548,9 +495,33 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                     check(SpotifyModClient.spotify().viewState().positionMs()>=42000,"Relay timeline not carried");
                     check(!PartyClient.get().host(),"External identity was confused with Minecraft identity");
                 });
+                // The host shares only a synthetic video ID, not audio or credentials.
+                var match=com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.VIDEO_MATCH)
+                    .target(room.current().id()).settings("RightTrack1",0,null,null);
+                var matchRequest=java.net.http.HttpRequest.newBuilder(java.net.URI.create(endpoint+"/v1/room"))
+                    .header("Authorization","Bearer "+token).header("X-Room-Key",key)
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(gson.toJson(new com.saymuc.spotifymod.party.RelayWire.Request("External host",match,true)))).build();
+                var matchReply=java.net.http.HttpClient.newHttpClient().send(matchRequest,java.net.http.HttpResponse.BodyHandlers.ofString());
+                check(matchReply.statusCode()==200,"Video metadata fixture response failed");
+                context.waitFor(client->PartyClient.get().active()&&"RightTrack1".equals(PartyClient.get().room().videoId()),200);
+                context.waitTicks(15);
+                var videoUri=context.computeOnClient(client->{
+                    check(PartyClient.get().localGuest(),"Guest routing incorrect");
+                    check(client.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                        .anyMatch(b->b.getMessage().getString().equals("Abrir vídeo")),"Guest video button missing");
+                    try{return PartyClient.get().guestVideoUri();}catch(java.io.IOException e){throw new AssertionError(e);}
+                });
+                var videoHttp=java.net.http.HttpClient.newHttpClient();
+                var videoState=java.net.http.HttpRequest.newBuilder(java.net.URI.create(videoUri+"/state")).GET().build();
+                var stateReply=videoHttp.send(videoState,java.net.http.HttpResponse.BodyHandlers.ofString());
+                check(stateReply.statusCode()==200&&stateReply.body().contains("RightTrack1"),"Guest timeline did not reach local official player");
                 context.takeScreenshot("spotify-external-relay-room");
                 context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.LEAVE)));
                 context.waitFor(client->!PartyClient.get().active(),200);
+                context.runOnClient(client->{
+                    try{PartyClient.get().guestVideoUri();throw new AssertionError("Guest player available outside room");}
+                    catch(IllegalStateException expected){}catch(java.io.IOException e){throw new AssertionError(e);}
+                });
                 context.runOnClient(client->{
                     try{PartyClient.get().configureRelay("","");client.setScreen(null);}
                     catch(java.io.IOException e){throw new AssertionError(e);}

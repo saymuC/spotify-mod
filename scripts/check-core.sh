@@ -16,11 +16,6 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -d "$out" \
 java -cp "$out" com.saymuc.spotifymod.party.RoomBehaviorChecks
 
 java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -d "$out" \
-    src/main/java/"$pkg"/{RoomCreateSeed,RoomLocalAudio}.java \
-    src/test/java/"$pkg"/RoomLocalAudioChecks.java
-java -cp "$out" com.saymuc.spotifymod.client.RoomLocalAudioChecks
-
-java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -d "$out" \
-    src/main/java/"$pkg"/AudiusPlayback.java \
-    src/test/java/"$pkg"/AudiusPlaybackChecks.java
-java -cp "$out" com.saymuc.spotifymod.client.AudiusPlaybackChecks
+    src/main/java/"$pkg"/{RoomCreateSeed,RoomSearchAccess}.java \
+    src/test/java/"$pkg"/RoomCreateSeedChecks.java
+java -cp "$out" com.saymuc.spotifymod.client.RoomCreateSeedChecks

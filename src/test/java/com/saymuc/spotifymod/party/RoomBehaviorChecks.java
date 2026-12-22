@@ -16,7 +16,7 @@ public final class RoomBehaviorChecks {
     private static void ok(RoomManager m,UUID actor,Command c){String err=m.execute(actor,c);check(err.isEmpty(),c.action()+": "+err);}
     private static void denied(RoomManager m,UUID actor,Command c){check(!m.execute(actor,c).isEmpty(),"unexpected success "+c.action());}
     private static RoomManager manager(AtomicLong clock){var m=new RoomManager(clock::get);m.connect(A,"Host");m.connect(B,"Friend");m.connect(C,"Guest");for(UUID id:List.of(A,B,C))ok(m,id,Command.of(Action.CAPABILITY).flag(true));return m;}
-    private static UUID create(RoomManager m,UUID host,int cap,Permission p,String pin){ok(m,host,Command.of(Action.CREATE).source(Source.SPOTIFY).settings("Fixture room",cap,p,pin));return room(m,host).id();}
+    private static UUID create(RoomManager m,UUID host,int cap,Permission p,String pin){ok(m,host,Command.of(Action.CREATE).settings("Fixture room",cap,p,pin));return room(m,host).id();}
     private static Room room(RoomManager m,UUID id){return m.snapshot(id,"",0).room();}
     private static Command join(UUID id,String pin){return Command.of(Action.JOIN).target(id).settings(null,0,null,pin);}
     public static void lifecycle(){
@@ -88,7 +88,7 @@ public final class RoomBehaviorChecks {
     }
     public static void security(){
         var now=new AtomicLong();var m=manager(now);UUID r=create(m,A,2,Permission.ALLOW,"050505");
-        denied(m,B,Command.of(Action.CREATE).source(Source.SPOTIFY).settings("Bad",8,Permission.ALLOW,"abc!"));
+        denied(m,B,Command.of(Action.CREATE).settings("Bad",8,Permission.ALLOW,"abc!"));
         for(int i=0;i<5;i++)denied(m,B,join(r,"0000"));denied(m,B,join(r,"050505"));
         now.addAndGet(60_001);ok(m,B,join(r,"050505"));
         denied(m,C,join(r,"050505"));denied(m,C,Command.of(Action.SEEK).value(1));
@@ -145,7 +145,7 @@ public final class RoomBehaviorChecks {
         try{
             var m=new RoomManager(now::get,new RoomBans(path));
             m.connect(A,"Host");m.connect(B,"Guest");m.connect(C,"Eligible");
-            denied(m,B,Command.of(Action.CREATE).source(Source.SPOTIFY).settings("Guest room",8,Permission.ALLOW,""));
+            denied(m,B,Command.of(Action.CREATE).settings("Guest room",8,Permission.ALLOW,""));
             ok(m,A,Command.of(Action.CAPABILITY).flag(true));ok(m,C,Command.of(Action.CAPABILITY).flag(true));
             UUID r=create(m,A,4,Permission.APPROVAL_REQUIRED,"");
             ok(m,B,join(r,""));ok(m,C,join(r,""));
@@ -190,13 +190,13 @@ public final class RoomBehaviorChecks {
     }
     public static void creationSeedAndRelay(){
         var now=new AtomicLong(1000);var m=manager(now);
-        var seed=Command.of(Action.CREATE).source(Source.SPOTIFY).settings("Seed room",8,Permission.ALLOW,"").track(TRACK).value(42_000).flag(true);
+        var seed=Command.of(Action.CREATE).settings("Seed room",8,Permission.ALLOW,"").track(TRACK).value(42_000).flag(true);
         ok(m,A,seed);Room r=room(m,A);
         check(r.current().track().equals(TRACK)&&r.positionMs()==42_000&&r.playing(),"atomic create with current song");
         now.addAndGet(500);check(room(m,A).positionMs()==42_500,"creation timeline advances");
         ok(m,A,Command.of(Action.PAUSE));ok(m,B,join(r.id(),""));check(!room(m,B).playing(),"guest sees paused room");
         ok(m,A,Command.of(Action.CLOSE).flag(true));
-        ok(m,A,Command.of(Action.CREATE).source(Source.SPOTIFY).settings("Paused",8,Permission.ALLOW,"").track(TRACK).value(77_000).flag(false));
+        ok(m,A,Command.of(Action.CREATE).settings("Paused",8,Permission.ALLOW,"").track(TRACK).value(77_000).flag(false));
         now.addAndGet(1000);check(room(m,A).positionMs()==77_000&&!room(m,A).playing(),"paused import stays paused");
         var u=RelayWire.endpoint("https://room.example.com");var a=RelayWire.token("seed",u);
         check(a.equals(RelayWire.token("seed",RelayWire.endpoint("https://room.example.com/"))),"stable relay token");
@@ -206,47 +206,35 @@ public final class RoomBehaviorChecks {
         }
         check(RelayWire.endpoint("http://127.0.0.1:8788").getPath().equals("/v1/room"),"loopback endpoint");
     }
-    public static void audiusRooms(){
-        var now=new AtomicLong(1000);var m=new RoomManager(now::get);
-        m.connect(A,"Free host");m.connect(B,"Free guest");m.connect(C,"Other");
-        Track audio=new Track("audius:track:AB12","Public track","Audius artist","",180_000);
-        denied(m,A,Command.of(Action.CREATE).source(Source.SPOTIFY).settings("Spotify",8,Permission.ALLOW,""));
-        denied(m,A,Command.of(Action.CREATE).source(Source.AUDIUS).settings("Audius",8,Permission.ALLOW,"").track(TRACK));
-        ok(m,A,Command.of(Action.CREATE).settings("Automatic room",8,Permission.APPROVAL_REQUIRED,""));
-        Room r=room(m,A);check(r.source()==Source.AUDIUS&&r.current()==null,"automatic free host room");
-        check(m.snapshot(B,"",0).rooms().getFirst().source()==Source.AUDIUS,"directory catalog");
-        ok(m,B,join(r.id(),""));ok(m,C,join(r.id(),""));
-        denied(m,B,Command.of(Action.ADD).track(TRACK));
-        denied(m,B,Command.of(Action.SUGGEST).track(TRACK));
-        denied(m,A,Command.of(Action.ADD).track(new Track("audius:track:../bad","x","y","",1000)));
-        ok(m,B,Command.of(Action.ADD).track(audio));
-        check(room(m,A).requests().size()==1,"free guest approval");
-        ok(m,A,Command.of(Action.APPROVE).target(room(m,A).requests().getFirst().id()));
-        check(room(m,C).current().track().equals(audio)&&room(m,C).playing(),"free room playback timeline");
-        now.addAndGet(40_000);m.tick();check(room(m,B).host().equals(A),"free host not evicted");
-        ok(m,A,Command.of(Action.PAUSE));now.addAndGet(2000);check(room(m,C).positionMs()==40_000,"pause");
-        ok(m,A,Command.of(Action.SEEK).value(80_000));ok(m,A,Command.of(Action.RESUME));
-        ok(m,B,Command.of(Action.STATUS).status(Status.SYNCHRONIZED));
-        check(room(m,A).members().stream().filter(v->v.id().equals(B)).findFirst().orElseThrow().status()==Status.SYNCHRONIZED,"guest audio status");
-        ok(m,A,Command.of(Action.TRANSFER).target(B));check(room(m,A).host().equals(B),"free transfer");
-        ok(m,B,Command.of(Action.SETTINGS).settings("Updated",8,Permission.ALLOW,null).source(Source.SPOTIFY));
-        check(room(m,A).source()==Source.AUDIUS,"source immutable");
-        ok(m,B,Command.of(Action.ADD).track(audio));now.addAndGet(100_000);m.tick();
-        check(room(m,A).positionMs()==0&&room(m,A).current().track().equals(audio),"automatic next");
-        m.disconnect(B);now.addAndGet(30_001);m.tick();check(room(m,A).host().equals(A),"free failover");
-        ok(m,A,Command.of(Action.CLOSE).flag(true));check(room(m,C)==null,"cleanup");
-        ok(m,A,Command.of(Action.CAPABILITY).flag(true));
-        ok(m,A,Command.of(Action.CREATE).settings("Automatic Premium host",8,Permission.ALLOW,""));
-        check(room(m,A).source()==Source.AUDIUS,"Premium host gets same automatic shared catalogue");
-        ok(m,A,Command.of(Action.CLOSE).flag(true));
-        now.addAndGet(60_001);
-        ok(m,A,Command.of(Action.CREATE).source(null).settings("Missing source",8,Permission.ALLOW,""));
-        check(room(m,A).source()==Source.AUDIUS,"missing source defaults to shared catalogue");
-        ok(m,A,Command.of(Action.CLOSE).flag(true));
-        create(m,A,8,Permission.ALLOW,"");denied(m,A,Command.of(Action.ADD).track(audio));
+    public static void videoMatches(){
+        var now=new AtomicLong(1000);var m=manager(now);
+        ok(m,B,Command.of(Action.CAPABILITY).flag(false));
+        denied(m,B,Command.of(Action.CREATE).settings("Guest",8,Permission.ALLOW,""));
+        UUID r=create(m,A,8,Permission.ALLOW,"");
+        ok(m,B,join(r,""));ok(m,C,join(r,""));
+        ok(m,A,Command.of(Action.ADD).track(TRACK));
+        var current=room(m,B).current();check(room(m,B).videoId()==null,"no match yet");
+        var match=Command.of(Action.VIDEO_MATCH).target(current.id()).settings("AbCdEf123_-",0,null,null);
+        denied(m,B,match);denied(m,C,match);
+        denied(m,A,Command.of(Action.VIDEO_MATCH).target(current.id()).settings("https://evil.example",0,null,null));
+        ok(m,A,match);
+        check("AbCdEf123_-".equals(room(m,B).videoId())&&room(m,A).current().equals(current),"video metadata does not replace Spotify track");
+        now.addAndGet(5000);ok(m,A,Command.of(Action.PAUSE));
+        check(room(m,B).positionMs()==5000&&"AbCdEf123_-".equals(room(m,B).videoId()),"pause does not change match");
+        ok(m,A,Command.of(Action.ADD).track(SECOND));ok(m,A,Command.of(Action.NEXT));
+        check(room(m,B).videoId()==null&&room(m,B).current().track().equals(SECOND),"match cannot leak to next song");
+        denied(m,A,Command.of(Action.VIDEO_MATCH).target(current.id()).settings("AbCdEf123_-",0,null,null));
+        UUID next=room(m,A).current().id();
+        ok(m,A,Command.of(Action.VIDEO_MATCH).target(next).settings("",0,null,null));
+        check("".equals(room(m,B).videoId()),"no-match is explicit");
+        denied(m,A,Command.of(Action.TRANSFER).target(B));
+        ok(m,A,Command.of(Action.TRANSFER).target(C));
+        check(room(m,B).videoId()==null,"new host may resolve previously unmatched song");
+        ok(m,C,Command.of(Action.VIDEO_MATCH).target(next).settings("12345678901",0,null,null));
+        ok(m,B,Command.of(Action.LEAVE));check(room(m,B)==null,"no video state outside room");
     }
     public static void main(String[] args)throws Exception{
-        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();acknowledgmentsAndFanout();concurrentLastSeat();load();guestsAndModeration();creationSeedAndRelay();audiusRooms();
+        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();acknowledgmentsAndFanout();concurrentLastSeat();load();guestsAndModeration();creationSeedAndRelay();videoMatches();
         System.out.println("PASS: 12 music-room behavioral scenarios");
     }
 }
