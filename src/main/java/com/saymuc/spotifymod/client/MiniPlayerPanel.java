@@ -24,7 +24,7 @@ final class MiniPlayerPanel {
         var geometry=place.template(); var state=spotify.viewState(); var colors=prefs.profile().palette(); var custom=prefs.profile().colors();
         int panelBackground=custom.resolve(null,true,colors.background),panelAccent=custom.resolve(null,false,colors.accent);
         Font font=Minecraft.getInstance().font; int w=geometry.width(),h=geometry.height();
-        long progressMs=PartyClient.get().active()&&!spotify.hasPremium()?state.positionMs():spotify.framePositionMs(); long now=System.nanoTime()/1_000_000;
+        long progressMs=spotify.viewPositionMs(); long now=System.nanoTime()/1_000_000;
         var pose=g.pose(); pose.pushMatrix();
         try {
             pose.translate((float)place.x(),(float)place.y()); pose.scale((float)place.scale());
@@ -47,7 +47,7 @@ final class MiniPlayerPanel {
             if(geometry.visible(Element.COVER)) {
                 var cover=geometry.rect(Element.COVER);
                 Identifier tex=state.uri().isEmpty()?null:CoverTextures.get(state.uri());
-                if(PartyClient.get().active()&&!spotify.hasPremium()&&state.coverId().matches("https://i\\.scdn\\.co/image/[0-9a-fA-F]{40,64}")){spotify.loadImage(state.coverId());tex=CoverTextures.get(state.coverId());}
+
                 g.fill(cover.x(),cover.y(),cover.x()+cover.w(),cover.y()+cover.h(),custom.resolve(Element.COVER,true,colors.surface));
                 if(tex!=null) {
                     int dim=Math.min(cover.w(),cover.h()),x=cover.x()+(cover.w()-dim)/2,y=cover.y()+(cover.h()-dim)/2;

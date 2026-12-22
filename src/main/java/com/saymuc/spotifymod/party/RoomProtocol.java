@@ -6,12 +6,11 @@ import java.util.UUID;
 /** Only metadata and commands are carried over the Minecraft connection, never audio or account tokens. */
 public final class RoomProtocol {
     private RoomProtocol() {}
-    public static final int VERSION = 5, MAX_COMMAND = 4096, MAX_SNAPSHOT = 196608;
+    public static final int VERSION = 6, MAX_COMMAND = 4096, MAX_SNAPSHOT = 196608;
     public enum Permission { ALLOW, APPROVAL_REQUIRED, DENY }
-    public enum Status { CONNECTED, BUFFERING, SYNCHRONIZING, SYNCHRONIZED, RECONNECTING, UNAVAILABLE, MUTED, GUEST }
+    public enum Status { CONNECTED, BUFFERING, SYNCHRONIZING, SYNCHRONIZED, RECONNECTING, UNAVAILABLE, MUTED, GUEST, STREAMING }
     public enum Action { LIST, CREATE, JOIN, LEAVE, CLOSE, SETTINGS, ADD, REMOVE, MOVE, CLEAR, APPROVE, REJECT,
-        PAUSE, RESUME, NEXT, PREVIOUS, SEEK, KICK, TRANSFER, STATUS, FRIEND, UNFRIEND, INVITE, CAPABILITY, BAN, SUGGEST, RESOLVE, VIDEO_MATCH }
-    public static boolean validVideoId(String id){return id!=null&&id.matches("[A-Za-z0-9_-]{11}");}
+        PAUSE, RESUME, NEXT, PREVIOUS, SEEK, KICK, TRANSFER, STATUS, FRIEND, UNFRIEND, INVITE, CAPABILITY, BAN, SUGGEST, RESOLVE }
     public record Track(String uri, String title, String artist, String art, long durationMs) {}
     public record Entry(UUID id, UUID addedBy, String addedByName, Track track) {}
     public record Member(UUID id, String name, Status status, boolean premium) {}
@@ -19,7 +18,7 @@ public final class RoomProtocol {
                             boolean protectedRoom, String playing, boolean friend) {}
     public record Room(UUID id, String name, UUID host, int capacity, Permission permission, boolean protectedRoom,
                        long revision, long sequence, Entry current, boolean playing, long positionMs,
-                       List<Member> members, List<Entry> queue, List<Entry> requests, List<Entry> suggestions, String videoId) {}
+                       List<Member> members, List<Entry> queue, List<Entry> requests, List<Entry> suggestions) {}
     public record Invite(UUID roomId, String name, String from) {}
     public record Snapshot(long revision, Room room, List<Directory> rooms, List<Member> online,
                            List<UUID> friends, List<Invite> invites, String notice, long echo, UUID responseId, String error) {}
