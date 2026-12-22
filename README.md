@@ -228,34 +228,67 @@ pausa/reprodução de forma atômica, sem parar/recarregar a faixa.
 
 Convidados sem Premium podem entrar, acompanhar metadados, editar HUD e sugerir
 faixas por link Spotify. Não podem usar o player fora da sala nem hospedar.
+O título, artista, duração, progresso e capa pública vêm dos metadados da sala,
+independentemente da conta ou do resultado do decodificador. As letras sincronizadas
+são buscadas a partir desses metadados pelo serviço LRCLIB existente, quando
+disponíveis. O relógio das letras acompanha a posição compartilhada da sala. A
+próxima faixa da fila é pré-consultada com o cache existente (até 32 entradas,
+5 minutos; falhas por 30 segundos; limpo ao sair do mundo). Capas/ letras
+indisponíveis não bloqueiam áudio ou metadados.
 
-#### Player de vídeo para convidados (opcional)
+#### Streaming direto para convidados (fonte autorizada)
 
-O anfitrião pode configurar uma chave **YouTube Data API v3** de seu próprio
-projeto Google Cloud, restrita à API, antes de iniciar Minecraft. Configure a
-variável de ambiente `SPOTIFY_MOD_YOUTUBE_API_KEY` no processo do jogo. Não
-adicione a chave ao repositório, logs ou arquivos de perfil. Os convidados não
-precisam de chave nem de conta Spotify. A chave não é enviada ao relay ou aos
-outros jogadores. A API recebe somente título/artista para localizar uma
-correspondência pública incorporável; o resultado é confirmado por título,
-artista e duração aproximada. A busca usa duas chamadas oficiais por faixa
-não armazenada, com cache por 30 minutos (128 entradas). Sem chave, sem cota
-ou sem correspondência confiável, a sala continua funcionando para Premium e
-o convidado recebe "Vídeo indisponível".
+Não há navegador, download manual, player externo ou FFmpeg instalado. O
+cliente consulta uma fonte de mídia autorizada e decodifica MP3 em PCM
+incrementalmente com o decoder Java já empacotado; envia os frames para o mixer
+local em uma thread dedicada. Cada convidado recebe o próprio fluxo; o Host e
+o relay nunca recebem ou retransmitem áudio, cookies, tokens ou credenciais.
+Usuários Premium continuam usando sua própria sessão Spotify.
 
-Na sala, o convidado pode clicar **Abrir vídeo** e ativar o player oficial em
-uma página de loopback no navegador. O vídeo deve permanecer visível e a
-página em foco: pausar ao perder foco/visibilidade é intencional. Não há
-extração de áudio, reprodução oculta, download manual ou transmissão de mídia
-pelo Host. O player acompanha a faixa, posição, pausa e volume da sala em
-melhor esforço; anúncios, versões, bloqueios regionais e autoplay podem
-impedir sincronização. A página consulta apenas a timeline local e pausa
-quando o jogo deixa de fornecer o estado; sair da sala invalida o endereço.
-A integração não equivale a ouvir todas as músicas do Spotify durante o jogo.
+**A fonte de mídia não é fornecida pelo mod.** O administrador deve integrar um
+catálogo/serviço que tenha autorização para oferecer as gravações em streaming.
+Não há resolvedor/extrator do YouTube nem acesso a conteúdo restrito. Sem uma
+fonte configurada ou se uma faixa não estiver disponível, o convidado acompanha
+a sala sem áudio. Não se promete cobertura do catálogo Spotify.
 
-Atualize todos os clientes e o servidor Fabric/relay: protocolo v5.
-Veja [políticas do YouTube](https://developers.google.com/youtube/terms/developer-policies/)
-e [IFrame Player API](https://developers.google.com/youtube/iframe_api_reference).
+Configure uma vez em cada cliente convidado (ou distribua a configuração com
+o modpack, após os jogadores concordarem com a origem) no arquivo
+`config/spotify-mod/room-audio.json`:
+
+```json
+{"endpoint":"https://audio.example.org/stream"}
+```
+
+Substitua a URL de exemplo pelo seu serviço autorizado real. A variável
+`SPOTIFY_MOD_ROOM_AUDIO_ENDPOINT` no processo do jogo pode sobrescrever essa
+configuração. Reinicie o jogo após a configuração. Não coloque tokens ou
+credenciais na URL; o endpoint é escolhido localmente, nunca por uma sala.
+
+**Contrato do serviço de mídia:**
+
+- GET para o endpoint com parâmetros URL-encoded `uri` (identificador da
+  gravação Spotify), `title`, `artist`, `durationMs` e `startMs` (posição
+  solicitada). Apenas metadados da faixa/posição são enviados. O provedor é
+  responsável por encontrar a gravação correta e verificar sua licença.
+- Responda HTTP 200 com `Content-Type: audio/mpeg` (MP3 independente, mono ou
+  stereo, até 48 kHz) e cabeçalhos `X-Room-Track-Uri`,
+  `X-Room-Duration-Ms`, `X-Room-Start-Ms` (posição real da primeira amostra).
+  A posição inicial deve ser igual ou anterior à solicitada. Se o provedor não
+  suportar seek, pode retornar a partir de zero; o cliente descarta frames até
+  a posição desejada, com tempo limitado. A faixa deve ter a mesma gravação e
+  duração compatível; a declaração do provedor não comprova a identidade
+  acústica da gravação.
+- Responda 404/403/451 se a gravação estiver indisponível/restrita. Não use
+  redirecionamentos; somente HTTPS, com HTTP em 127.0.0.1 para desenvolvimento.
+- Limites: até 60 minutos e 160 MiB de dados recebidos por conexão; buffer
+  de entrada 32 KiB, PCM por frame, saída JavaSound de aproximadamente 125 ms.
+  Até três tentativas em falhas transitórias; acesso negado ou dados
+  incompatíveis encerram a tentativa. **Tentar áudio** permite retomar
+  explicitamente depois de uma falha. Mute, pausa e saída fecham a conexão;
+  troca de posição/track cancela a conexão antiga e abre na posição correta.
+- As salas mantêm somente metadados e posição Spotify, independentemente da
+  fonte do convidado. Os jogadores não selecionam uma fonte durante o jogo.
+  Atualize todos os clientes e o servidor Fabric/relay: protocolo v6.
 
 O Host consulta metadados das sugestões por link/URI e aplica a permissão da fila.
 O servidor é autoridade sobre capacidade, PIN, fila, aprovação, administração,
@@ -264,10 +297,13 @@ timestamps monotônicos e reserva de reconexão. A expulsão bloqueia reentrada 
 por host e mundo (modo nativo) ou relay. Sem sucessor elegível, a sala fecha.
 No modo nativo, servidores dedicados precisam de online-mode.
 
-Os testes verificam modelo, importação de faixa, correspondência de metadados com
-fixtures, HTTP em loopback e o cliente Minecraft com fixtures. Isso não comprova
-reprodução online Spotify Premium ou YouTube, saída sonora ou sincronização de
-várias pessoas pela internet. A disponibilidade do relay precisa ser verificada.
+Os testes verificam modelo, importação de faixa, decodificação de MP3 sintético
+em PCM, streaming HTTP de loopback até uma saída simulada, controles, falhas,
+cancelamento e cliente Minecraft com fixtures, incluindo capa, título, artista,
+letras sincronizadas e pré-busca da próxima faixa sem conta conectada. Isso não comprova reprodução
+online de um catálogo real, Spotify Premium, saída sonora de um dispositivo
+físico ou sincronização de várias pessoas pela internet. A fonte licenciada,
+a disponibilidade do relay e o mixer local precisam de validação real.
 
 ### Editor e recuperação
 

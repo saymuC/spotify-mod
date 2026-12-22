@@ -527,7 +527,7 @@ public class SpotifyScreen extends Screen {
 		int cx = left + 6;
 		int cy = PANEL_TOP + (PANEL_H - COVER) / 2;
 		Identifier cover = state.uri().isEmpty() ? null : CoverTextures.get(state.uri());
-        if(PartyClient.get().active()&&!spotify.hasPremium()&&state.coverId().matches("https://i\\.scdn\\.co/image/[0-9a-fA-F]{40,64}")){spotify.loadImage(state.coverId());cover=CoverTextures.get(state.coverId());}
+
 		if (cover != null) {
 			graphics.blit(cover, cx, cy, cx + COVER, cy + COVER, 0f, 1f, 0f, 1f);
 		} else {
@@ -569,7 +569,7 @@ public class SpotifyScreen extends Screen {
 		double[] centres = lineCentres(lyrics);
 		// Per-frame position, not the tick-sampled one: the rise eases on every frame instead of
 		// stepping 20 times a second, which is what read as stutter.
-		double cursor = lyrics.cursorAt(spotify.framePositionMs());
+		double cursor = lyrics.cursorAt(spotify.viewPositionMs());
 		int anchor = Mth.clamp((int) Math.floor(cursor), 0, centres.length - 1);
 		// The cursor is a fractional line index; its height is the matching point in the layout.
 		double cursorY = centres[anchor] + (cursor - anchor)
@@ -678,7 +678,7 @@ public class SpotifyScreen extends Screen {
 		private void sync() {
 			if (userSeeking) return;
 			long duration = spotify.viewState().durationMs();
-			setValue(duration > 0 ? (double) (PartyClient.get().active()&&!spotify.hasPremium()?PartyClient.get().position():spotify.framePositionMs()) / duration : 0);
+			setValue(duration > 0 ? (double) (spotify.viewPositionMs()) / duration : 0);
 		}
 	}
 

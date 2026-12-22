@@ -10,7 +10,7 @@ import net.minecraft.resources.Identifier;
 public final class RoomPackets {
     private RoomPackets() {}
     public record Request(String json) implements CustomPacketPayload {
-        public static final Type<Request> TYPE=new Type<>(Identifier.fromNamespaceAndPath("spotify-mod","room_command_v3"));
+        public static final Type<Request> TYPE=new Type<>(Identifier.fromNamespaceAndPath("spotify-mod","room_command_v4"));
         public static final StreamCodec<RegistryFriendlyByteBuf,Request> CODEC=new StreamCodec<>(){
             public Request decode(RegistryFriendlyByteBuf b){return new Request(b.readUtf(RoomProtocol.MAX_COMMAND));}
             public void encode(RegistryFriendlyByteBuf b,Request p){b.writeUtf(p.json,RoomProtocol.MAX_COMMAND);}
@@ -18,7 +18,7 @@ public final class RoomPackets {
         public Type<Request> type(){return TYPE;}
     }
     public record Update(String json) implements CustomPacketPayload {
-        public static final Type<Update> TYPE=new Type<>(Identifier.fromNamespaceAndPath("spotify-mod","room_snapshot_v3"));
+        public static final Type<Update> TYPE=new Type<>(Identifier.fromNamespaceAndPath("spotify-mod","room_snapshot_v4"));
         public static final StreamCodec<RegistryFriendlyByteBuf,Update> CODEC=new StreamCodec<>(){
             public Update decode(RegistryFriendlyByteBuf b){return new Update(b.readUtf(RoomProtocol.MAX_SNAPSHOT));}
             public void encode(RegistryFriendlyByteBuf b,Update p){b.writeUtf(p.json,RoomProtocol.MAX_SNAPSHOT);}

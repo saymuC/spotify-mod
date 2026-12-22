@@ -29,9 +29,6 @@ jobs:
       - name: Offline core behavior checks
         if: runner.os == 'Linux'
         run: bash scripts/check-core.sh
-      - name: Official video companion behavior (fixture)
-        if: runner.os == 'Linux'
-        run: node scripts/check-room-video.mjs
       - name: Compile, test and package (Linux)
         if: runner.os == 'Linux'
         run: bash gradlew clean build --no-daemon --stacktrace

@@ -48,7 +48,6 @@ public final class RoomManager {
         UUID host; String name; int capacity; Permission permission; Pin pin;
         long revision,sequence,position,reference;
         boolean playing; Entry current;
-        UUID videoEntry; String videoId;
         final LinkedHashSet<UUID> members=new LinkedHashSet<>();
         final ArrayList<Entry> queue=new ArrayList<>(),requests=new ArrayList<>(),history=new ArrayList<>(),suggestions=new ArrayList<>();
         final Map<UUID,Long> kicked=new HashMap<>(),suggestedAt=new HashMap<>();
@@ -180,13 +179,6 @@ public final class RoomManager {
                             try{accept(r,new Entry(e.id(),e.addedBy(),e.addedByName(),t),e.addedBy().equals(r.host),now);}
                             catch(IllegalArgumentException failure){notice(e.addedBy(),failure.getMessage());}
                         }
-                        case VIDEO_MATCH -> {
-                            host(host);require(r.current!=null&&r.current.id().equals(c.target()),"Faixa já alterada.");
-                            require(c.name()!=null&&(c.name().isEmpty()||validVideoId(c.name())),"Vídeo inválido.");
-                            if(!Objects.equals(r.videoEntry,c.target())||!Objects.equals(r.videoId,c.name())){
-                                r.videoEntry=c.target();r.videoId=c.name();changed(r);
-                            }
-                        }
                         case APPROVE,REJECT -> {
                             host(host);Entry e=find(r.requests,c.target());
                             if(c.action()==Action.APPROVE){require(r.queue.size()<MAX_QUEUE,"Fila cheia.");enqueue(r,e,now);notice(e.addedBy(),"Música aprovada: "+e.track().title());}
@@ -217,7 +209,8 @@ public final class RoomManager {
                             leave(member,true);notice(member,c.action()==Action.BAN?"Você foi banido pelo Host.":"Você foi expulso. Aguarde 10 segundos.");
                         }
                         case TRANSFER -> {host(host);Session member=member(r,c.target());require(member.connected&&member.premium,"O novo Host precisa de Spotify Premium conectado.");promote(r,member.id);}
-                        case STATUS -> {require(c.status()!=null&&c.status()!=Status.RECONNECTING,"Estado inválido.");Status status=s.premium?c.status():Status.GUEST;if(s.status!=status){s.status=status;changed(r);}}
+                        case STATUS -> {require(c.status()!=null&&c.status()!=Status.RECONNECTING,"Estado inválido.");Status status=s.premium?c.status():switch(c.status()){
+                            case STREAMING,BUFFERING,UNAVAILABLE,MUTED->c.status();default->Status.GUEST;};if(s.status!=status){s.status=status;changed(r);}}
                         case INVITE -> {Session target=sessions.get(c.target());require(target!=null&&target.connected&&!r.members.contains(target.id),"Jogador indisponível.");
                             require(!bans.contains(r.host,target.id),"Jogador banido pelo Host.");
                             require(target.invites.size()<16||target.invites.containsKey(r.id),"Muitos convites pendentes.");
@@ -263,7 +256,7 @@ public final class RoomManager {
         promote(r,next);
     }
     private void promote(ActiveRoom r,UUID next){
-        r.host=next; if("".equals(r.videoId)){r.videoEntry=null;r.videoId=null;}notice(next,"Você agora é o Host.");
+        r.host=next;notice(next,"Você agora é o Host.");
         for(UUID id:List.copyOf(r.members))if(!id.equals(next)&&bans.contains(next,id)){
             leave(sessions.get(id),true);notice(id,"Você foi banido pelo novo Host.");
         }
@@ -303,7 +296,7 @@ public final class RoomManager {
         Session s=sessions.get(id);if(s==null)return new Snapshot(revision,null,List.of(),List.of(),List.of(),List.of(),"Sessão indisponível.",echo,responseId,"Sessão indisponível.");
         ActiveRoom r=room(s);long now=clock.getAsLong();
         Room view=r==null?null:new Room(r.id,r.name,r.host,r.capacity,r.permission,r.pin!=null,r.revision,r.sequence,r.current,r.playing,r.position(now),
-            r.members.stream().map(sessions::get).map(this::memberView).toList(),List.copyOf(r.queue),r.host.equals(id)?List.copyOf(r.requests):r.requests.stream().filter(e->e.addedBy().equals(id)).toList(),r.host.equals(id)?List.copyOf(r.suggestions):List.of(),r.current!=null&&r.current.id().equals(r.videoEntry)?r.videoId:null);
+            r.members.stream().map(sessions::get).map(this::memberView).toList(),List.copyOf(r.queue),r.host.equals(id)?List.copyOf(r.requests):r.requests.stream().filter(e->e.addedBy().equals(id)).toList(),r.host.equals(id)?List.copyOf(r.suggestions):List.of());
         List<Directory> directory=rooms.values().stream().map(q->new Directory(q.id,q.name,q.host,sessions.get(q.host).name,q.members.size(),q.capacity,q.pin!=null,
             q.current==null?"":q.current.track().title(),q.members.stream().anyMatch(s.friends::contains)))
             .sorted(Comparator.comparing((Directory d)->d.count()>=d.capacity()).thenComparing(Directory::name,String.CASE_INSENSITIVE_ORDER)).toList();

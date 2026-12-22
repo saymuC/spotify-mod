@@ -181,7 +181,7 @@ final class MusicRoomsScreen extends Screen {
         if(!wide)button("Pessoas",x+w-72,top+49,64,18,()->{tab=Tab.MEMBERS;offset=0;rebuildWidgets();}).active=tab!=Tab.MEMBERS;
         if(!wide&&tab==Tab.MEMBERS)button("+",x+w-28,top+27,20,18,()->page(Page.PEOPLE));
         if(host&&wide&&qwidth>260)button("Limpar fila",x+w-75,top+49,67,18,()->party.send(Command.of(Action.CLEAR)));
-        if(!host&&!SpotifyModClient.spotify().hasPremium())button("Abrir vídeo",queueX,top+27,75,18,party::openGuestVideo);
+        if(party.localGuest())button("Tentar áudio",queueX,top+27,75,18,party::retryGuestAudio).active=party.guestAudioUnavailable();
         if(host){
             button("⏮",queueX,top+27,22,18,()->party.controls(Action.PREVIOUS,0));
             button(r.playing()?"Ⅱ":"▶",queueX+25,top+27,22,18,()->party.controls(r.playing()?Action.PAUSE:Action.RESUME,0));
@@ -336,7 +336,7 @@ final class MusicRoomsScreen extends Screen {
         if(error!=null&&!error.isBlank())text(g,error,x+8,y+h-39,0xFFFF8B80,w-16);
         super.render(g,mx,my,delta);
     }
-    private static String status(Status s){return switch(s){case CONNECTED->"Conectado";case BUFFERING->"Carregando";case SYNCHRONIZING->"Sincronizando";case SYNCHRONIZED->"Sincronizado";case RECONNECTING->"Reconectando";case UNAVAILABLE->"Indisponível";case MUTED->"Silenciado";case GUEST->"Convidado";};}
+    private static String status(Status s){return switch(s){case CONNECTED->"Conectado";case BUFFERING->"Carregando";case SYNCHRONIZING->"Sincronizando";case SYNCHRONIZED->"Sincronizado";case RECONNECTING->"Reconectando";case UNAVAILABLE->"Indisponível";case MUTED->"Silenciado";case GUEST->"Convidado";case STREAMING->"Áudio sincronizado";};}
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event){
         if(!(getFocused() instanceof EditBox)&&SpotifyKeys.Action.ROOMS.mapping.matches(event)){onClose();return true;}
         return super.keyPressed(event);

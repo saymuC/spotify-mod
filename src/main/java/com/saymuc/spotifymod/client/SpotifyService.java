@@ -93,6 +93,9 @@ public final class SpotifyService {
 	private String pendingCover = "";
 	/** Synced lyrics of the current track; the worker writes it, the UI reads it. */
 	private final AtomicReference<Lyrics> lyrics = new AtomicReference<>(Lyrics.NONE);
+    @FunctionalInterface interface LyricsFetcher{Lyrics fetch(String uri,String artist,String title,long durationMs);}
+    private volatile LyricsFetcher lyricFetcher=Lyrics::fetch;
+    private volatile java.util.function.Function<String,byte[]> coverFetcher=this::downloadImage;
 	/** Tracks in-flight lyric requests and bounded retries. */
     private final TrackCache<Lyrics> lyricCache=new TrackCache<>();
     private final ExecutorService lyricCurrent=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"spotify-lyrics-current");t.setDaemon(true);return t;});
@@ -187,7 +190,9 @@ public final class SpotifyService {
             if(!userPaused)recovery.failed(intendedUri,state.get().positionMs(),now);
             if(recovery.exhausted())connectionStatus="Falha na reprodução — reconecte";
         }
-        pollTransport(now);pollRecovery(now);if(transport.ready(now))probeNext(now);
+        pollTransport(now);pollRecovery(now);
+        if(PartyClient.get().active())probeRoomNext(now);
+        else if(transport.ready(now))probeNext(now);
 		var pending=pendingPlaylist.get();
 		if(pending!=null&&System.nanoTime()-pending.started()>45_000_000_000L)
 			completePlaylist(pending,new IllegalStateException("Spotify não confirmou a reprodução da playlist."));
@@ -227,6 +232,9 @@ public final class SpotifyService {
 		}
 	}
 
+    /** All room guests render progress/lyrics from the shared, interpolated timeline. */
+    long viewPositionMs(){return PartyClient.get().localGuest()?PartyClient.get().position():framePositionMs();}
+
 	private void anchorPlayhead(long positionMs) {
 		synchronized (playhead) {
 			playhead.anchor(positionMs, System.nanoTime());
@@ -239,17 +247,18 @@ public final class SpotifyService {
 	 * One current-cover request can be in flight; a newer track is picked up after completion.
 	 */
 	void ensureCover() {
-		PlaybackState snapshot = state.get();
-		String uri = snapshot.uri();
-		String cover = snapshot.coverId();
+		PlaybackState snapshot = viewState();
+		String uri = snapshot.uri(), cover = RoomPlaybackView.coverUrl(snapshot.coverId());
 		if (uri.isEmpty() || cover.isEmpty() || CoverTextures.has(uri) || !pendingCover.isEmpty()) return;
 		pendingCover = uri;
+        long generation=worldGeneration.get();
 		currentCoverWorker.execute(() -> {
-			byte[] result = downloadImage("https://i.scdn.co/image/" + cover);
+			byte[] result = coverFetcher.apply(cover);
 			Minecraft.getInstance().execute(() -> {
 				try {
-					PlaybackState current = state.get();
-					if (uri.equals(current.uri()) && cover.equals(current.coverId())) CoverTextures.put(uri, result);
+                    if(generation!=worldGeneration.get())return;
+					PlaybackState current = viewState();
+					if (uri.equals(current.uri()) && cover.equals(RoomPlaybackView.coverUrl(current.coverId()))) CoverTextures.put(uri, result);
 				} finally {
 					pendingCover = "";
 				}
@@ -270,7 +279,7 @@ public final class SpotifyService {
 
     /** Current lyrics use a dedicated worker, independent of browsing and next-track prefetch. */
     public void ensureLyrics() {
-        var snapshot=state.get();String uri=snapshot.uri();
+        var snapshot=viewState();String uri=snapshot.uri();
         if(uri.isEmpty()){lyrics.set(Lyrics.NONE);return;}
         var hit=lyricCache.get(uri,System.nanoTime());
         if(hit!=null){lyrics.set(hit);return;}
@@ -279,10 +288,32 @@ public final class SpotifyService {
         var ticket=lyricCache.begin(uri,System.nanoTime());
         if(ticket==null)return;
         lyrics.set(Lyrics.NONE.withUri(uri));
-        lyricCurrent.execute(()->finishLyrics(ticket,Lyrics.fetch(uri,snapshot.artist(),snapshot.title(),snapshot.durationMs())));
+        lyricCurrent.execute(()->fetchLyrics(ticket,snapshot.artist(),snapshot.title(),snapshot.durationMs()));
+    }
+    private void fetchLyrics(TrackCache.Ticket ticket,String artist,String title,long duration){
+        try{
+            Lyrics result=lyricFetcher.fetch(ticket.uri(),artist,title,duration);
+            if(result==null||!ticket.uri().equals(result.uri()))throw new IllegalStateException("Lyrics response mismatch");
+            finishLyrics(ticket,result);
+        }catch(RuntimeException ex){finishLyrics(ticket,new Lyrics(ticket.uri(),false,List.of(),true));}
     }
     private void finishLyrics(TrackCache.Ticket ticket,Lyrics value) {
-        if(lyricCache.complete(ticket,value,value.failed(),System.nanoTime())&&ticket.uri().equals(state.get().uri()))lyrics.set(value);
+        // Workers populate only the cache. The client thread picks the current view's
+        // URI; no asynchronous reply from another track/room can replace displayed lyrics.
+        lyricCache.complete(ticket,value,value.failed(),System.nanoTime());
+    }
+    private void probeRoomNext(long now){
+        var room=PartyClient.get().room();
+        if(room==null||room.queue().isEmpty()||!preferences.get().lyricsEnabled()||now-lastQueueProbe<3_000_000_000L||!aheadBusy.compareAndSet(false,true))return;
+        lastQueueProbe=now;
+        var next=room.queue().getFirst().track();
+        if((room.current()!=null&&next.uri().equals(room.current().track().uri()))||next.title().isBlank()||next.artist().isBlank()){aheadBusy.set(false);return;}
+        var ticket=lyricCache.begin(next.uri(),now);
+        if(ticket==null){aheadBusy.set(false);return;}
+        lyricAhead.execute(()->{
+            try{fetchLyrics(ticket,next.artist(),next.title(),next.durationMs());}
+            finally{aheadBusy.set(false);}
+        });
     }
     private void probeNext(long now) {
         var p=player;var active=session;
@@ -309,7 +340,7 @@ public final class SpotifyService {
                         if(active!=session||recovery.disconnected()){lyricCache.cancel(ticket);return;}
                         var meta=active.api().getMetadata4Track(TrackId.fromUri(uri));
                         if(active!=session){lyricCache.cancel(ticket);return;}
-                        finishLyrics(ticket,Lyrics.fetch(uri,artists(meta),meta.getName(),meta.getDuration()));
+                        fetchLyrics(ticket,artists(meta),meta.getName(),meta.getDuration());
                     } catch(Exception ex){
                         SpotifyMod.LOGGER.debug("Could not prefetch next lyrics for {}",uri,ex);
                         finishLyrics(ticket,new Lyrics(uri,false,List.of(),true));
@@ -379,7 +410,10 @@ public final class SpotifyService {
 
 	/** The lyrics of the current track (or of the previous one, briefly). Render thread only. */
 	public Lyrics lyrics() {
-		return lyrics.get();
+        String uri=viewState().uri();
+        if(uri.isEmpty())return Lyrics.NONE;
+        Lyrics displayed=lyrics.get();
+        return uri.equals(displayed.uri())?displayed:Lyrics.NONE.withUri(uri);
 	}
 
 	/**
@@ -588,7 +622,7 @@ public final class SpotifyService {
 	public void loadImage(String url) {
 		if (url == null || url.isBlank() || CoverTextures.has(url) || pendingImages.size() >= MAX_PENDING_IMAGES || !pendingImages.add(url)) return;
 		imageWorker.execute(() -> {
-			byte[] result = downloadImage(url);
+			byte[] result = coverFetcher.apply(url);
 			Minecraft.getInstance().execute(() -> {
 				try {
 					CoverTextures.put(url, result);

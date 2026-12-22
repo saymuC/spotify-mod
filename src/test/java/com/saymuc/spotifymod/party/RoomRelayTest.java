@@ -42,10 +42,9 @@ class RoomRelayTest {
             var guest=send(relay,B,false,Command.of(Action.JOIN).target(room).settings(null,0,null,""));
             assertEquals(43_000,guest.room().positionMs());assertEquals(2,guest.room().members().size());
             assertNotEquals(RelayWire.identity(A),RelayWire.identity(B));
-            var match=Command.of(Action.VIDEO_MATCH).target(guest.room().current().id()).settings("12345678901",0,null,null);
-            assertFalse(send(relay,B,false,match).error().isEmpty());
-            assertTrue(send(relay,A,true,match).error().isEmpty());
-            assertEquals("12345678901",send(relay,B,false,Command.of(Action.LIST)).room().videoId());
+            var streaming=send(relay,B,false,Command.of(Action.STATUS).status(Status.STREAMING));
+            assertTrue(streaming.error().isEmpty());
+            assertTrue(streaming.room().members().stream().anyMatch(m->m.id().equals(RelayWire.identity(B))&&!m.premium()&&m.status()==Status.STREAMING));
             assertFalse(send(relay,B,false,Command.of(Action.PAUSE)).error().isEmpty());
             assertTrue(send(relay,A,true,Command.of(Action.PAUSE)).error().isEmpty());
             assertFalse(send(relay,B,false,Command.of(Action.LIST)).room().playing());

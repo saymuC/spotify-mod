@@ -460,17 +460,24 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
     }
 
     /** Real HTTP room transport from a running Minecraft client, independent of Fabric packets.
-     * Host is a synthetic external client; no Spotify account or audio is required. */
+     * Host, authorized MP3 source, decoded PCM output, covers and lyrics use synthetic local fixtures. */
     private static void testRelayNetwork(ClientGameTestContext context){
         final String key="fixture-relay-key-1234", token="a".repeat(64);
-        final String uri="spotify:track:0000000000000000000001";
+        final String uri="spotify:track:0000000000000000000009",nextUri="spotify:track:0000000000000000000010";
+        final String art="https://i.scdn.co/image/"+"b".repeat(40);
         java.nio.file.Path dir=null;
+        com.sun.net.httpserver.HttpServer media=null;
+        RoomAudioPlayback originalAudio=null;
+        RoomAudioEndpoint originalEndpoint=null;
+        SpotifyService.LyricsFetcher originalLyricFetcher=null;
+        java.util.function.Function<String,byte[]> originalCoverFetcher=null;
         try{
             dir=java.nio.file.Files.createTempDirectory("relay-client-fixture");
             try(var relay=new com.saymuc.spotifymod.party.RoomRelay(new java.net.InetSocketAddress("127.0.0.1",0),key,dir.resolve("bans.txt"))){
                 relay.start();
                 String endpoint="http://127.0.0.1:"+relay.port();
-                var track=new com.saymuc.spotifymod.party.RoomProtocol.Track(uri,"Relay fixture","Offline artist","",180000);
+                var track=new com.saymuc.spotifymod.party.RoomProtocol.Track(uri,"Relay fixture","Offline artist",art,180000);
+                var nextTrack=new com.saymuc.spotifymod.party.RoomProtocol.Track(nextUri,"Next fixture","Next artist","",180000);
                 var command=com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.CREATE)
                     .settings("External fixture",8,com.saymuc.spotifymod.party.RoomProtocol.Permission.ALLOW,"").track(track).value(42000).flag(true);
                 var gson=new com.google.gson.Gson();
@@ -481,9 +488,67 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 check(reply.statusCode()==200,"Relay fixture host failed");
                 var room=gson.fromJson(reply.body(),com.saymuc.spotifymod.party.RelayWire.Response.class).snapshot().room();
                 check(room!=null&&room.current()!=null&&room.positionMs()>=42000,"Seeded room missing current track");
+                var enqueue=com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.ADD).track(nextTrack);
+                var enqueueRequest=java.net.http.HttpRequest.newBuilder(java.net.URI.create(endpoint+"/v1/room"))
+                    .header("Authorization","Bearer "+token).header("X-Room-Key",key)
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(gson.toJson(new com.saymuc.spotifymod.party.RelayWire.Request("External host",enqueue,true)))).build();
+                var enqueueResponse=java.net.http.HttpClient.newHttpClient().send(enqueueRequest,java.net.http.HttpResponse.BodyHandlers.ofString());
+                check(enqueueResponse.statusCode()==200&&gson.fromJson(enqueueResponse.body(),com.saymuc.spotifymod.party.RelayWire.Response.class).snapshot().room().queue().size()==1,"Next-track fixture not queued");
+                byte[] sample;
+                try(var input=MiniPlayerClientGameTest.class.getResourceAsStream("/room-audio-sine.mp3")){
+                    check(input!=null,"Synthetic MP3 fixture missing");sample=input.readAllBytes();
+                }
+                media=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+                media.createContext("/stream",x->{
+                    var headers=x.getResponseHeaders();
+                    headers.set("Content-Type","audio/mpeg");headers.set("X-Room-Track-Uri",uri);
+                    headers.set("X-Room-Duration-Ms","180000");
+                    String query=x.getRequestURI().getRawQuery();
+                    String requested=query.substring(query.lastIndexOf("startMs=")+8);
+                    headers.set("X-Room-Start-Ms",requested);
+                    x.sendResponseHeaders(200,sample.length);
+                    try(var out=x.getResponseBody()){out.write(sample);}finally{x.close();}
+                });media.start();
+                var authorized=new RoomAudioEndpoint(java.net.URI.create("http://127.0.0.1:"+media.getAddress().getPort()+"/stream"));
+                var heard=new java.util.concurrent.atomic.AtomicInteger();
+                var released=new java.util.concurrent.atomic.AtomicInteger();
+                var fixturePlayback=new RoomAudioPlayback((t,p)->RoomMp3.open(authorized,t,p),f->new RoomAudioPlayback.Output(){
+                    public void write(RoomAudioPlayback.Frame frame,int volume)throws Exception{
+                        for(int i=0;i<frame.count();i++)if(Math.abs((int)frame.samples()[i])>500){heard.incrementAndGet();break;}
+                        Thread.sleep(Math.max(1,(long)frame.duration()));
+                    }
+                    public long queuedMs(){return 0;}public void pause(boolean b){}public void flush(){}
+                    public void close(){released.incrementAndGet();}
+                });
+                var audioField=PartyClient.class.getDeclaredField("guestAudio");audioField.setAccessible(true);
+                var endpointField=PartyClient.class.getDeclaredField("guestEndpoint");endpointField.setAccessible(true);
+                originalAudio=(RoomAudioPlayback)audioField.get(PartyClient.get());originalEndpoint=(RoomAudioEndpoint)endpointField.get(PartyClient.get());
+                var lyricField=SpotifyService.class.getDeclaredField("lyricFetcher");lyricField.setAccessible(true);
+                var coverField=SpotifyService.class.getDeclaredField("coverFetcher");coverField.setAccessible(true);
+                originalLyricFetcher=(SpotifyService.LyricsFetcher)lyricField.get(SpotifyModClient.spotify());
+                @SuppressWarnings("unchecked") var originalCover=(java.util.function.Function<String,byte[]>)coverField.get(SpotifyModClient.spotify());
+                originalCoverFetcher=originalCover;
+                var lookupCurrent=new java.util.concurrent.atomic.AtomicBoolean();
+                var lookupNext=new java.util.concurrent.atomic.AtomicBoolean();
+                var fetchedCover=new java.util.concurrent.atomic.AtomicBoolean();
+                var image=new BufferedImage(32,32,BufferedImage.TYPE_INT_RGB);
+                for(int yy=0;yy<32;yy++)for(int xx=0;xx<32;xx++)image.setRGB(xx,yy,0x205060|(xx*3<<8));
+                var buffer=new ByteArrayOutputStream();ImageIO.write(image,"png",buffer);byte[] png=buffer.toByteArray();
+                SpotifyService.LyricsFetcher fixtureLyrics=(id,artist,title,duration)->{
+                    if(id.equals(uri))lookupCurrent.set(artist.equals("Offline artist")&&title.equals("Relay fixture")&&duration==180000);
+                    if(id.equals(nextUri))lookupNext.set(artist.equals("Next artist")&&title.equals("Next fixture")&&duration==180000);
+                    return new Lyrics(id,false,List.of(new Lyrics.Line(0,"First synthetic line"),new Lyrics.Line(40000,"Room timeline synthetic line"),new Lyrics.Line(80000,"Next synthetic line")));
+                };
+                java.util.function.Function<String,byte[]> fixtureCover=url->{if(art.equals(url)){fetchedCover.set(true);return png;}return null;};
                 context.runOnClient(client->{
-                    try{PartyClient.get().configureRelay(endpoint,key);PartyClient.get().open(null);}
-                    catch(java.io.IOException e){throw new AssertionError(e);}
+                    try{
+                        lyricField.set(SpotifyModClient.spotify(),fixtureLyrics);
+                        coverField.set(SpotifyModClient.spotify(),fixtureCover);
+                        SpotifyModClient.preferences().update(p->p.withLyrics(true));
+                        audioField.set(PartyClient.get(),fixturePlayback);endpointField.set(PartyClient.get(),authorized);
+                        PartyClient.get().configureRelay(endpoint,key);PartyClient.get().open(null);
+                    }
+                    catch(java.io.IOException|ReflectiveOperationException e){throw new AssertionError(e);}
                 });
                 context.waitForScreen(MusicRoomsScreen.class);
                 context.waitFor(client->PartyClient.get().snapshot()!=null&&PartyClient.get().viaRelay()&&PartyClient.get().snapshot().rooms().stream().anyMatch(r->r.id().equals(room.id())),200);
@@ -495,40 +560,56 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                     check(SpotifyModClient.spotify().viewState().positionMs()>=42000,"Relay timeline not carried");
                     check(!PartyClient.get().host(),"External identity was confused with Minecraft identity");
                 });
-                // The host shares only a synthetic video ID, not audio or credentials.
-                var match=com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.VIDEO_MATCH)
-                    .target(room.current().id()).settings("RightTrack1",0,null,null);
-                var matchRequest=java.net.http.HttpRequest.newBuilder(java.net.URI.create(endpoint+"/v1/room"))
-                    .header("Authorization","Bearer "+token).header("X-Room-Key",key)
-                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(gson.toJson(new com.saymuc.spotifymod.party.RelayWire.Request("External host",match,true)))).build();
-                var matchReply=java.net.http.HttpClient.newHttpClient().send(matchRequest,java.net.http.HttpResponse.BodyHandlers.ofString());
-                check(matchReply.statusCode()==200,"Video metadata fixture response failed");
-                context.waitFor(client->PartyClient.get().active()&&"RightTrack1".equals(PartyClient.get().room().videoId()),200);
-                context.waitTicks(15);
-                var videoUri=context.computeOnClient(client->{
+                context.waitFor(client->heard.get()>5,200);
+                context.runOnClient(client->{
                     check(PartyClient.get().localGuest(),"Guest routing incorrect");
+                    check(PartyClient.get().room().current().track().uri().equals(uri),"Guest audio replaced Spotify metadata");
                     check(client.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                        .anyMatch(b->b.getMessage().getString().equals("Abrir vídeo")),"Guest video button missing");
-                    try{return PartyClient.get().guestVideoUri();}catch(java.io.IOException e){throw new AssertionError(e);}
+                        .noneMatch(b->b.getMessage().getString().equals("Abrir vídeo")),"Unexpected browser player");
                 });
-                var videoHttp=java.net.http.HttpClient.newHttpClient();
-                var videoState=java.net.http.HttpRequest.newBuilder(java.net.URI.create(videoUri+"/state")).GET().build();
-                var stateReply=videoHttp.send(videoState,java.net.http.HttpResponse.BodyHandlers.ofString());
-                check(stateReply.statusCode()==200&&stateReply.body().contains("RightTrack1"),"Guest timeline did not reach local official player");
                 context.takeScreenshot("spotify-external-relay-room");
+                clickButton(context,"Abrir player");context.waitForScreen(SpotifyScreen.class);
+                context.waitFor(client->{
+                    var player=SpotifyModClient.spotify();
+                    return lookupCurrent.get()&&lookupNext.get()&&fetchedCover.get()&&CoverTextures.get(uri)!=null
+                        &&player.lyrics().uri().equals(uri)&&!player.lyrics().lines().isEmpty()
+                        &&((TrackCache<?>)field("lyricCache")).get(nextUri,System.nanoTime())!=null;
+                },200);
+                context.runOnClient(client->{
+                    var player=SpotifyModClient.spotify();var view=player.viewState();var lyrics=player.lyrics();
+                    check(!player.hasPremium()&&!player.state().uri().equals(uri),"Fixture must not use a Spotify session");
+                    check(view.title().equals("Relay fixture")&&view.artist().equals("Offline artist")&&view.coverId().equals(art),"Guest metadata lost");
+                    check(view.durationMs()==180000&&Math.abs(player.viewPositionMs()-PartyClient.get().position())<100,"Incorrect lyrics clock");
+                    check(lyrics.indexAt(player.viewPositionMs())==1,"Guest lyrics do not follow room timeline");
+                });
+                context.takeScreenshot("spotify-guest-cover-lyrics");
                 context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.LEAVE)));
                 context.waitFor(client->!PartyClient.get().active(),200);
-                context.runOnClient(client->{
-                    try{PartyClient.get().guestVideoUri();throw new AssertionError("Guest player available outside room");}
-                    catch(IllegalStateException expected){}catch(java.io.IOException e){throw new AssertionError(e);}
-                });
+                context.waitFor(client->fixturePlayback.state()==RoomAudioPlayback.State.IDLE&&released.get()>0,200);
+                int afterLeave=heard.get();context.waitTicks(10);
+                check(heard.get()==afterLeave,"Audio continued outside room");
+                context.runOnClient(client->check(!SpotifyModClient.spotify().lyrics().uri().equals(uri),"Guest lyrics remained outside room"));
                 context.runOnClient(client->{
                     try{PartyClient.get().configureRelay("","");client.setScreen(null);}
                     catch(java.io.IOException e){throw new AssertionError(e);}
                 });
             }
         }catch(Exception e){throw new AssertionError(e);}
-        finally{if(dir!=null)try{java.nio.file.Files.deleteIfExists(dir.resolve("bans.txt"));java.nio.file.Files.deleteIfExists(dir);}catch(java.io.IOException ignored){}}
+        finally{
+            var restoreAudio=originalAudio;var restoreEndpoint=originalEndpoint;
+            var restoreLyrics=originalLyricFetcher;var restoreCover=originalCoverFetcher;
+            if(restoreAudio!=null&&restoreEndpoint!=null)context.runOnClient(client->{
+                try{
+                    var a=PartyClient.class.getDeclaredField("guestAudio");a.setAccessible(true);
+                    var e=PartyClient.class.getDeclaredField("guestEndpoint");e.setAccessible(true);
+                    ((RoomAudioPlayback)a.get(PartyClient.get())).shutdown();a.set(PartyClient.get(),restoreAudio);e.set(PartyClient.get(),restoreEndpoint);
+                    if(restoreLyrics!=null){var l=SpotifyService.class.getDeclaredField("lyricFetcher");l.setAccessible(true);l.set(SpotifyModClient.spotify(),restoreLyrics);}
+                    if(restoreCover!=null){var c=SpotifyService.class.getDeclaredField("coverFetcher");c.setAccessible(true);c.set(SpotifyModClient.spotify(),restoreCover);}
+                }catch(ReflectiveOperationException ex){throw new AssertionError(ex);}
+            });
+            if(media!=null)media.stop(0);
+            if(dir!=null)try{java.nio.file.Files.deleteIfExists(dir.resolve("bans.txt"));java.nio.file.Files.deleteIfExists(dir);}catch(java.io.IOException ignored){}
+        }
     }
 
     private static void testCustomFormats(ClientGameTestContext context) {

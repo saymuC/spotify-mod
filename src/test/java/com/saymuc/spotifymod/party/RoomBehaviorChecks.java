@@ -206,35 +206,25 @@ public final class RoomBehaviorChecks {
         }
         check(RelayWire.endpoint("http://127.0.0.1:8788").getPath().equals("/v1/room"),"loopback endpoint");
     }
-    public static void videoMatches(){
+    public static void guestStreaming(){
         var now=new AtomicLong(1000);var m=manager(now);
         ok(m,B,Command.of(Action.CAPABILITY).flag(false));
         denied(m,B,Command.of(Action.CREATE).settings("Guest",8,Permission.ALLOW,""));
         UUID r=create(m,A,8,Permission.ALLOW,"");
         ok(m,B,join(r,""));ok(m,C,join(r,""));
         ok(m,A,Command.of(Action.ADD).track(TRACK));
-        var current=room(m,B).current();check(room(m,B).videoId()==null,"no match yet");
-        var match=Command.of(Action.VIDEO_MATCH).target(current.id()).settings("AbCdEf123_-",0,null,null);
-        denied(m,B,match);denied(m,C,match);
-        denied(m,A,Command.of(Action.VIDEO_MATCH).target(current.id()).settings("https://evil.example",0,null,null));
-        ok(m,A,match);
-        check("AbCdEf123_-".equals(room(m,B).videoId())&&room(m,A).current().equals(current),"video metadata does not replace Spotify track");
-        now.addAndGet(5000);ok(m,A,Command.of(Action.PAUSE));
-        check(room(m,B).positionMs()==5000&&"AbCdEf123_-".equals(room(m,B).videoId()),"pause does not change match");
-        ok(m,A,Command.of(Action.ADD).track(SECOND));ok(m,A,Command.of(Action.NEXT));
-        check(room(m,B).videoId()==null&&room(m,B).current().track().equals(SECOND),"match cannot leak to next song");
-        denied(m,A,Command.of(Action.VIDEO_MATCH).target(current.id()).settings("AbCdEf123_-",0,null,null));
-        UUID next=room(m,A).current().id();
-        ok(m,A,Command.of(Action.VIDEO_MATCH).target(next).settings("",0,null,null));
-        check("".equals(room(m,B).videoId()),"no-match is explicit");
-        denied(m,A,Command.of(Action.TRANSFER).target(B));
-        ok(m,A,Command.of(Action.TRANSFER).target(C));
-        check(room(m,B).videoId()==null,"new host may resolve previously unmatched song");
-        ok(m,C,Command.of(Action.VIDEO_MATCH).target(next).settings("12345678901",0,null,null));
-        ok(m,B,Command.of(Action.LEAVE));check(room(m,B)==null,"no video state outside room");
+        for(Status status:List.of(Status.BUFFERING,Status.STREAMING,Status.MUTED,Status.UNAVAILABLE)){
+            ok(m,B,Command.of(Action.STATUS).status(status));
+            var member=room(m,A).members().stream().filter(x->x.id().equals(B)).findFirst().orElseThrow();
+            check(!member.premium()&&member.status()==status,"guest status cannot grant entitlement");
+            check(room(m,A).current().track().equals(TRACK),"guest status never replaces Spotify track");
+        }
+        denied(m,B,Command.of(Action.PAUSE));denied(m,A,Command.of(Action.TRANSFER).target(B));
+        ok(m,B,Command.of(Action.LEAVE));check(room(m,B)==null,"guest audio only inside room");
+        denied(m,B,Command.of(Action.STATUS).status(Status.STREAMING));
     }
     public static void main(String[] args)throws Exception{
-        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();acknowledgmentsAndFanout();concurrentLastSeat();load();guestsAndModeration();creationSeedAndRelay();videoMatches();
+        lifecycle();permissions();synchronization();reconnect();security();socialAndSwitch();acknowledgmentsAndFanout();concurrentLastSeat();load();guestsAndModeration();creationSeedAndRelay();guestStreaming();
         System.out.println("PASS: 12 music-room behavioral scenarios");
     }
 }
