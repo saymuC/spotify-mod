@@ -37,11 +37,62 @@ public final class PlayerBehaviorChecks {
             eq(null,changed.withColor(e,true,null).colors().override(e,true));
         }
         var w=new TransportWatchdog();
-        w.dropped(0);w.dropped(10);check(!w.claim(TransportWatchdog.TIMEOUT-1),"premature retry");
-        check(w.claim(TransportWatchdog.TIMEOUT)&&!w.claim(TransportWatchdog.TIMEOUT+1),"unbounded retry");
-        w.established(TransportWatchdog.TIMEOUT+10);check(!w.ready(TransportWatchdog.TIMEOUT+11),"no settle");
+        w.dropped(0);w.dropped(10);eq(null,w.claim(TransportWatchdog.TIMEOUT-1));
+        var a=w.claim(TransportWatchdog.TIMEOUT);check(a!=null,"Fallback missing");eq(null,w.claim(TransportWatchdog.TIMEOUT+1));
+        check(w.begin(a),"Claim not executable");
+        check(w.succeeded(a,TransportWatchdog.TIMEOUT+10),"Success rejected");
+        check(!w.ready(TransportWatchdog.TIMEOUT+11),"no settle");
         check(w.ready(TransportWatchdog.TIMEOUT+TransportWatchdog.SETTLE+10),"transport not restored");
-        w.reset();w.dropped(0);check(w.claim(TransportWatchdog.TIMEOUT),"world budget not reset");
+        long second=TransportWatchdog.TIMEOUT+TransportWatchdog.SETTLE+20;
+        w.dropped(second);check(w.claim(second+TransportWatchdog.TIMEOUT)!=null,"Second outage lost its budget");
+    }
+
+    static void transportBackoffAndCancellation(){
+        var w=new TransportWatchdog();long sec=1_000_000_000L;
+        long now=90*sec;w.dropped(0);var a=w.claim(now);eq(1,a.number());check(w.begin(a),"First attempt");
+        for(int i=0;i<3;i++){
+            check(!w.nativeEstablished(now),"Old session superseded replacement");
+            check(w.failed(a,now,true),"Retry abandoned");
+            w.dropped(now+1); // native duplicate cannot reset retry deadlines
+            long delay=new long[]{10,30,60}[i]*sec;
+            eq(null,w.claim(now+delay-1));now+=delay;
+            a=w.claim(now);eq(i+2,a.number());check(w.begin(a),"Retry did not run");eq(null,w.claim(now+1));
+        }
+        check(!w.failed(a,now,true),"Unbounded attempts");check(!w.retrying(),"Exhaustion not recorded");eq(null,w.claim(now+3600*sec));
+        w.established(now+1);w.dropped(now+2);
+        a=w.claim(now+2+TransportWatchdog.TIMEOUT);eq(1,a.number()); // new outage
+        check(w.nativeEstablished(now+2+TransportWatchdog.TIMEOUT),"Native success rejected");
+        check(!w.begin(a),"Queued fallback survived native success");
+
+        w.dropped(500*sec);a=w.claim(590*sec);check(w.begin(a),"Claim missing");
+        check(!w.failed(a,590*sec,false),"Permanent authentication failure retried");eq(null,w.claim(999*sec));
+        w.reset();w.initialFailure(0);eq(null,w.claim(10*sec-1));a=w.claim(10*sec);eq(2,a.number());
+        check(w.begin(a),"Null-session initial retry did not run");w.reset();
+        check(!w.failed(a,10*sec,true)&&!w.succeeded(a,10*sec),"Old-world completion accepted");eq(null,w.claim(999*sec));
+        w.initialFailure(0);a=w.claim(10*sec);check(w.begin(a),"Initial retry");
+        check(w.succeeded(a,10*sec),"Retry did not establish");
+        check(w.ready(11*sec),"Initial retry did not clear down");
+        w.dropped(12*sec);eq(1,w.claim(102*sec).number());
+
+        // Repeated recoveries across a long world should never retain the previous budget.
+        w.reset();
+        for(int i=0;i<1000;i++){
+            now=i*300*sec;w.dropped(now);a=w.claim(now+90*sec);eq(1,a.number());
+            check(w.begin(a)&&w.succeeded(a,now+91*sec),"Continuous recovery failed");
+        }
+    }
+
+    static void storedLoginFailurePolicy(){
+        check(StoredLoginFailures.retryable(new java.net.SocketException("Connection reset")),"Socket reset not retried");
+        check(StoredLoginFailures.retryable(new java.net.SocketTimeoutException()),"Timeout not retried");
+        check(StoredLoginFailures.retryable(new java.net.UnknownHostException()),"DNS not retried");
+        check(StoredLoginFailures.retryable(new java.io.EOFException()),"EOF not retried");
+        for(Exception e:java.util.List.of(new java.io.FileNotFoundException(),new java.nio.file.AccessDeniedException("fixture"),
+                new javax.net.ssl.SSLHandshakeException("fixture"),new java.net.ProtocolException(),
+                new java.security.GeneralSecurityException(),new IllegalStateException("auth"),new InterruptedException(),
+                new java.io.InterruptedIOException())){
+            check(!StoredLoginFailures.retryable(e),"Permanent/cancelled error retried: "+e.getClass());
+        }
     }
 
     static void playlistQueue() {
@@ -441,7 +492,7 @@ public final class PlayerBehaviorChecks {
     }
 
     public static void main(String[] args) {
-        transparentAndTransport();
+        transparentAndTransport();transportBackoffAndCancellation();storedLoginFailurePolicy();
         shortcutLabelPreferences();connectionNoticeOrdering();autoplayRecoveryAfterOutage();transientPlaylistRetry();playlistCatalogRetainsRows();nextLyricsCache();windowAndRecovery();customCanvasAndPalette();elementColors();playlistQueue();playingIndicator();simpleFormatAndPreservation();playlistCache();
         previousPress();
         keyPressPolicy();
@@ -452,6 +503,6 @@ public final class PlayerBehaviorChecks {
         resizeAndText();
         long start = System.nanoTime();
         boundedGeometryPerformance();
-        System.out.printf("PASS: 22 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
+        System.out.printf("PASS: 24 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
     }
 }

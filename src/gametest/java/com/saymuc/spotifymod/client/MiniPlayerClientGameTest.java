@@ -342,6 +342,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.waitForScreen(null);
             testRoomNetwork(context);
             testRelayNetwork(context);
+            testStoredTransportRecovery(context);
             // Inventory is a real world-interaction screen, not a custom stand-in.
             context.getInput().pressKey(options -> options.keyInventory);
             context.waitFor(client -> client.screen instanceof AbstractContainerScreen<?>, 120);
@@ -391,6 +392,82 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 store.update(p -> original);
                 SpotifyKeys.rebind(client, SpotifyKeys.Action.OPEN, SpotifyKeys.Action.OPEN.mapping.getDefaultKey());
             });
+        }
+    }
+
+    /** Drive the actual service's worker/tick with a fake network and monotonic clock.
+     * Never connects to Spotify or uses the real credentials file. */
+    private static void testStoredTransportRecovery(ClientGameTestContext context){
+        java.nio.file.Path dir=null;
+        SpotifyService fixture=null;
+        java.util.concurrent.ExecutorService executor=null;
+        try{
+            dir=java.nio.file.Files.createTempDirectory("spotify-recovery-fixture");
+            var credentials=dir.resolve("credentials.json");
+            java.nio.file.Files.writeString(credentials,"synthetic fixture");
+            long sec=1_000_000_000L;
+            var clock=new java.util.concurrent.atomic.AtomicLong();
+            var calls=new java.util.concurrent.atomic.AtomicInteger();
+            var permanent=new java.util.concurrent.atomic.AtomicBoolean();
+            var completed=new java.util.concurrent.atomic.AtomicBoolean();
+            fixture=new SpotifyService(dir.toFile(),()->PlayerPreferences.DEFAULT,file->{
+                check(file.equals(credentials.toFile()),"Recovery used unrelated credentials");
+                calls.incrementAndGet();
+                if(permanent.get())throw new IllegalStateException("Synthetic auth rejection");
+                throw new java.net.SocketException("Synthetic connection reset");
+            },clock::get);
+            var service=fixture;
+            var workerField=SpotifyService.class.getDeclaredField("worker");workerField.setAccessible(true);
+            executor=(java.util.concurrent.ExecutorService)workerField.get(service);
+            context.runOnClient(client->service.loginStored(error->{
+                check(error==null,"Transient initial failure reported as terminal");completed.set(true);
+            }));
+            context.waitFor(client->completed.get(),120);
+            check(calls.get()==1&&!service.isConnected()&&service.transportDown(),"Initial failure not registered");
+            for(long due:new long[]{10,40,100}){
+                int before=calls.get();
+                clock.set(due*sec-1);
+                context.runOnClient(client->service.tick());
+                executor.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+                check(calls.get()==before,"Retry started before backoff");
+                clock.set(due*sec);
+                context.runOnClient(client->{for(int i=0;i<100;i++)service.tick();});
+                executor.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+                check(calls.get()==before+1&&!service.isConnected(),"Null-session retry lost or duplicated");
+            }
+            check(service.connectionStatus().contains("use Reconectar"),"Budget exhaustion not surfaced");
+            clock.set(1000*sec);context.runOnClient(client->service.tick());
+            executor.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+            check(calls.get()==4,"Retry budget exceeded");
+
+            // New world: a fresh budget, but leaving before its deadline cancels all queued work.
+            context.runOnClient(client->{service.close();service.loginStored(error->{});});
+            executor.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+            check(calls.get()==5,"New world did not start a new attempt");
+            context.runOnClient(client->service.close());
+            executor.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+            clock.set(2000*sec);context.runOnClient(client->service.tick());
+            executor.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+            check(calls.get()==5,"Old-world retry leaked");
+
+            permanent.set(true);
+            var rejected=new java.util.concurrent.atomic.AtomicBoolean();
+            context.runOnClient(client->service.loginStored(error->rejected.set(error instanceof IllegalStateException)));
+            context.waitFor(client->rejected.get(),120);
+            clock.set(3000*sec);context.runOnClient(client->service.tick());
+            executor.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+            check(calls.get()==6,"Permanent rejection was retried");
+            check(java.nio.file.Files.readString(credentials).equals("synthetic fixture"),"Credentials changed");
+        }catch(Exception ex){throw new AssertionError("Stored transport recovery fixture",ex);}
+        finally{
+            if(fixture!=null)fixture.close();
+            if(executor!=null){
+                executor.shutdown();
+                try{check(executor.awaitTermination(5,java.util.concurrent.TimeUnit.SECONDS),"Fixture worker leaked");}
+                catch(InterruptedException ex){Thread.currentThread().interrupt();throw new AssertionError(ex);}
+            }
+            if(dir!=null)try{java.nio.file.Files.deleteIfExists(dir.resolve("credentials.json"));java.nio.file.Files.deleteIfExists(dir);}
+            catch(java.io.IOException ex){throw new AssertionError(ex);}
         }
     }
 

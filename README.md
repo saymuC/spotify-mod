@@ -78,7 +78,7 @@ the panel. The studio highlights the panel in a central canvas:
 
 **Formatos do miniplayer** also lets you create named custom canvases, starting with no visible elements. Add elements with the checkboxes, move/resize the parent in the studio and edit foreground/background colors using the RGB honeycomb, hue strip, saturation/brightness square or HEX. Custom formats autosave and can be copied/imported as appearance-only JSON. The parent is bounded to 96–320 × 52–240 logical pixels; elements remain relative to the panel. The chat keeps the gameplay HUD visible without capturing chat input.
 
-Lyrics for the native queue's next track are prefetched when lyrics are enabled; current and upcoming lookups use separate workers with a 32-entry, five-minute in-memory cache (30 seconds for transient failures). Disconnect discards the cache. If Spotify transport fails or a load exceeds 45 seconds, the player reports the issue and attempts bounded recovery after connectivity returns. Starting a playlist replenishes one upcoming track at a time to reduce Connect state requests. These measures cannot prevent upstream rate limits or guarantee an audio stream during a network outage.
+Lyrics for the native queue's next track are prefetched when lyrics are enabled; current and upcoming lookups use separate workers with a 32-entry, five-minute in-memory cache (30 seconds for transient failures). Disconnect discards the cache. The native AP ping deadline is 130 seconds (120 + 10 seconds of grace). If native reconnection has not succeeded after 90 seconds, the mod replaces the stored session once, retrying transient I/O errors after 10, 30 and 60 seconds (four attempts total per outage). Initial stored login failures use the same budget. Each successful reconnection resets the budget; leaving the world or explicitly reconnecting invalidates queued attempts. The player retains the previous volume, shuffle and eligible playback position across replacement attempts; room playback remains controlled by the room. A load exceeding 45 seconds uses the separate bounded playback recovery. Starting a playlist replenishes one upcoming track at a time to reduce Connect state requests. These measures cannot prevent upstream rate limits or guarantee an audio stream during a network outage.
 
 Shortcut labels can be hidden globally in Settings or in the studio with **Painel → Rótulos globais**; select an individual transport button and use **Rótulo da tecla** to override it per format. Hidden labels do not disable the bindings, and the icon uses the full button height. Profile JSON includes the per-element choices, not the global preference.
 
@@ -313,6 +313,23 @@ preservado em perfis e JSON. **RGB** abre a paleta flutuante (HSV e hexágonos) 
 próprio editor; a prévia muda imediatamente. ESC fecha apenas a paleta.
 
 O transporte Spotify pode sofrer timeouts independentes do Minecraft. O cliente
-respeita a reconexão nativa; se ela ficar interrompida por 90 segundos, tenta uma
-única recuperação da sessão armazenada por mundo, sem iniciar um fluxo OAuth.
-Falhas externas não podem ser impedidas nem a reprodução garantida.
+define 10 segundos de tolerância para o ping do access point (120 + 10 segundos,
+como no default.toml da librespot). Respeita a reconexão nativa por 90 segundos;
+depois tenta substituir a sessão armazenada, com até três novas tentativas em
+10, 30 e 60 segundos após falhas transitórias. A primeira conexão com credenciais
+salvas usa o mesmo orçamento de quatro tentativas; erros de autenticação,
+certificados inválidos e arquivo indisponível não causam novas tentativas.
+Não inicia OAuth automaticamente nem remove credenciais. A cada reconexão
+bem-sucedida o orçamento é renovado; sair do mundo cancela o trabalho pendente.
+O canal Dealer (WebSocket) da dependência 52a8c24215 tem ping a cada 30 segundos,
+prazo de resposta fixo de 3 segundos e reconexão após 10 segundos; não oferece
+configuração ou listener público de desconexão do Dealer. Esta alteração não
+modifica a dependência nem seu temporizador. Uma operação interna bloqueada
+pela biblioteca ainda pode atrasar o worker. Falhas externas não podem ser
+impedidas nem a reprodução garantida.
+
+Diagnóstico em `logs/latest.log`: `Socket timed out. Reconnecting...` significa
+prazo do ping AP vencido; `Failed reading packet!` indica erro de leitura do
+transporte, não identifica por si só a causa; `Did not receive ping in 3 seconds`
+é o temporizador do Dealer. `Spotify stored-session recovery attempt N/4` e
+`retry=true/false` distinguem as novas tentativas do mod e o limite final.
