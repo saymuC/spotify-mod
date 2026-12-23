@@ -12,6 +12,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class SpotifyServiceTest {
 
+    @Test void accessPointPingHasTenSecondGrace(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir){
+        var service=new SpotifyService(dir.toFile());
+        var credentials=dir.resolve("credentials.json").toFile();
+        var config=service.sessionConfiguration(credentials);
+        assertEquals(10,config.connectionTimeout);
+        assertEquals(credentials,config.storedCredentialsFile);
+        assertEquals(dir.resolve("cache").toFile(),config.cacheDir);
+    }
+
+
 	// --- toUri ---
 
 	@Test

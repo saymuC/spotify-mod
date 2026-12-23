@@ -7,6 +7,8 @@ import java.time.Duration;
 
 class PlayerBehaviorTest {
     @Test void transparentAndTransport(){PlayerBehaviorChecks.transparentAndTransport();}
+    @Test void transportBackoffAndCancellation(){PlayerBehaviorChecks.transportBackoffAndCancellation();}
+    @Test void storedLoginFailurePolicy(){PlayerBehaviorChecks.storedLoginFailurePolicy();}
     @Test void shortcutLabelPreferences(){PlayerBehaviorChecks.shortcutLabelPreferences();}
     @Test void connectionNoticeOrdering(){PlayerBehaviorChecks.connectionNoticeOrdering();}
     @Test void autoplayRecoveryAfterOutage(){PlayerBehaviorChecks.autoplayRecoveryAfterOutage();}
