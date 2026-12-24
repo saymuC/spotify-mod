@@ -54,7 +54,11 @@ shadowJar {
     transform(com.github.jengelman.gradle.plugins.shadow.transformers.Log4j2PluginsCacheFileTransformer)
     exclude 'META-INF/versions/**','module-info.class','META-INF/*.SF','META-INF/*.RSA','META-INF/*.DSA'
 }
-jvmdg { downgradeTo = JavaVersion.VERSION_1_8 }
+jvmdg {
+    downgradeTo = JavaVersion.VERSION_1_8
+    // A Java identifier, rather than the default archive-derived hyphenated namespace.
+    shadePath = { ignored -> 'com/saymuc/spotifymod/internal/jdkcompat' }
+}
 tasks.named('downgradeJar') { dependsOn tasks.shadowJar; inputFile = tasks.shadowJar.archiveFile }
 tasks.named('shadeDowngradedApi') { dependsOn tasks.named('downgradeJar') }
 remapJar {
@@ -106,7 +110,9 @@ if (providers.gradleProperty('legacySmoke').isPresent()) {
         source = fileTree('src/clientFixture/java')
         classpath = files(tasks.named('shadeDowngradedApi').flatMap { it.archiveFile }, sourceSets.main.compileClasspath)
         destinationDirectory = fixtureClasses
-        options.release = 8
+        javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(8) }
+        sourceCompatibility = '1.8'
+        targetCompatibility = '1.8'
         options.encoding = 'UTF-8'
         options.compilerArgs += ['-proc:none']
     }
