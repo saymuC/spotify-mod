@@ -62,6 +62,7 @@ public final class LegacyClientSmoke {
             require(Arrays.asList(mc.gameSettings.keyBindings).contains(ForgeKeys.Action.OPEN.mapping),"native keybind missing");
             ForgeSpotifyMod.prefs().update(p->PlayerPreferences.DEFAULT.withLyrics(true).withPosition(true,new PlayerPreferences.Position(0,0)));
             require(CoreLog.LOGGER.isInfoEnabled(),"private logger not configured");
+            require("N4".equals(ForgeKeys.label(ForgeKeys.Action.PREVIOUS)),"compact numpad label");
             int originalKey=ForgeKeys.Action.VOLUME_DOWN.mapping.getKeyCode();
             ForgeKeys.Action.VOLUME_DOWN.mapping.setKeyCode(Keyboard.KEY_MINUS);
             require("-".equals(ForgeKeys.label(ForgeKeys.Action.VOLUME_DOWN))&&ForgeKeys.action(Keyboard.KEY_MINUS)==ForgeKeys.Action.VOLUME_DOWN,"ordinary punctuation binding");

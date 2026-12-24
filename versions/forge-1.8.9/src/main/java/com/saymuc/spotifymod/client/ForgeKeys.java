@@ -12,6 +12,7 @@ final class ForgeKeys {
         VOLUME_UP("volume_up",Keyboard.KEY_ADD), VOLUME_DOWN("volume_down",Keyboard.KEY_SUBTRACT),
         LYRICS("lyrics",Keyboard.KEY_DECIMAL), ROOMS("rooms",Keyboard.KEY_F7);
         final String id;final int defaultKey;KeyBinding mapping;
+        int cachedCode=Integer.MIN_VALUE;String cachedLabel;
         Action(String id,int key){this.id="key.spotify-mod."+id;defaultKey=key;}
     }
     static void register(){
@@ -22,12 +23,21 @@ final class ForgeKeys {
     }
     static String label(Action action){
         int code=action.mapping.getKeyCode();
+        if(action.cachedCode!=code){action.cachedCode=code;action.cachedLabel=displayLabel(code);}
+        return action.cachedLabel;
+    }
+    private static String displayLabel(int code){
         if(code==0)return "—";
         switch(code){
             case Keyboard.KEY_ADD:return "+";case Keyboard.KEY_EQUALS:return "=";
             case Keyboard.KEY_SUBTRACT:case Keyboard.KEY_MINUS:return "-";
             case Keyboard.KEY_DECIMAL:case Keyboard.KEY_PERIOD:return ".";
-            default:return code<0?"M"+(code+101):Keyboard.getKeyName(code);
+            default:
+                if(code<0)return "M"+(code+101);
+                String name=Keyboard.getKeyName(code);
+                if(name==null)return "?";
+                if(name.length()==7&&name.startsWith("NUMPAD")&&Character.isDigit(name.charAt(6)))return "N"+name.charAt(6);
+                return name;
         }
     }
     static Action action(int key){
