@@ -23,5 +23,6 @@ final class ForgeCovers {
             CACHE.put(key,id);
         }catch(Exception e){CACHE.failed(key);CoreLog.LOGGER.warn("Could not register cover texture",e);}
     }
+    static void clear(){CACHE.clear();}
     private ForgeCovers(){}
 }

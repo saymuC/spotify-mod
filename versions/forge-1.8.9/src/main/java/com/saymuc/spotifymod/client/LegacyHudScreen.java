@@ -3,7 +3,6 @@ package com.saymuc.spotifymod.client;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
 import java.io.IOException;
-import java.util.List;
 
 /** Edits the same validated profile/JSON model as modern Fabric. */
 final class LegacyHudScreen extends LegacyScreen {
@@ -15,7 +14,7 @@ final class LegacyHudScreen extends LegacyScreen {
     private HudProfile.Box initial;
     private double hue;
     private int elementPage;
-    private static final List<ColorPickerModel.Cell> COLORS=ColorPickerModel.cells(8);
+    private final ForgeColorPalette palette=new ForgeColorPalette();
     LegacyHudScreen(GuiScreen parent){super(parent);}
     HudProfile profile(){return store.get().profile();}
     private void edit(java.util.function.UnaryOperator<HudProfile> fn){store.update(p->p.withProfile(fn.apply(p.profile())));}
@@ -72,21 +71,17 @@ final class LegacyHudScreen extends LegacyScreen {
     @Override public void drawScreen(int mx,int my,float delta){
         super.drawScreen(mx,my,delta);
         if(!popup)return;
-        int x=popupX(),y=popupY();drawRect(x,y,x+100,y+100,0xF020262B);drawRect(x+104,y,x+204,y+100,0xF020262B);
-        for(var cell:COLORS){
-            int cx=x+50+cell.x(),cy=y+50+cell.y();
-            for(int v=-7;v<=7;v++){int w=(int)Math.floor(8-Math.abs(v)/Math.sqrt(3));drawRect(cx-w,cy+v,cx+w+1,cy+v+1,cell.color());}
-        }
-        // Render a coarse 2px HSV grid, avoiding per-pixel GPU draw calls.
-        for(int v=0;v<92;v+=4)for(int s=0;s<92;s+=4)drawRect(x+108+s,y+4+v,x+112+s,y+8+v,ColorPickerModel.rgb(hue,s/88.0,1-v/88.0));
+        palette.draw(popupX(),popupY(),hue);
     }
+    @Override public void onGuiClosed(){palette.close();super.onGuiClosed();}
+
     private boolean choose(int mx,int my){
         if(!popup)return false;int x=popupX(),y=popupY();
         if(mx>=x+108&&mx<x+200&&my>=y+4&&my<y+96){
             int color=ColorPickerModel.rgb(hue,(mx-x-108)/91.0,1-(my-y-4)/91.0);edit(p->p.withColor(selected,background,color));return true;
         }
         if(mx>=x&&mx<x+100&&my>=y&&my<y+100){
-            for(var c:COLORS)if(ColorPickerModel.hit(mx-x-50-c.x(),my-y-50-c.y(),8)){
+            for(var c:ForgeColorPalette.CELLS)if(ColorPickerModel.hit(mx-x-50-c.x(),my-y-50-c.y(),8)){
                 hue=ColorPickerModel.hsv(c.color())[0];edit(p->p.withColor(selected,background,c.color()));break;
             }
             return true;

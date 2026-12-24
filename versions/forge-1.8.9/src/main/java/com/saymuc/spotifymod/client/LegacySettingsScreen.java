@@ -43,6 +43,10 @@ final class LegacySettingsScreen extends LegacyScreen {
             if(selected!=null){selected.mapping.setKeyCode(key==Keyboard.KEY_ESCAPE?0:key);selected=null;save();refresh();return;}
             super.keyTyped(c,key);
         }
+        @Override protected void mouseClicked(int x,int y,int button)throws IOException{
+            if(selected!=null){selected.mapping.setKeyCode(button-100);selected=null;save();refresh();return;}
+            super.mouseClicked(x,y,button);
+        }
         private void save(){KeyBinding.resetKeyBindingArrayAndHash();mc.gameSettings.saveOptions();}
     }
 }

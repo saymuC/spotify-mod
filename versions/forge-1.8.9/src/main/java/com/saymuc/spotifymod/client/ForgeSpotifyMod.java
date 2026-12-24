@@ -16,7 +16,7 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
 /** Forge entry point: all state lives in the shared core; only events and graphics differ. */
-@Mod(modid="spotify-mod",name="Spotify Mod",version="0.1.0",clientSideOnly=true,
+@Mod(modid="spotify-mod",name="Spotify Mod",useMetadata=true,clientSideOnly=true,
         acceptedMinecraftVersions="[1.8.9]",acceptableRemoteVersions="*")
 public final class ForgeSpotifyMod {
     private static PreferencesStore prefs;
@@ -36,14 +36,14 @@ public final class ForgeSpotifyMod {
         ForgeKeys.register();
         MinecraftForge.EVENT_BUS.register(this);
         FMLCommonHandler.instance().bus().register(this);
-        Runtime.getRuntime().addShutdownHook(new Thread(()->{service.close();prefs.close();},"spotify-shutdown"));
+        Runtime.getRuntime().addShutdownHook(new Thread(()->{PartyClient.get().shutdown();service.close();prefs.close();},"spotify-shutdown"));
     }
     @SubscribeEvent public void tick(TickEvent.ClientTickEvent event){
         if(event.phase!=TickEvent.Phase.END)return;
         Minecraft mc=Minecraft.getMinecraft();boolean world=ClientPlatform.get().inWorld();
         if(world!=wasInWorld){
             if(world){PartyClient.get().reset();service.loginStored(e->{if(e!=null)ClientPlatform.get().notice("Falha ao conectar.");});}
-            else{PartyClient.get().reset();service.close();LegacyPlayerScreen.resetWorld();}
+            else{PartyClient.get().reset();service.close();LegacyPlayerScreen.resetWorld();ForgeCovers.clear();}
             wasInWorld=world;
         }
         if(mc.currentScreen!=previousScreen){commitPointer();previousScreen=mc.currentScreen;}
@@ -118,6 +118,11 @@ public final class ForgeSpotifyMod {
     @SubscribeEvent public void keys(InputEvent.KeyInputEvent event){
         if(Keyboard.getEventKeyState()&&!Keyboard.isRepeatEvent()&&Minecraft.getMinecraft().currentScreen==null)
             ForgeKeys.onPress(Keyboard.getEventKey(),false);
+    }
+    @SubscribeEvent public void gameplayMouse(InputEvent.MouseInputEvent event){
+        int button=Mouse.getEventButton();
+        if(button>=0&&Mouse.getEventButtonState()&&Minecraft.getMinecraft().currentScreen==null)
+            ForgeKeys.onPress(button-100,false);
     }
     @SubscribeEvent public void screenKeys(GuiScreenEvent.KeyboardInputEvent.Pre event){
         if(Keyboard.getEventKeyState()&&!Keyboard.isRepeatEvent()&&!(event.gui instanceof GuiChat)&&

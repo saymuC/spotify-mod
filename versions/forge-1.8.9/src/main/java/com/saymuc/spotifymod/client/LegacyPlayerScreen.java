@@ -64,6 +64,7 @@ final class LegacyPlayerScreen extends LegacyScreen {
     }
     private int rowCount(){return Math.max(0,(height-75-48)/26);}
     @Override void drawContent(int mx,int my,float delta){
+        if(!playlistTitle.isEmpty()&&!playlist.isEmpty())label(playlistTitle,8,18,Math.max(0,width-20),0xFF65D6A4);
         if(!s.playerMenusAllowed()){
             heading("Spotify Mod");drawCenteredString(fontRendererObj,"Conecte uma conta Premium ou participe de uma sala.",width/2,height/2+16,0xFFFFFFFF);return;
         }
@@ -72,7 +73,7 @@ final class LegacyPlayerScreen extends LegacyScreen {
         for(int i=0;i<rowCount()&&offset+i<rows.size();i++){
             var item=rows.get(offset+i);int y=76+i*26;
             drawRect(8,y,right-5,y+24,0xD923282C);
-            if(!item.imageUrl().isEmpty()){s.loadImage(item.imageUrl());ForgeCanvas.INSTANCE.cover(item.imageUrl(),10,y+2,20);}
+            if(item.imageUrl()!=null&&!item.imageUrl().isEmpty())ForgeCanvas.INSTANCE.cover(item.imageUrl(),10,y+2,20);
             boolean playing=state.uri().equals(item.uri());
             if(playing){for(int bar=0;bar<3;bar++){int h=(int)(12*PlayingIndicator.height(bar,System.nanoTime(),state.playing()));drawRect(10+bar*3,y+22-h,12+bar*3,y+22,PlayingIndicator.GREEN);}}
             label(item.title(),34,y+3,w-26,playing?0xFF65D6A4:0xFFFFFF);
@@ -102,8 +103,19 @@ final class LegacyPlayerScreen extends LegacyScreen {
                 playlist=item.uri();playlistTitle=item.title();library=true;load(cb->s.playlistTracks(item.uri(),cb));refresh();
             }else if(PartyClient.get().active())PartyClient.get().add(item);
             else s.play(item.uri(),this::done);
-        }else if(x>=right+2&&x<width-4&&y>=132&&y<147){
-            s.seek((long)((double)(x-right-2)/Math.max(1,width-right-6)*s.viewState().durationMs()));
+        }else{
+            int rw=width-right-6,rx=right+2;
+            int barY=37+Math.max(0,Math.min(74,rw-6))+26;
+            if(x>=rx&&x<rx+rw&&y>=barY-4&&y<barY+8)
+                s.seek((long)((double)(x-rx)/Math.max(1,rw)*s.viewState().durationMs()));
+        }
+    }
+    @Override public void updateScreen(){
+        super.updateScreen();
+        // Submit thumbnails at tick rate and only for visible rows, not at FPS rate.
+        for(int i=offset;i<rows.size()&&i<offset+rowCount();i++){
+            String url=rows.get(i).imageUrl();
+            if(url!=null&&!url.isEmpty())s.loadImage(url);
         }
     }
     @Override protected void keyTyped(char c,int k)throws IOException{

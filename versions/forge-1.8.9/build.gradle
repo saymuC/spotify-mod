@@ -45,7 +45,7 @@ processResources {
 shadowJar {
     configurations = [project.configurations.bundled]
     archiveClassifier.set('dev-bundled')
-    ['com.google.gson','com.google.protobuf','com.google.common','okhttp3','okio','kotlin','org.slf4j',
+    ['com.google.gson','com.google.protobuf','okhttp3','okio','kotlin','org.slf4j',
      'org.apache.logging.log4j','org.apache.commons','com.fasterxml.jackson','org.jetbrains','org.intellij'].each {
         relocate it, "com.saymuc.spotifymod.internal.${it}"
     }

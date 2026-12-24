@@ -45,10 +45,10 @@ Keep existing authorized audio endpoints only; no new audio distribution mechani
 - [ ] Measure FPS/frame time and memory with/without HUD on a low-end 1.8.9 client;
   geometry microbenchmarks alone do not prove game performance.
 
-The initial legacy UI intentionally has fewer advanced room controls and uses a simple native
-layout for menus; the shared HUD is the source of visual parity. Remaining items include native
-Forge room transport, complete friends/invites and queue-settings UI, full graphical test
-coverage and client performance measurement. Do not mark these items as implemented or tested
+The initial legacy UI uses a simple native layout for menus; the shared HUD is the source of
+visual parity. Friends, invitations, room settings and queue controls have initial screens,
+but require graphical and relay testing. Remaining items include native Forge room transport,
+full graphical test coverage, advanced menu parity and client performance measurement. Do not mark these items as implemented or tested
 until verified.
 
 ## Future publication (disabled)
