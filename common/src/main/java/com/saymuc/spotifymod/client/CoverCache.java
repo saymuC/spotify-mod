@@ -38,18 +38,25 @@ final class CoverCache<K, V> {
         failures.remove(key);
         V previous = values.put(key, value);
         if (previous != null && !previous.equals(value)) release.accept(previous);
-        if (values.size() > capacity) release.accept(values.pollFirstEntry().getValue());
+        if (values.size() > capacity) release.accept(removeEldest(values));
     }
 
     void failed(K key) {
         if (values.containsKey(key)) return;
         failures.remove(key);
         failures.put(key, clock.getAsLong());
-        if (failures.size() > capacity) failures.pollFirstEntry();
+        if (failures.size() > capacity) removeEldest(failures);
+    }
+
+    private static <K,V> V removeEldest(LinkedHashMap<K,V> map) {
+        var iterator=map.entrySet().iterator();
+        V value=iterator.next().getValue();
+        iterator.remove();
+        return value;
     }
 
     void clear() {
-        while (!values.isEmpty()) release.accept(values.pollFirstEntry().getValue());
+        while (!values.isEmpty()) release.accept(removeEldest(values));
         failures.clear();
     }
 }
