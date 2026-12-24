@@ -122,15 +122,25 @@ if (providers.gradleProperty('legacySmoke').isPresent()) {
         archiveFileName = 'spotify-legacy-fixture.jar'
     }
     loom.runConfigs.getByName('client').runDir('build/client-smoke')
-    tasks.named('runClient', JavaExec) {
+    // Loom 0.10's RunGameTask exposes an unannotated getMain() (rejected by Gradle 8).
+    // Reuse its launch configuration and dependencies, not the obsolete task implementation.
+    def loomRun = tasks.named('runClient', JavaExec)
+    tasks.register('legacyClientSmoke', JavaExec) {
+        def baseRun = loomRun.get()
+        dependsOn { baseRun.taskDependencies.getDependencies(baseRun) }
         dependsOn tasks.named('shadeDowngradedApi'), fixtureJar
         javaLauncher = j8
+        mainClass.set(baseRun.main)
+        args baseRun.args
+        jvmArgs baseRun.jvmArgs
         jvmArgs '-Dfml.ignoreInvalidMinecraftCertificates=true', '-Dfml.ignorePatchDiscrepancies=true', '-Dorg.lwjgl.opengl.Display.allowSoftwareOpenGL=true'
+        workingDir file('build/client-smoke')
+        classpath = files(tasks.named('shadeDowngradedApi').flatMap { it.archiveFile }, fixtureJar.flatMap { it.archiveFile }, baseRun.classpath)
         doFirst {
             def excluded = (sourceSets.main.output.files + configurations.bundled.files).collect { it.canonicalFile } as Set
-            classpath = files(tasks.named('shadeDowngradedApi').flatMap { it.archiveFile },
-                    fixtureJar.flatMap { it.archiveFile }, classpath.filter { !excluded.contains(it.canonicalFile) })
-            delete file('build/client-smoke/fixture-pass.txt'), file('build/client-smoke/fixture-fail.txt')
+            classpath = classpath.filter { !excluded.contains(it.canonicalFile) }
+            workingDir.mkdirs()
+            delete file('build/client-smoke/fixture-pass.txt'), file('build/client-smoke/fixture-fail.txt'), file('build/client-smoke/screenshots')
         }
         doLast {
             def result = file('build/client-smoke/fixture-pass.txt')

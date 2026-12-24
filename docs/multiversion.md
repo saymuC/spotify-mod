@@ -55,7 +55,7 @@ full graphical test coverage, advanced menu parity and client performance measur
 until verified.
 
 ## Graphical fixture
-Run `bash versions/forge-1.8.9/gradlew -p versions/forge-1.8.9 -PlegacySmoke runClient`
+Run `bash versions/forge-1.8.9/gradlew -p versions/forge-1.8.9 -PlegacySmoke legacyClientSmoke`
 with Java 8 and 17 installed (use Xvfb with software OpenGL in Linux CI).
 The fixture is in a separate test-only mod loaded against the downgraded development
 JAR, creates a flat world, uses synthetic metadata and a generated cover, and captures
