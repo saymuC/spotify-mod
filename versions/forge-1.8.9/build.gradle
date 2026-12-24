@@ -52,10 +52,68 @@ shadowJar {
     }
     mergeServiceFiles()
     transform(com.github.jengelman.gradle.plugins.shadow.transformers.Log4j2PluginsCacheFileTransformer)
-    exclude 'META-INF/versions/**','module-info.class','META-INF/*.SF','META-INF/*.RSA','META-INF/*.DSA'
+    exclude 'META-INF/versions/**','module-info.class','META-INF/*.SF','META-INF/*.RSA','META-INF/*.DSA','log4j2.xml','log4j2-test.xml'
+}
+// Shadow relocates Log4j classes and the plugin cache's entries, but not the
+// cache resource name or the two constants which refer to it. Leaving that
+// resource global breaks Minecraft 1.8.9's own logging on a shared classpath.
+def globalLogCache = 'META-INF/org/apache/logging/log4j/core/config/plugins/Log4j2Plugins.dat'
+def privateLogCache = 'META-INF/com/saymuc/spotifymod/internal/org/apache/logging/log4j/core/config/plugins/Log4j2Plugins.dat'
+def isolatedInput = layout.buildDirectory.file('intermediates/isolated-librespot.jar')
+def rewriteLogCacheConstant = { byte[] bytes ->
+    def input = new DataInputStream(new ByteArrayInputStream(bytes))
+    def buffer = new ByteArrayOutputStream(bytes.length + 64)
+    def output = new DataOutputStream(buffer)
+    output.writeInt(input.readInt()); output.writeShort(input.readUnsignedShort()); output.writeShort(input.readUnsignedShort())
+    int count = input.readUnsignedShort(); output.writeShort(count)
+    for (int i = 1; i < count; i++) {
+        int tag = input.readUnsignedByte(); output.writeByte(tag)
+        switch (tag) {
+            case 1:
+                String value = input.readUTF(); output.writeUTF(value == globalLogCache ? privateLogCache : value); break
+            case 3: case 4: case 9: case 10: case 11: case 12: case 17: case 18:
+                output.writeInt(input.readInt()); break
+            case 5: case 6:
+                output.writeLong(input.readLong()); i++; break
+            case 7: case 8: case 16: case 19: case 20:
+                output.writeShort(input.readUnsignedShort()); break
+            case 15:
+                output.writeByte(input.readUnsignedByte()); output.writeShort(input.readUnsignedShort()); break
+            default: throw new GradleException("Unknown class constant tag: " + tag)
+        }
+    }
+    output.write(input.readAllBytes()); output.flush(); buffer.toByteArray()
+}
+def isolatedLogger = tasks.register('isolateBundledLogger') {
+    dependsOn tasks.shadowJar
+    inputs.file(tasks.shadowJar.archiveFile)
+    outputs.file(isolatedInput)
+    doLast {
+        def target = isolatedInput.get().asFile
+        target.parentFile.mkdirs()
+        new java.util.zip.ZipFile(tasks.shadowJar.archiveFile.get().asFile).withCloseable { source ->
+            new java.util.zip.ZipOutputStream(new FileOutputStream(target)).withCloseable { dest ->
+                for (def entry : java.util.Collections.list(source.entries())) {
+                    String name = entry.name
+                    def next = new java.util.zip.ZipEntry(name == globalLogCache ? privateLogCache : name)
+                    next.time = entry.time
+                    dest.putNextEntry(next)
+                    if (!entry.directory) {
+                        byte[] data = source.getInputStream(entry).withCloseable { it.readAllBytes() }
+                        if (name.startsWith('com/saymuc/spotifymod/internal/org/apache/logging/log4j/') &&
+                            (name.endsWith('/PluginRegistry.class') || name.endsWith('/PluginProcessor.class'))) {
+                            data = rewriteLogCacheConstant(data)
+                        }
+                        dest.write(data)
+                    }
+                    dest.closeEntry()
+                }
+            }
+        }
+    }
 }
 jvmdg { downgradeTo = JavaVersion.VERSION_1_8 }
-tasks.named('downgradeJar') { dependsOn tasks.shadowJar; inputFile = tasks.shadowJar.archiveFile }
+tasks.named('downgradeJar') { dependsOn isolatedLogger; inputFile = isolatedInput }
 tasks.named('shadeDowngradedApi') {
     dependsOn tasks.named('downgradeJar')
     // JvmDowngrader 2.0.1 exposes this on ShadeJar, not the extension.
@@ -70,6 +128,12 @@ tasks.register('verifyJava8') {
     dependsOn remapJar
     doLast {
         def jar = tasks.remapJar.archiveFile.get().asFile
+        new java.util.zip.ZipFile(jar).withCloseable { zip ->
+            if (zip.getEntry(globalLogCache) != null || zip.getEntry('log4j2.xml') != null ||
+                zip.getEntry(privateLogCache) == null) {
+                throw new GradleException('Bundled Log4j configuration leaked onto Minecraft classpath')
+            }
+        }
         zipTree(jar).matching { include '**/*.class' }.files.each { f ->
             f.withDataInputStream { bytes ->
                 if (bytes.readInt() != (0xCAFEBABE as int)) throw new GradleException("Bad class: $f")
@@ -133,7 +197,7 @@ if (providers.gradleProperty('legacySmoke').isPresent()) {
         mainClass.set(baseRun.main)
         args baseRun.args
         jvmArgs baseRun.jvmArgs
-        jvmArgs '-Dfml.ignoreInvalidMinecraftCertificates=true', '-Dfml.ignorePatchDiscrepancies=true', '-Dorg.lwjgl.opengl.Display.allowSoftwareOpenGL=true'
+        jvmArgs '-Dfml.ignoreInvalidMinecraftCertificates=true', '-Dfml.ignorePatchDiscrepancies=true', '-Dorg.lwjgl.opengl.Display.allowSoftwareOpenGL=true', '-Dorg.lwjgl.util.Debug=true'
         workingDir file('build/client-smoke')
         classpath = files(tasks.named('shadeDowngradedApi').flatMap { it.archiveFile }, fixtureJar.flatMap { it.archiveFile }, baseRun.classpath)
         doFirst {

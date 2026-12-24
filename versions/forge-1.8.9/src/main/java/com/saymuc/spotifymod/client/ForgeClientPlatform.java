@@ -10,6 +10,14 @@ import java.util.UUID;
 final class ForgeClientPlatform extends ClientPlatform {
     private static String notice="";
     private static long noticeUntil;
+    /** Configure only our relocated logger context, never Minecraft's Log4j configuration. */
+    static void initializeLogger(){
+        try{
+            java.net.URL config=ForgeClientPlatform.class.getResource("/assets/spotify-mod/log4j2-spotify.xml");
+            if(config!=null&&org.apache.logging.log4j.LogManager.getContext(false) instanceof org.apache.logging.log4j.core.LoggerContext context)
+                context.setConfigLocation(config.toURI());
+        }catch(Exception e){System.err.println("[spotify-mod] Could not initialize private logger: "+e.getClass().getSimpleName());}
+    }
     private Minecraft mc(){return Minecraft.getMinecraft();}
     Path configDir(){return mc().mcDataDir.toPath().resolve("config");}
     SpotifyService spotify(){return ForgeSpotifyMod.service();}

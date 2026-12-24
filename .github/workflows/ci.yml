@@ -125,7 +125,15 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: "true"
           ALSOFT_DRIVERS: "null"
-        run: xvfb-run -a bash versions/forge-1.8.9/gradlew -p versions/forge-1.8.9 -PlegacySmoke legacyClientSmoke --no-daemon --stacktrace
+        run: |
+          if ! command -v xrandr >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y x11-xserver-utils
+          fi
+          xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +extension RANDR" bash -c '
+            export LC_ALL=C
+            xrandr -q
+            bash versions/forge-1.8.9/gradlew -p versions/forge-1.8.9 -PlegacySmoke legacyClientSmoke --no-daemon --stacktrace
+          '
       - name: Preserve legacy fixture evidence
         if: always()
         uses: actions/upload-artifact@v4

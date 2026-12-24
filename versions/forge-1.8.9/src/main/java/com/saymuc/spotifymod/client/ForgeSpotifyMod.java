@@ -34,6 +34,7 @@ public final class ForgeSpotifyMod {
     static PreferencesStore prefs(){return prefs;}
     static SpotifyService service(){return service;}
     @Mod.EventHandler public void init(FMLInitializationEvent event){
+        ForgeClientPlatform.initializeLogger();
         ClientPlatform.install(new ForgeClientPlatform());
         var dir=ClientPlatform.get().configDir().resolve("spotify-mod");
         prefs=new PreferencesStore(dir.resolve("config.json"),e->CoreLog.LOGGER.warn("Config save failed",e));
