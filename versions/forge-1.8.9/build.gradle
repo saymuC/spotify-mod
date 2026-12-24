@@ -54,13 +54,13 @@ shadowJar {
     transform(com.github.jengelman.gradle.plugins.shadow.transformers.Log4j2PluginsCacheFileTransformer)
     exclude 'META-INF/versions/**','module-info.class','META-INF/*.SF','META-INF/*.RSA','META-INF/*.DSA'
 }
-jvmdg {
-    downgradeTo = JavaVersion.VERSION_1_8
-    // A Java identifier, rather than the default archive-derived hyphenated namespace.
-    shadePath = { ignored -> 'com/saymuc/spotifymod/internal/jdkcompat' }
-}
+jvmdg { downgradeTo = JavaVersion.VERSION_1_8 }
 tasks.named('downgradeJar') { dependsOn tasks.shadowJar; inputFile = tasks.shadowJar.archiveFile }
-tasks.named('shadeDowngradedApi') { dependsOn tasks.named('downgradeJar') }
+tasks.named('shadeDowngradedApi') {
+    dependsOn tasks.named('downgradeJar')
+    // JvmDowngrader 2.0.1 exposes this on ShadeJar, not the extension.
+    shadePath('com/saymuc/spotifymod/internal/jdkcompat/')
+}
 remapJar {
     dependsOn tasks.named('shadeDowngradedApi')
     input.set(tasks.named('shadeDowngradedApi').flatMap { it.archiveFile })
