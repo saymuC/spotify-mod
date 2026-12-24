@@ -22,7 +22,7 @@ final class PlaylistPlayback {
     /** The first track must be accepted before subsequent items are queued. Duplicates are intentional. */
     static void start(List<String> ordered,Consumer<String> load,Consumer<String> queue) {
         if(ordered.isEmpty())throw new IllegalArgumentException("Playlist vazia.");
-        load.accept(ordered.getFirst());
+        load.accept(ordered.get(0));
         for(int i=1;i<ordered.size();i++)queue.accept(ordered.get(i));
     }
 }

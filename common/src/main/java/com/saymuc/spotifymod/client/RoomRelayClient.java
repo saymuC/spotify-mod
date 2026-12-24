@@ -3,8 +3,6 @@ package com.saymuc.spotifymod.client;
 import com.google.gson.Gson;
 import com.saymuc.spotifymod.party.RelayWire;
 import com.saymuc.spotifymod.party.RoomProtocol;
-import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.Minecraft;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -21,7 +19,7 @@ import java.util.function.Consumer;
 final class RoomRelayClient {
     private static final Gson GSON=new Gson();
     private record Config(String url,String key,String seed){}
-    private final Path path=FabricLoader.getInstance().getConfigDir().resolve("spotify-mod/room-relay.json");
+    private final Path path=ClientPlatform.get().configDir().resolve("spotify-mod/room-relay.json");
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,
         new ArrayBlockingQueue<>(8),r->{Thread t=new Thread(r,"spotify-room-relay");t.setDaemon(true);return t;});
     private Config config=load();
@@ -71,7 +69,7 @@ final class RoomRelayClient {
             catch(IOException|RuntimeException e){failure=e instanceof AccessDeniedException?"Chave de acesso do relay inválida.":"Relay indisponível; tentando reconectar.";}
             finally{if(poll)pollPending.set(false);}
             RelayWire.Response response=result;String message=failure;
-            Minecraft.getInstance().execute(()->{
+            ClientPlatform.get().execute(()->{
                 if(ticket!=generation)return;
                 if(response!=null){backoffUntil=0;ok.accept(response);}
                 else{backoffUntil=System.nanoTime()+2_000_000_000L;error.accept(message);}

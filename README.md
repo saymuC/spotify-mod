@@ -333,3 +333,10 @@ prazo do ping AP vencido; `Failed reading packet!` indica erro de leitura do
 transporte, não identifica por si só a causa; `Did not receive ping in 3 seconds`
 é o temporizador do Dealer. `Spotify stored-session recovery attempt N/4` e
 `retry=true/false` distinguem as novas tentativas do mod e o limite final.
+
+## Multi-version development
+
+See [architecture, builds and acceptance gates](docs/multiversion.md).
+The Forge 1.8.9 port is a compatibility preview, not a published or parity-certified release.
+Distribution automation is deliberately disabled; the future target matrix is in
+[`distribution/targets.json`](distribution/targets.json).
