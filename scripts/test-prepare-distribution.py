@@ -49,6 +49,17 @@ class DistributionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stage.metadata_target(self.jar, target, "0.2.0")
 
+    def test_fabric_no_substring_or_missing_dependency(self):
+        target = {"loader": "fabric", "minecraft": ["1.21.11"], "id": "fabric-1.21.11",
+                  "javaRuntime": 21, "requiredDependencies": ["fabric-api"]}
+        for game, deps in [("~1.21.111", {"fabric-api": "*"}), ("~1.21.11", {})]:
+            with zipfile.ZipFile(self.jar, "w") as z:
+                z.writestr("fabric.mod.json", json.dumps({"id": "spotify-mod", "version": "0.1.0",
+                        "depends": {"minecraft": game, **deps}}))
+                z.writestr("META-INF/jars/librespot-player-test.jar", b"fixture")
+            with self.assertRaises(ValueError):
+                stage.metadata_target(self.jar, target, "0.1.0")
+
     def test_reject_wrong_game(self):
         self.make_jar(game="1.21.11")
         with self.assertRaises(ValueError):

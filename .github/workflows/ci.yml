@@ -110,6 +110,16 @@ jobs:
         run: python scripts/test-prepare-distribution.py
       - name: Forge 1.8.9 compatibility build and Java 8 fixture
         run: bash versions/forge-1.8.9/gradlew -p versions/forge-1.8.9 clean build --no-daemon --stacktrace
+      - name: Stage only the remapped distributable
+        run: mkdir -p versions/forge-1.8.9/build/preview && cp versions/forge-1.8.9/build/libs/spotify-mod-1.8.9-forge-$(sed -n "s/^mod_version=//p" gradle.properties).jar versions/forge-1.8.9/build/preview/
+      - name: Store preview JAR (not a release)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotify-mod-forge-1.8.9-preview
+          path: versions/forge-1.8.9/build/preview/*.jar
+          if-no-files-found: error
+
       - name: Forge client offline graphical fixture
         timeout-minutes: 10
         env:
@@ -127,12 +137,3 @@ jobs:
             versions/forge-1.8.9/build/client-smoke/logs/latest.log
             versions/forge-1.8.9/build/client-smoke/crash-reports/*.txt
           if-no-files-found: warn
-      - name: Stage only the remapped distributable
-        run: mkdir -p versions/forge-1.8.9/build/preview && cp versions/forge-1.8.9/build/libs/spotify-mod-1.8.9-forge-$(sed -n "s/^mod_version=//p" gradle.properties).jar versions/forge-1.8.9/build/preview/
-      - name: Store preview JAR (not a release)
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: spotify-mod-forge-1.8.9-preview
-          path: versions/forge-1.8.9/build/preview/*.jar
-          if-no-files-found: error

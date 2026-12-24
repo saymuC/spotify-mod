@@ -86,7 +86,7 @@ Do not reuse credentials from CI or add them to the repository.
 
 ## Future publication (disabled)
 No release workflow, automatic upload, API token, store account or project ID has been added.
-The target manifest records loader, exact Minecraft versions, channel, JVM, and artifact path.
+The target manifest records loader, exact Minecraft versions, channel, JVM, artifact path and required dependencies. The generated distribution plan uses a target-specific version number (for example, 0.1.0+forge-1.8.9) and does not declare Fabric API for Forge.
 After both artifacts are built, run `python scripts/prepare-distribution.py --output dist-preview`
 to validate exact loader/version/bytecode, copy the two JARs and write SHA-256 hashes and
 `release-plan.json`. Use `--target forge-1.8.9` to stage only that target. The script does not

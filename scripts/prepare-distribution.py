@@ -35,8 +35,12 @@ def metadata_target(jar, target, version):
             if meta.get("version") != version:
                 raise ValueError("Fabric mod version mismatch")
             declared = meta["depends"]["minecraft"]
-            if not isinstance(declared, str) or not all(v in declared for v in game):
+            # The present targets are individually certified exact game versions.
+            # Do not accidentally accept 1.21.111 as evidence of 1.21.11.
+            if len(game) != 1 or declared not in (game[0], "~" + game[0], "=" + game[0]):
                 raise ValueError("Fabric Minecraft version mismatch")
+            if any(dep not in meta["depends"] for dep in target.get("requiredDependencies", [])):
+                raise ValueError("Missing declared Fabric dependency")
             if not any(n.startswith("META-INF/jars/librespot-player-") and n.endswith(".jar") for n in names):
                 raise ValueError("Missing embedded playback dependency")
         elif loader == "forge":
@@ -87,6 +91,8 @@ def prepare(root, out, target_ids=None):
         plan["artifacts"].append({
             "target": target["id"], "minecraft": target["minecraft"], "loader": target["loader"],
             "channel": target["channel"], "file": dest.name, "sha256": digest.hexdigest(),
+            "versionNumber": version + "+" + target["id"],
+            "requiredDependencies": target.get("requiredDependencies", []),
         })
     (out / "release-plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     return plan

@@ -102,9 +102,9 @@ tasks.named('check') { dependsOn 'legacyRuntimeProbe' }
 if (providers.gradleProperty('legacySmoke').isPresent()) {
     def fixtureClasses = layout.buildDirectory.dir('client-fixture')
     tasks.register('compileClientFixture', JavaCompile) {
-        dependsOn tasks.named('classes')
+        dependsOn tasks.named('shadeDowngradedApi')
         source = fileTree('src/clientFixture/java')
-        classpath = files(sourceSets.main.output, sourceSets.main.compileClasspath)
+        classpath = files(tasks.named('shadeDowngradedApi').flatMap { it.archiveFile }, sourceSets.main.compileClasspath)
         destinationDirectory = fixtureClasses
         options.release = 8
         options.encoding = 'UTF-8'
@@ -115,11 +115,11 @@ if (providers.gradleProperty('legacySmoke').isPresent()) {
         from fixtureClasses
         archiveFileName = 'spotify-legacy-fixture.jar'
     }
-    loom.runs.client.runDir('build/client-smoke')
+    loom.runConfigs.getByName('client').runDir('build/client-smoke')
     tasks.named('runClient', JavaExec) {
         dependsOn tasks.named('shadeDowngradedApi'), fixtureJar
         javaLauncher = j8
-        jvmArgs '-Dfml.ignoreInvalidMinecraftCertificates=true', '-Dfml.ignorePatchDiscrepancies=true'
+        jvmArgs '-Dfml.ignoreInvalidMinecraftCertificates=true', '-Dfml.ignorePatchDiscrepancies=true', '-Dorg.lwjgl.opengl.Display.allowSoftwareOpenGL=true'
         doFirst {
             def excluded = (sourceSets.main.output.files + configurations.bundled.files).collect { it.canonicalFile } as Set
             classpath = files(tasks.named('shadeDowngradedApi').flatMap { it.archiveFile },
