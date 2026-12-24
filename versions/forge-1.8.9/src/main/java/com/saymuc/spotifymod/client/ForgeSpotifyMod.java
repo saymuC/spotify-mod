@@ -3,6 +3,7 @@ package com.saymuc.spotifymod.client;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.*;
 import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.client.gui.inventory.GuiEditSign;
 import net.minecraftforge.client.event.GuiScreenEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.common.MinecraftForge;
@@ -26,6 +27,8 @@ public final class ForgeSpotifyMod {
     private PanelResize resize;
     private GuiScreen previousScreen;
     private boolean wasInWorld;
+    private Object previousConnection;
+    private static final int ROOMS_BUTTON=0x53504F;
     static PreferencesStore prefs(){return prefs;}
     static SpotifyService service(){return service;}
     @Mod.EventHandler public void init(FMLInitializationEvent event){
@@ -41,10 +44,11 @@ public final class ForgeSpotifyMod {
     @SubscribeEvent public void tick(TickEvent.ClientTickEvent event){
         if(event.phase!=TickEvent.Phase.END)return;
         Minecraft mc=Minecraft.getMinecraft();boolean world=ClientPlatform.get().inWorld();
-        if(world!=wasInWorld){
+        Object connection=world?mc.getNetHandler():null;
+        if(world!=wasInWorld||world&&connection!=previousConnection){
+            if(wasInWorld){PartyClient.get().reset();service.close();LegacyPlayerScreen.resetWorld();ForgeCovers.clear();}
             if(world){PartyClient.get().reset();service.loginStored(e->{if(e!=null)ClientPlatform.get().notice("Falha ao conectar.");});}
-            else{PartyClient.get().reset();service.close();LegacyPlayerScreen.resetWorld();ForgeCovers.clear();}
-            wasInWorld=world;
+            wasInWorld=world;previousConnection=connection;
         }
         if(mc.currentScreen!=previousScreen){commitPointer();previousScreen=mc.currentScreen;}
         if(!world)return;
@@ -64,6 +68,19 @@ public final class ForgeSpotifyMod {
         if(screen==null||screen instanceof GuiChat)return p.hudEnabled()&&!service.viewState().uri().isEmpty();
         return p.screenPlayerEnabled()&&service.playerMenusAllowed()&&!(screen instanceof LegacyScreen)&&
                 (screen instanceof GuiContainer||screen instanceof GuiIngameMenu||screen instanceof GuiEditSign||screen instanceof GuiScreenBook);
+    }
+    @SubscribeEvent public void pauseMenu(GuiScreenEvent.InitGuiEvent.Post event){
+        if(!(event.gui instanceof GuiIngameMenu)||!ClientPlatform.get().inWorld())return;
+        int w=150,x=Math.max(4,event.gui.width/2-w/2);
+        for(int y=event.gui.height-24;y>=4;y-=22){
+            final int candidate=y;
+            if(event.buttonList.stream().noneMatch(b->b.xPosition<x+w&&b.xPosition+b.getButtonWidth()>x&&b.yPosition<candidate+20&&b.yPosition+20>candidate)){
+                event.buttonList.add(new GuiButton(ROOMS_BUTTON,x,y,w,20,"Salas de música"));break;
+            }
+        }
+    }
+    @SubscribeEvent public void pauseAction(GuiScreenEvent.ActionPerformedEvent.Pre event){
+        if(event.gui instanceof GuiIngameMenu&&event.button.id==ROOMS_BUTTON){event.setCanceled(true);PartyClient.get().open(event.gui);}
     }
     @SubscribeEvent public void hud(RenderGameOverlayEvent.Post event){
         if(event.type!=RenderGameOverlayEvent.ElementType.ALL||Minecraft.getMinecraft().currentScreen!=null||!visible(null))return;
@@ -94,11 +111,19 @@ public final class ForgeSpotifyMod {
         int x=Mouse.getEventX()*event.gui.width/mc.displayWidth,y=event.gui.height-Mouse.getEventY()*event.gui.height/mc.displayHeight-1;
         int button=Mouse.getEventButton();var p=placement(event.gui.width,event.gui.height);
         if(button>=0&&!Mouse.getEventButtonState()){
-            if(button==0&&resize!=null||pointer.captured(button)){event.setCanceled(true);commitPointer();}return;
+            if(button==0&&resize!=null){
+                event.setCanceled(true);commitPointer();
+            }else{
+                var released=pointer.release(button);
+                if(released.position()!=null)prefs.update(v->v.withPosition(true,released.position()));
+                if(released.consumed())event.setCanceled(true);
+            }
+            return;
         }
-        if(button==0&&Mouse.getEventButtonState()&&p.contains(x,y)){
+        if(button>=0&&Mouse.getEventButtonState()&&p.contains(x,y)){
             // Never steal mouse actions from a carried inventory stack.
             if(event.gui instanceof GuiContainer&&mc.thePlayer.inventory.getItemStack()!=null)return;
+            if(button!=0){if(pointer.press(p,x,y,button,prefs.get().hudPosition()))event.setCanceled(true);return;}
             if(event.gui instanceof LegacyPositionScreen&&p.template().edit().contains(p.localX(x),p.localY(y))){
                 mc.displayGuiScreen(new LegacyHudScreen(event.gui));event.setCanceled(true);return;
             }
@@ -128,7 +153,8 @@ public final class ForgeSpotifyMod {
         if(Keyboard.getEventKeyState()&&!Keyboard.isRepeatEvent()&&!(event.gui instanceof GuiChat)&&
                 !(event.gui instanceof GuiScreenBook)&&!(event.gui instanceof GuiEditSign)&&
                 !(event.gui instanceof LegacyScreen screen&&screen.typing())&&
-                (event.gui instanceof LegacyPlayerScreen||event.gui instanceof LegacyRoomsScreen||visible(event.gui))&&
+                (event.gui instanceof LegacyPlayerScreen||event.gui instanceof LegacyRoomsScreen||visible(event.gui)
+                    ||event.gui instanceof GuiIngameMenu&&ForgeKeys.action(Keyboard.getEventKey())==ForgeKeys.Action.ROOMS)&&
                 ForgeKeys.onPress(Keyboard.getEventKey(),true))event.setCanceled(true);
     }
 }

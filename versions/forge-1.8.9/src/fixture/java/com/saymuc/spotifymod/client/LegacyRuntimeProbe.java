@@ -4,6 +4,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import com.saymuc.spotifymod.party.RoomProtocol;
+import com.saymuc.spotifymod.party.RoomManager;
+import com.saymuc.spotifymod.party.RelayWire;
+import java.util.UUID;
 
 /** Runs on actual Java 8 against the final remapped artifact, not the development classes. */
 public final class LegacyRuntimeProbe {
@@ -16,11 +19,30 @@ public final class LegacyRuntimeProbe {
         require(PanelLayout.template(imported).visible(HudProfile.Element.PLAY),"transparent hitbox");
         Path dir=Files.createTempDirectory("spotify-legacy-fixture");
         try{
+            // Construct the actual pinned playback library without performing a login or fetching music.
+            SpotifyService service=new SpotifyService(dir.toFile());
+            require(service.sessionConfiguration(dir.resolve("credentials.json").toFile()).connectionTimeout==10,"librespot builder/linkage");
+            require(!service.isConnected(),"fixture must remain offline");
+            service.close();
             ConfigFile.write(dir.resolve("config.json"),prefs.withProfile(profile));
             PlayerPreferences loaded=ConfigFile.read(dir.resolve("config.json"));
             require(loaded.profile().colors().override(HudProfile.Element.PLAY,true)==0,"config round trip");
         }finally{Files.deleteIfExists(dir.resolve("config.json"));Files.deleteIfExists(dir);}
         require(RoomProtocol.Command.of(RoomProtocol.Action.CREATE).version()==RoomProtocol.VERSION,"room protocol");
+        UUID host=UUID.randomUUID(),guest=UUID.randomUUID();
+        RoomManager manager=new RoomManager(()->0L);
+        manager.connect(host,"Host");manager.connect(guest,"Guest");
+        require(manager.execute(host,RoomProtocol.Command.of(RoomProtocol.Action.CAPABILITY).flag(true)).isEmpty(),"premium host");
+        require(manager.execute(host,RoomProtocol.Command.of(RoomProtocol.Action.CREATE).settings("Fixture",8,RoomProtocol.Permission.ALLOW,"")).isEmpty(),"create room");
+        UUID id=manager.snapshot(host,"",0).room().id();
+        require(manager.execute(guest,RoomProtocol.Command.of(RoomProtocol.Action.JOIN).target(id).settings(null,0,null,"")).isEmpty(),"join room");
+        require(manager.snapshot(guest,"",0).room().members().size()==2,"both members");
+        require(RelayWire.token("fixture",RelayWire.endpoint("http://localhost:8080")).length()==64,"relay token derivation");
+        TransportWatchdog transport=new TransportWatchdog();
+        require(transport.dropped(0),"transport drop");
+        TransportWatchdog.Attempt attempt=transport.claim(TransportWatchdog.TIMEOUT);
+        require(attempt!=null&&transport.begin(attempt),"bounded recovery");
+        require(transport.succeeded(attempt,TransportWatchdog.TIMEOUT),"recovery success");
         require(new Lyrics("spotify:track:fixture",false,Collections.singletonList(new Lyrics.Line(0,"fixture"))).indexAt(5)==0,"lyrics");
         require(PlaybackState.EMPTY.withPlaying(true).playing(),"playback record");
         require(new Playhead().update(100,true,0)==100,"playhead");
@@ -31,7 +53,28 @@ public final class LegacyRuntimeProbe {
             n+=p.template().width();
         }
         require(n>0,"layout loop");
+        HudRenderer renderer=new HudRenderer();FixtureCanvas canvas=new FixtureCanvas();
+        PlaybackState state=new PlaybackState("spotify:track:fixture","Fixture — título muito longo","Artist","",180000,30000,true,50,false,"");
+        HudRenderer.View view=new HudRenderer.View(state,new Lyrics(state.uri(),false,Collections.singletonList(new Lyrics.Line(0,"Fixture line")),false),30000,true);
+        PanelLayout.Placement placement=PanelLayout.place(profile,prefs.hudPosition(),320,180);
+        long renderStart=System.nanoTime();
+        for(int i=0;i<10000;i++)renderer.draw(canvas,placement,view,prefs.withProfile(profile),true,false,false,-1,-1);
+        require(canvas.depth==0&&canvas.playIcon,"downgraded HUD draws transparent button");
+        require(System.nanoTime()-renderStart<5_000_000_000L,"recording HUD CPU regression");
         System.out.println("PASS: JVM "+System.getProperty("java.version")+" core smoke, JSON, config, rooms, lyrics, playback; 120k layouts in "+((System.nanoTime()-start)/1000000)+"ms");
+    }
+    private static final class FixtureCanvas implements HudCanvas {
+        int depth;
+        boolean playIcon;
+        public void push(){depth++;}public void pop(){if(--depth<0)throw new IllegalStateException("transform stack");}
+        public void translate(float x,float y){}public void scale(float s){}
+        public void fill(int x,int y,int r,int b,int color){}
+        public void text(String s,int x,int y,int c){}
+        public void centered(String s,int x,int y,int c){if(s.equals("||"))playIcon=true;}
+        public int width(String s){return s.length()*6;}public int lineHeight(){return 9;}
+        public Object fontIdentity(){return this;}
+        public boolean cover(String uri,int x,int y,int size){return false;}
+        public String keyLabel(String action){return "K";}
     }
     private static void require(boolean v,String label){if(!v)throw new AssertionError(label);}
 }

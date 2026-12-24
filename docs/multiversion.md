@@ -54,7 +54,11 @@ until verified.
 ## Future publication (disabled)
 No release workflow, automatic upload, API token, store account or project ID has been added.
 The target manifest records loader, exact Minecraft versions, channel, JVM, and artifact path.
-Once the owner asks to launch, create separate projects on Modrinth and CurseForge (or select
+After both artifacts are built, run `python scripts/prepare-distribution.py --output dist-preview`
+to validate exact loader/version/bytecode, copy the two JARs and write SHA-256 hashes and
+`release-plan.json`. Use `--target forge-1.8.9` to stage only that target. The script does not
+contact any external service. Run `python scripts/test-prepare-distribution.py` for its fixtures.
+Once the owner asks to launch, create projects on Modrinth and CurseForge (or select
 their IDs), configure scoped Actions secrets and a protected publishing environment, require a
 version tag/approved release and successful per-target CI, and upload exactly the remapped
 JAR, dependencies metadata, changelog and checksums. Keep the preview alpha until certified.

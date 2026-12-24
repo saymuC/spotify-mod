@@ -24,7 +24,7 @@ final class ForgeKeys {
         int code=action.mapping.getKeyCode();
         if(code==0)return "—";
         switch(code){
-            case Keyboard.KEY_ADD:case Keyboard.KEY_EQUALS:return "+";
+            case Keyboard.KEY_ADD:return "+";case Keyboard.KEY_EQUALS:return "=";
             case Keyboard.KEY_SUBTRACT:case Keyboard.KEY_MINUS:return "-";
             case Keyboard.KEY_DECIMAL:case Keyboard.KEY_PERIOD:return ".";
             default:return code<0?"M"+(code+101):Keyboard.getKeyName(code);

@@ -106,6 +106,8 @@ jobs:
             8
             17
       - uses: gradle/actions/setup-gradle@v4
+      - name: Offline release preparation tests
+        run: python scripts/test-prepare-distribution.py
       - name: Forge 1.8.9 compatibility build and Java 8 fixture
         run: bash versions/forge-1.8.9/gradlew -p versions/forge-1.8.9 clean build --no-daemon --stacktrace
       - name: Stage only the remapped distributable
