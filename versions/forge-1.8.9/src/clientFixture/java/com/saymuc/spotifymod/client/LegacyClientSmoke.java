@@ -32,6 +32,7 @@ public final class LegacyClientSmoke {
     private Minecraft mc;
     private int phase,delay,format;
     private boolean done;
+    private static final int HUD_ACCENT=0x65D6A4;
     @Mod.EventHandler public void init(FMLInitializationEvent event){
         mc=Minecraft.getMinecraft();
         FMLCommonHandler.instance().bus().register(this);
@@ -59,9 +60,15 @@ public final class LegacyClientSmoke {
             require(ForgeSpotifyMod.service()!=null,"production mod was not discovered");
             require(!ForgeSpotifyMod.service().isConnected(),"unexpected authenticated session");
             require(Arrays.asList(mc.gameSettings.keyBindings).contains(ForgeKeys.Action.OPEN.mapping),"native keybind missing");
-            ForgeSpotifyMod.prefs().update(p->PlayerPreferences.DEFAULT.withLyrics(true));
+            ForgeSpotifyMod.prefs().update(p->PlayerPreferences.DEFAULT.withLyrics(true).withPosition(true,new PlayerPreferences.Position(0,0)));
+            require(CoreLog.LOGGER.isInfoEnabled(),"private logger not configured");
+            int originalKey=ForgeKeys.Action.VOLUME_DOWN.mapping.getKeyCode();
+            ForgeKeys.Action.VOLUME_DOWN.mapping.setKeyCode(Keyboard.KEY_MINUS);
+            require("-".equals(ForgeKeys.label(ForgeKeys.Action.VOLUME_DOWN))&&ForgeKeys.action(Keyboard.KEY_MINUS)==ForgeKeys.Action.VOLUME_DOWN,"ordinary punctuation binding");
+            ForgeKeys.Action.VOLUME_DOWN.mapping.setKeyCode(originalKey);
             PlaybackState state=new PlaybackState(URI,"Fixture — título longo sem áudio","Artista fictício","",180000,30000,true,50,false,"");
             ((AtomicReference<PlaybackState>)field("state")).set(state);
+            ((Playhead)field("playhead")).anchor(30000,System.nanoTime());
             TrackCache<Lyrics> cache=(TrackCache<Lyrics>)field("lyricCache");
             long now=System.nanoTime();
             require(cache.complete(cache.begin(URI,now),new Lyrics(URI,false,Collections.singletonList(new Lyrics.Line(0,"Letra de teste local")),false),false,now),"seed offline lyrics");
@@ -75,23 +82,34 @@ public final class LegacyClientSmoke {
         if(phase==2){shot("player");require(ForgeKeys.onPress(Keyboard.KEY_O,true)&&mc.currentScreen==null,"close key");
             setFormat(0);phase++;return;}
         if(phase==3){
-            shot("hud-"+PlayerPreferences.Format.values()[format].name().toLowerCase(java.util.Locale.ROOT));
+            String name="hud-"+PlayerPreferences.Format.values()[format].name().toLowerCase(java.util.Locale.ROOT);
+            if(format<=2)shotHud(name);else shot(name); // Simple uses the indicator, custom starts blank.
             if(++format<PlayerPreferences.Format.values().length){setFormat(format);return;}
+            setFormat(0); // A blank custom layout cannot prove the overlay on container/menu screens.
             mc.displayGuiScreen(new GuiChat());phase++;return;
         }
-        if(phase==4){shot("chat");mc.displayGuiScreen(new GuiInventory(mc.thePlayer));phase++;return;}
-        if(phase==5){shot("inventory");mc.displayGuiScreen(new GuiIngameMenu());phase++;return;}
-        if(phase==6){shot("pause");mc.displayGuiScreen(new LegacyHudScreen(null));phase++;return;}
+        if(phase==4){shotHud("chat");mc.displayGuiScreen(new GuiInventory(mc.thePlayer));phase++;return;}
+        if(phase==5){shotHud("inventory");mc.displayGuiScreen(new GuiIngameMenu());phase++;return;}
+        if(phase==6){shotHud("pause");mc.displayGuiScreen(new LegacyHudScreen(null));phase++;return;}
         if(phase==7){shot("editor");mc.displayGuiScreen(new LegacySettingsScreen(null));phase++;return;}
         if(phase==8){shot("settings");ForgeKeys.onPress(Keyboard.KEY_F7,true);require(mc.currentScreen instanceof LegacyRoomsScreen,"rooms key");phase++;return;}
         if(phase==9){
             shot("rooms");require(!ForgeSpotifyMod.service().isConnected(),"fixture performed authentication");
-            Files.write(mc.mcDataDir.toPath().resolve("fixture-pass.txt"),"PASS: actual Forge client, offline world, HUD presets, inventory, chat, pause, editor, settings and rooms opened\n".getBytes(StandardCharsets.UTF_8));
+            Files.write(mc.mcDataDir.toPath().resolve("fixture-pass.txt"),"PASS: actual Forge client, offline world, HUD presets and framebuffer HUD pixels in inventory, chat and pause; editor, settings and rooms opened\n".getBytes(StandardCharsets.UTF_8));
             done=true;mc.shutdown();
         }
     }
     private void setFormat(int value){ForgeSpotifyMod.prefs().update(p->p.withAppearance(PlayerPreferences.Format.values()[value],PlayerPreferences.Size.MEDIUM));}
     private Object field(String name)throws Exception{Field f=SpotifyService.class.getDeclaredField(name);f.setAccessible(true);return f.get(ForgeSpotifyMod.service());}
     private void shot(String name){ScreenShotHelper.saveScreenshot(mc.mcDataDir,"spotify-"+name+".png",mc.displayWidth,mc.displayHeight,mc.getFramebuffer());}
+    private void shotHud(String name)throws Exception{
+        shot(name);
+        BufferedImage image=ImageIO.read(mc.mcDataDir.toPath().resolve("screenshots/spotify-"+name+".png").toFile());
+        int count=0;
+        for(int y=0;y<image.getHeight()/2;y++)
+            for(int x=0;x<image.getWidth()/2;x++)
+                if((image.getRGB(x,y)&0xffffff)==HUD_ACCENT)count++;
+        require(count>=20,"HUD accent absent from actual rendered framebuffer: "+name+" ("+count+" pixels)");
+    }
     private static void require(boolean ok,String what){if(!ok)throw new AssertionError(what);}
 }

@@ -14,8 +14,8 @@ final class ForgeClientPlatform extends ClientPlatform {
     static void initializeLogger(){
         try{
             java.net.URL config=ForgeClientPlatform.class.getResource("/assets/spotify-mod/log4j2-spotify.xml");
-            if(config!=null&&org.apache.logging.log4j.LogManager.getContext(false) instanceof org.apache.logging.log4j.core.LoggerContext context)
-                context.setConfigLocation(config.toURI());
+            if(config!=null)
+                org.apache.logging.log4j.core.config.Configurator.initialize("spotify-mod",ForgeClientPlatform.class.getClassLoader(),config.toURI());
         }catch(Exception e){System.err.println("[spotify-mod] Could not initialize private logger: "+e.getClass().getSimpleName());}
     }
     private Minecraft mc(){return Minecraft.getMinecraft();}
