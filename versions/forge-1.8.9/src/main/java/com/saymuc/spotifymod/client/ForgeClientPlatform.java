@@ -2,11 +2,14 @@ package com.saymuc.spotifymod.client;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.util.ChatComponentText;
 import java.nio.file.Path;
 import java.util.UUID;
 
 final class ForgeClientPlatform extends ClientPlatform {
+    private static String notice="";
+    private static long noticeUntil;
     private Minecraft mc(){return Minecraft.getMinecraft();}
     Path configDir(){return mc().mcDataDir.toPath().resolve("config");}
     SpotifyService spotify(){return ForgeSpotifyMod.service();}
@@ -20,7 +23,19 @@ final class ForgeClientPlatform extends ClientPlatform {
     boolean roomScreenOpen(){return mc().currentScreen instanceof LegacyRoomsScreen||mc().currentScreen instanceof LegacyRoomsScreen.People||mc().currentScreen instanceof LegacyRoomsScreen.Invites||mc().currentScreen instanceof LegacyRoomsScreen.RoomConfig;}
     void refreshRooms(){/* The screen reads immutable snapshots when drawn. */}
     void openRooms(Object parent){mc().displayGuiScreen(new LegacyRoomsScreen((GuiScreen)parent));}
-    void notice(String msg){if(mc().thePlayer!=null)mc().thePlayer.addChatMessage(new ChatComponentText("[Spotify] "+msg));}
+    void notice(String msg){
+        if(mc().thePlayer!=null)mc().thePlayer.addChatMessage(new ChatComponentText("[Spotify] "+msg));
+        notice=msg;noticeUntil=System.nanoTime()+4_000_000_000L;
+    }
+    static void clearNotice(){notice="";noticeUntil=0;}
+    static void drawNotice(int width){
+        if(notice.isEmpty()||System.nanoTime()>=noticeUntil)return;
+        var font=Minecraft.getMinecraft().fontRendererObj;
+        String text=font.trimStringToWidth(notice,Math.max(1,Math.min(width-22,260)));
+        int w=font.getStringWidth(text)+14;
+        Gui.drawRect(4,4,4+w,23,0xF0242C31);Gui.drawRect(4,4,6,23,0xFF65D6A4);
+        font.drawString(text,11,10,0xFFF5F7F8);
+    }
     boolean hasCover(String key){return ForgeCovers.has(key);}
     void putCover(String key,byte[] data){ForgeCovers.put(key,data);}
 }

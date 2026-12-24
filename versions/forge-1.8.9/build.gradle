@@ -43,6 +43,7 @@ processResources {
 }
 // Keep dependencies private: Forge 1.8.9 ships much older Gson, Guava and Log4j.
 shadowJar {
+    from('../../LICENSE') { rename { 'LICENSE-spotify-mod' } }
     configurations = [project.configurations.bundled]
     archiveClassifier.set('dev-bundled')
     ['com.google.gson','com.google.protobuf','okhttp3','okio','kotlin','org.slf4j',
@@ -96,3 +97,42 @@ tasks.register('legacyRuntimeProbe', JavaExec) {
     mainClass = 'com.saymuc.spotifymod.client.LegacyRuntimeProbe'
 }
 tasks.named('check') { dependsOn 'legacyRuntimeProbe' }
+
+// An opt-in graphical acceptance fixture, never part of the shipping JAR.
+if (providers.gradleProperty('legacySmoke').isPresent()) {
+    def fixtureClasses = layout.buildDirectory.dir('client-fixture')
+    tasks.register('compileClientFixture', JavaCompile) {
+        dependsOn tasks.named('classes')
+        source = fileTree('src/clientFixture/java')
+        classpath = files(sourceSets.main.output, sourceSets.main.compileClasspath)
+        destinationDirectory = fixtureClasses
+        options.release = 8
+        options.encoding = 'UTF-8'
+        options.compilerArgs += ['-proc:none']
+    }
+    def fixtureJar = tasks.register('clientFixtureJar', Jar) {
+        dependsOn 'compileClientFixture'
+        from fixtureClasses
+        archiveFileName = 'spotify-legacy-fixture.jar'
+    }
+    loom.runs.client.runDir('build/client-smoke')
+    tasks.named('runClient', JavaExec) {
+        dependsOn tasks.named('shadeDowngradedApi'), fixtureJar
+        javaLauncher = j8
+        jvmArgs '-Dfml.ignoreInvalidMinecraftCertificates=true', '-Dfml.ignorePatchDiscrepancies=true'
+        doFirst {
+            def excluded = (sourceSets.main.output.files + configurations.bundled.files).collect { it.canonicalFile } as Set
+            classpath = files(tasks.named('shadeDowngradedApi').flatMap { it.archiveFile },
+                    fixtureJar.flatMap { it.archiveFile }, classpath.filter { !excluded.contains(it.canonicalFile) })
+            delete file('build/client-smoke/fixture-pass.txt'), file('build/client-smoke/fixture-fail.txt')
+        }
+        doLast {
+            def result = file('build/client-smoke/fixture-pass.txt')
+            if (!result.exists()) throw new GradleException('Legacy client did not complete fixture; inspect client log')
+            println result.text
+            if (fileTree('build/client-smoke/screenshots').matching { include 'spotify-*.png' }.files.size() < 12) {
+                throw new GradleException('Missing legacy client screenshot evidence')
+            }
+        }
+    }
+}

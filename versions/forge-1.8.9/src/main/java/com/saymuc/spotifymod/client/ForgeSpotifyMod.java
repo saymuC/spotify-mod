@@ -20,6 +20,8 @@ import org.lwjgl.input.Mouse;
 @Mod(modid="spotify-mod",name="Spotify Mod",useMetadata=true,clientSideOnly=true,
         acceptedMinecraftVersions="[1.8.9]",acceptableRemoteVersions="*")
 public final class ForgeSpotifyMod {
+    private static final java.util.concurrent.atomic.AtomicReference<Runnable> NEXT_SCREEN=new java.util.concurrent.atomic.AtomicReference<>();
+    static void openNextTick(Runnable action){NEXT_SCREEN.set(action);}
     private static PreferencesStore prefs;
     private static SpotifyService service;
     private final HudRenderer renderer=new HudRenderer();
@@ -36,7 +38,7 @@ public final class ForgeSpotifyMod {
         var dir=ClientPlatform.get().configDir().resolve("spotify-mod");
         prefs=new PreferencesStore(dir.resolve("config.json"),e->CoreLog.LOGGER.warn("Config save failed",e));
         service=new SpotifyService(dir.toFile(),prefs::get);
-        ForgeKeys.register();
+        ForgeKeys.register();LegacyCommands.register();
         MinecraftForge.EVENT_BUS.register(this);
         FMLCommonHandler.instance().bus().register(this);
         Runtime.getRuntime().addShutdownHook(new Thread(()->{PartyClient.get().shutdown();service.close();prefs.close();},"spotify-shutdown"));
@@ -46,12 +48,14 @@ public final class ForgeSpotifyMod {
         Minecraft mc=Minecraft.getMinecraft();boolean world=ClientPlatform.get().inWorld();
         Object connection=world?mc.getNetHandler():null;
         if(world!=wasInWorld||world&&connection!=previousConnection){
-            if(wasInWorld){PartyClient.get().reset();service.close();LegacyPlayerScreen.resetWorld();ForgeCovers.clear();}
+            if(wasInWorld){PartyClient.get().reset();service.close();LegacyPlayerScreen.resetWorld();ForgeCovers.clear();ForgeClientPlatform.clearNotice();}
             if(world){PartyClient.get().reset();service.loginStored(e->{if(e!=null)ClientPlatform.get().notice("Falha ao conectar.");});}
             wasInWorld=world;previousConnection=connection;
         }
         if(mc.currentScreen!=previousScreen){commitPointer();previousScreen=mc.currentScreen;}
+        Runnable screenAction=NEXT_SCREEN.getAndSet(null);
         if(!world)return;
+        if(screenAction!=null)screenAction.run();
         service.tick();PartyClient.get().tick();
         var notice=service.pollConnectionNotice();if(notice!=null)ClientPlatform.get().notice(switch(notice){
             case CONNECTING->"Conectando ao Spotify...";case CONNECTED->"Conectado: "+service.displayName();
@@ -83,13 +87,14 @@ public final class ForgeSpotifyMod {
         if(event.gui instanceof GuiIngameMenu&&event.button.id==ROOMS_BUTTON){event.setCanceled(true);PartyClient.get().open(event.gui);}
     }
     @SubscribeEvent public void hud(RenderGameOverlayEvent.Post event){
-        if(event.type!=RenderGameOverlayEvent.ElementType.ALL||Minecraft.getMinecraft().currentScreen!=null||!visible(null))return;
+        if(event.type!=RenderGameOverlayEvent.ElementType.ALL||!wasInWorld||Minecraft.getMinecraft().currentScreen!=null)return;
         var sr=new ScaledResolution(Minecraft.getMinecraft());
-        draw(sr.getScaledWidth(),sr.getScaledHeight(),false,false,-1,-1);
+        if(visible(null))draw(sr.getScaledWidth(),sr.getScaledHeight(),false,false,-1,-1);
+        if(!Minecraft.getMinecraft().gameSettings.hideGUI)ForgeClientPlatform.drawNotice(sr.getScaledWidth());
     }
     @SubscribeEvent public void gui(GuiScreenEvent.DrawScreenEvent.Post event){
-        if(!visible(event.gui))return;
-        draw(event.gui.width,event.gui.height,!(event.gui instanceof GuiChat),event.gui instanceof LegacyPositionScreen,event.mouseX,event.mouseY);
+        if(visible(event.gui))draw(event.gui.width,event.gui.height,!(event.gui instanceof GuiChat),event.gui instanceof LegacyPositionScreen,event.mouseX,event.mouseY);
+        if(wasInWorld)ForgeClientPlatform.drawNotice(event.gui.width);
     }
     static HudRenderer.View view(){return new HudRenderer.View(service.viewState(),service.lyrics(),service.viewPositionMs(),service.isConnected());}
     private void draw(int w,int h,boolean interactive,boolean editor,int x,int y){
