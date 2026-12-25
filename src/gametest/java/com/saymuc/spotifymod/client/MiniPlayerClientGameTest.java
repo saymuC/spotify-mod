@@ -507,7 +507,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             }catch(ReflectiveOperationException e){throw new AssertionError(e);}
         });
         context.waitTicks(3);
-        var row=context.computeOnClient(client->new double[]{client.screen.width/2.0,(int)screenField(client.screen,"listTop",null)+16});
+        var row=context.computeOnClient(client->new double[]{((int)screenField(client.screen,"left",null)+(int)screenField(client.screen,"right",null))/2.0,(int)screenField(client.screen,"listTop",null)+16});
         cursor(context,row[0],row[1]);context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
         context.waitFor(client->PartyClient.get().active()&&PartyClient.get().room().current()!=null,120);
         context.runOnClient(client->check(PartyClient.get().room().playing(),"Room did not start fixture"));

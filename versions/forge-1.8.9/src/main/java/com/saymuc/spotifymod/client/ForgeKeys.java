@@ -8,7 +8,7 @@ import org.lwjgl.input.Keyboard;
 final class ForgeKeys {
     enum Action {
         OPEN("open",Keyboard.KEY_O), MINI("mini",Keyboard.KEY_M), EDIT("edit_hud",Keyboard.KEY_NUMPADENTER),
-        NEXT("next",Keyboard.KEY_NUMPAD6), PREVIOUS("previous",Keyboard.KEY_NUMPAD4), TOGGLE("toggle",Keyboard.KEY_NUMPAD5),
+        NEXT("next",Keyboard.KEY_NUMPAD6), PREVIOUS("previous",Keyboard.KEY_NUMPAD4), TOGGLE("toggle",Keyboard.KEY_NUMPAD5), SHUFFLE("shuffle",Keyboard.KEY_NUMPAD8),
         VOLUME_UP("volume_up",Keyboard.KEY_ADD), VOLUME_DOWN("volume_down",Keyboard.KEY_SUBTRACT),
         LYRICS("lyrics",Keyboard.KEY_DECIMAL), ROOMS("rooms",Keyboard.KEY_F7);
         final String id;final int defaultKey;KeyBinding mapping;
@@ -66,6 +66,7 @@ final class ForgeKeys {
             case NEXT:service.next();break;
             case PREVIOUS:service.previous();break;
             case TOGGLE:service.togglePlayback();break;
+            case SHUFFLE:service.toggleShuffle(null);break;
             case VOLUME_UP:service.adjustVolume(true);break;
             case VOLUME_DOWN:service.adjustVolume(false);break;
             case LYRICS:prefs.update(p->p.withLyrics(!p.lyricsEnabled()));break;

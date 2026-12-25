@@ -38,6 +38,22 @@ tasks.named("compileJava", JavaCompile) {
     classpath = files(configurations.bundled) + classpath
 }
 processResources {
+    def managedAudio = providers.gradleProperty('roomAudioEndpoint').orElse('')
+    inputs.property 'roomAudioEndpoint', managedAudio
+    doLast {
+        def endpoint = managedAudio.get().trim()
+        if (!endpoint.isEmpty()) {
+            def uri = new URI(endpoint)
+            if (uri.scheme != 'https' || !uri.host || uri.userInfo || uri.rawQuery || uri.fragment || !uri.rawPath)
+                throw new GradleException('roomAudioEndpoint must be an HTTPS endpoint without credentials or query')
+            def properties = new Properties()
+            properties.setProperty('audio.endpoint', endpoint)
+            new File(destinationDir, 'spotify-room-defaults.properties').withOutputStream { properties.store(it, null) }
+        } else {
+            new File(destinationDir, 'spotify-room-defaults.properties').delete()
+        }
+    }
+
     inputs.property 'version', project.version
     filesMatching('mcmod.info') { expand version: project.version }
 }

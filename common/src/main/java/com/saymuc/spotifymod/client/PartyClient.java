@@ -58,6 +58,7 @@ final class PartyClient {
     Snapshot snapshot(){return snapshot;}
     Room room(){return snapshot==null?null:snapshot.room();}
     boolean active(){return room()!=null;}
+    boolean canCreate(){var s=ClientPlatform.get().spotify();return s.hasPremium()&&!s.transportDown();}
     boolean host(){return active()&&room().host().equals(self());}
     UUID self(){return relay.configured()?relay.identity():ClientPlatform.get().playerId();}
     long position(){return PlaybackSync.position(room(),received,now(),halfRtt);}
@@ -74,7 +75,7 @@ final class PartyClient {
     void retryGuestAudio(){if(guestAudioUnavailable())guestAudio.retry();}
     String localAudioLabel(){
         if(!localGuest()||room().current()==null)return "Sem música";
-        if(!guestEndpoint.configured())return "Áudio indisponível";
+        if(!guestEndpoint.configured())return "Fonte de áudio indisponível";
         if(localVolume==0)return "Silenciado";
         if(!room().playing())return "Em pausa";
         return switch(guestAudio.state()){
@@ -90,7 +91,7 @@ final class PartyClient {
             guestEndpoint.configured()&&r.playing()&&(guestAudio.state()==RoomAudioPlayback.State.BUFFERING||guestAudio.state()==RoomAudioPlayback.State.RETRYING));
     }
     boolean send(Command c){
-        if(!available()){notice("Configure um relay para jogar em servidores sem o mod.");return false;}
+        if(!available()){notice("Serviço de salas indisponível neste servidor.");return false;}
         if(c.action()==Action.CREATE&&ClientPlatform.get().spotify().hasPremium()){
             try{
                 var spotify=ClientPlatform.get().spotify();var local=spotify.state();

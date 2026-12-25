@@ -23,7 +23,8 @@ public final class TextWrap {
 	 */
 	public static List<String> wrap(String text, int maxWidth, ToIntFunction<String> width) {
 		List<String> rows = new ArrayList<>();
-		if (text == null || text.isBlank() || maxWidth <= 0) return rows;
+		text=DisplayText.clean(text);
+		if (text.isBlank() || maxWidth <= 0) return rows;
 		StringBuilder row = new StringBuilder();
 		for (String word : text.strip().split("\\s+")) {
 			if (word.isEmpty()) continue;

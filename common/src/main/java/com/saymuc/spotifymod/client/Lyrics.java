@@ -35,6 +35,7 @@ public record Lyrics(String uri, boolean searching, List<Line> lines, boolean fa
 
 	/** One line of the song. */
 	public record Line(long timeMs, String text) {
+        public Line { text=DisplayText.clean(text); }
 	}
 
 	/** Nothing loaded yet. */
@@ -104,7 +105,7 @@ public record Lyrics(String uri, boolean searching, List<Line> lines, boolean fa
 				end = matcher.end();
 			}
 			if (times.isEmpty()) continue;
-			String text = raw.substring(end).trim();
+			String text = DisplayText.clean(raw.substring(end));
 			if (text.isEmpty()) continue;
 			for (long time : times) out.add(new Line(time, text));
 		}

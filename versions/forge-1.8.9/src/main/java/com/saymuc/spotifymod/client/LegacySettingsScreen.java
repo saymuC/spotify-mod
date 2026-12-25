@@ -32,11 +32,11 @@ final class LegacySettingsScreen extends LegacyScreen {
         Bindings(GuiScreen p){super(p);}
         void build(){
             for(var a:ForgeKeys.Action.values()){
-                int i=a.ordinal(),x=width/2-122+(i%2)*124,y=24+(i/2)*24;
+                int i=a.ordinal(),x=width/2-122+(i%2)*124,y=22+(i/2)*Math.min(24,Math.max(20,(height-50)/6));
                 button((selected==a?"...":I18n.format(a.id))+": "+ForgeKeys.label(a),x,y,122,()->{selected=a;refresh();});
             }
-            button("Restaurar padrões",width/2-122,148,120,()->{for(var a:ForgeKeys.Action.values())a.mapping.setKeyCode(a.defaultKey);save();refresh();});
-            button("Voltar",width/2+2,148,120,this::back);
+            button("Restaurar padrões",width/2-122,height-30,120,()->{for(var a:ForgeKeys.Action.values())a.mapping.setKeyCode(a.defaultKey);save();refresh();});
+            button("Voltar",width/2+2,height-30,120,this::back);
         }
         void drawContent(int x,int y,float d){heading("Atalhos (sincronizados com Controles)");}
         @Override protected void keyTyped(char c,int key)throws IOException{

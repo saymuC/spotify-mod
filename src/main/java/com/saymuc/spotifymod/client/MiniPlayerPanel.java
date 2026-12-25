@@ -20,7 +20,7 @@ final class MiniPlayerPanel {
     static void fitted(GuiGraphics g,Font font,String value,PanelLayout.Rect rect,int color,float maxScale){
         HudRenderer.fitted(new Canvas(g,font),value,rect,color,maxScale);
     }
-    private record Canvas(GuiGraphics g,Font font) implements HudCanvas {
+    record Canvas(GuiGraphics g,Font font) implements HudCanvas {
         public void push(){g.pose().pushMatrix();}
         public void pop(){g.pose().popMatrix();}
         public void translate(float x,float y){g.pose().translate(x,y);}

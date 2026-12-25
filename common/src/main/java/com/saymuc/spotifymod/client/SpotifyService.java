@@ -833,6 +833,13 @@ public final class SpotifyService {
 		}, null);
 	}
 
+    public void toggleShuffle(Consumer<Exception> callback) {
+        if(PartyClient.get().active()||!hasPremium())return;
+        String playlist=playingPlaylist();
+        if(!playlist.isEmpty())playPlaylist(playlist,!isShuffle(),callback==null?ex->{}:callback);
+        else {setShuffle(!isShuffle());if(callback!=null)callback.accept(null);}
+    }
+
 	public void setShuffle(boolean on) {
         if(PartyClient.get().active()||!hasPremium())return;
 		shuffle = on;

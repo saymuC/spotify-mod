@@ -57,10 +57,11 @@ final class MusicRoomsScreen extends Screen {
     @Override protected void init(){
         w=Math.min(650,Math.max(1,width-12));h=Math.min(390,Math.max(1,height-12));x=(width-w)/2;y=(height-h)/2;
         listTop=y+63;listBottom=y+h-29;queueX=x+8;
+        createButton=null;
         visibleRooms.clear();visibleEntries.clear();visibleMembers.clear();visiblePeople.clear();
         button("×",x+w-25,y+5,20,18,this::onClose);
         if(!party.available()){
-            button("Configurar relay",x+8,y+57,135,20,()->minecraft.setScreen(new RoomRelayScreen(parent)));
+            button("Configurar conexão",x+8,y+57,135,20,()->minecraft.setScreen(new RoomRelayScreen(parent)));
             button("Voltar",x+w-80,y+h-24,72,18,this::onClose);return;
         }
         switch(page){
@@ -76,7 +77,7 @@ final class MusicRoomsScreen extends Screen {
         }
     }
     private void browser(){
-        button(party.viaRelay()?"Relay":"Servidor",x+7,y+26,69,18,()->{friendsOnly=false;offset=0;rebuildWidgets();}).active=friendsOnly;
+        button(party.viaRelay()?"Global":"Servidor",x+7,y+26,69,18,()->{friendsOnly=false;offset=0;rebuildWidgets();}).active=friendsOnly;
         button("Amigos",x+79,y+26,62,18,()->{friendsOnly=true;offset=0;rebuildWidgets();}).active=!friendsOnly;
         button("Jogadores",x+w-82,y+26,75,18,()->page(Page.PEOPLE));
         int sw=Math.max(48,w-20);
@@ -84,18 +85,21 @@ final class MusicRoomsScreen extends Screen {
         search.setHint(Component.literal("Nome da sala ou Host"));search.setValue(filter);search.setMaxLength(80);
         search.setResponder(v->{filter=v;offset=0;refreshRows();});addRenderableWidget(search);
         listTop=y+67;listBottom=y+h-30;
-        button(party.active()?"Minha sala":"+ Criar sala",x+w-95,y+h-25,88,19,()->{if(party.active()){page(Page.ROOM);return;}if(!ready())return;permission=Permission.ALLOW;protectedRoom=false;changePin=false;page(Page.CREATE);});
+        createButton=button(party.active()?"Minha sala":"+ Criar sala",x+w-95,y+h-25,88,19,()->{if(party.active()){page(Page.ROOM);return;}if(!ready())return;permission=Permission.ALLOW;protectedRoom=false;changePin=false;page(Page.CREATE);});
+        createButton.active=party.active()||party.canCreate();
+        if(!party.active())createButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("É necessário Spotify Premium conectado para criar uma sala.")));
         button("Atualizar",x+7,y+h-25,62,19,party::refresh);
-        if(!party.active())button("Relay...",x+w-96,y+5,65,18,()->minecraft.setScreen(new RoomRelayScreen(parent)));
+        if(!party.active())button("Conexão",x+w-96,y+5,65,18,()->minecraft.setScreen(new RoomRelayScreen(parent)));
         fillDirectory();
     }
-    private boolean ready(){if(SpotifyModClient.spotify().hasPremium()&&!SpotifyModClient.spotify().transportDown())return true;party.notice("Para criar uma sala, conecte uma conta Spotify Premium.");return false;}
+    private boolean ready(){if(party.canCreate())return true;party.notice("Para criar uma sala, conecte uma conta Spotify Premium.");return false;}
     private void refreshRows(){
         // Preserve typed text and focus. Rebuild only visible rows on the next tick.
         refreshPending=true;
     }
     private boolean refreshPending;
     @Override public void tick(){
+        if(createButton!=null)createButton.active=party.active()||party.canCreate();
         if(pending!=null&&System.nanoTime()-pendingSince>8_000_000_000L){pending=null;error="Sem resposta. Tente novamente.";}
         if(refreshPending){refreshPending=false;boolean focused=search!=null&&search.isFocused();rebuildWidgets();if(focused&&page==Page.BROWSE&&search!=null)setInitialFocus(search);}
     }
@@ -155,6 +159,7 @@ final class MusicRoomsScreen extends Screen {
         button("Cancelar",x+8,y+h-24,70,18,this::back);
         button(settings?"Salvar":"Criar sala",x+w-88,y+h-24,80,18,()->{
             try{
+                if(!settings&&!ready())return;
                 int max=Integer.parseInt(capacity.getValue());String pass=protectedRoom?(settings&&!changePin?null:pin.getValue()):"";
                 if(protectedRoom&&pass!=null&&!pass.matches("[0-9]{4,6}")){error="Senha deve ter 4 a 6 dígitos.";return;}
                 submit(Command.of(settings?Action.SETTINGS:Action.CREATE).settings(name.getValue(),max,permission,pass));
@@ -162,7 +167,7 @@ final class MusicRoomsScreen extends Screen {
         });
         formPermission=p;formProtect=protect;
     }
-    private Button formPermission,formProtect;
+    private Button formPermission,formProtect,createButton;
     private String permissionLabel(){return switch(permission){case ALLOW->"Permitir";case APPROVAL_REQUIRED->"Aprovar";case DENY->"Recusar";};}
     private void room(){
         Room r=party.room();if(r==null){page=Page.BROWSE;browser();return;}
@@ -278,7 +283,7 @@ final class MusicRoomsScreen extends Screen {
         g.fill(0,0,width,height,0xB0101519);g.fill(x,y,x+w,y+h,0xFF182329);g.fill(x,y,x+w,y+1,GREEN);
         String header=switch(page){case ROOM->party.active()?party.room().name():"Salas de música";case CREATE->"Criar sala";case SETTINGS->"Configurações da sala";case JOIN->"Entrar na sala";case LEAVE->"Sair da sala";case CLOSE->"Encerrar sala";case PEOPLE->"Jogadores e amigos";case MEMBER->"Participante";case BAN->"Banir participante";case SUGGEST->"Adicionar faixa";default->"Salas de música";};
         text(g,header,x+8,y+10,WHITE,page==Page.BROWSE&&!party.active()?w-107:w-62);
-        if(!party.available())text(g,"Servidor sem o mod. Você pode usar um relay independente.",x+8,y+37,MUTED,w-16);
+        if(!party.available())text(g,"Serviço de salas indisponível neste servidor.",x+8,y+37,MUTED,w-16);
         else switch(page){
             case BROWSE -> {
                 if(!party.relayMessage().isBlank())text(g,party.relayMessage(),x+8,listTop+5,MUTED,w-16);

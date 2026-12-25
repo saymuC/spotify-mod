@@ -4,6 +4,7 @@ key.spotify-mod.mini=Toggle mini-player HUD
 key.spotify-mod.edit_hud=Move mini-player HUD
 key.spotify-mod.next=Next track
 key.spotify-mod.previous=Restart / previous track
+key.spotify-mod.shuffle=Shuffle
 key.spotify-mod.toggle=Pause / resume
 key.spotify-mod.volume_up=Volume up
 key.spotify-mod.volume_down=Volume down
