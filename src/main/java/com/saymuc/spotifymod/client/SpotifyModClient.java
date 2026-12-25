@@ -27,10 +27,11 @@ public class SpotifyModClient implements ClientModInitializer {
 		preferences = new PreferencesStore(stateDir.resolve("config.json"),
 				ex -> SpotifyMod.LOGGER.warn("Could not read or write Spotify preferences", ex));
 		spotify = new SpotifyService(stateDir.toFile(), preferences::get);
+		ClientPlatform.install(new FabricClientPlatform());
 		registerCommands();
 		registerAutoConnect();
 		SpotifyKeys.register();
-        PartyClient.register();
+        FabricPartyHooks.register();
 		MiniPlayers.register(spotify, preferences);
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {PartyClient.get().shutdown();spotify.close();preferences.close();});
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {

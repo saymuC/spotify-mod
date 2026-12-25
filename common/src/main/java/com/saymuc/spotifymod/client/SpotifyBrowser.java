@@ -11,7 +11,6 @@ import com.spotify.extendedmetadata.ExtendedMetadata;
 import com.spotify.extendedmetadata.ExtensionKindOuterClass;
 import com.spotify.metadata.Metadata;
 import com.spotify.playlist4.Playlist4ApiProto;
-import com.saymuc.spotifymod.SpotifyMod;
 import okhttp3.Headers;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -53,7 +52,7 @@ final class SpotifyBrowser {
             String cover=coverUrl(playlist.getAttributes().getPicture());
             return new PlaylistCatalog.Entry(new SearchItem(uri,name.isBlank()?"Playlist":name,owner,cover),
                     owner,cover.isEmpty()?firstTrackUri(playlist):"");
-        },(uri,ex)->SpotifyMod.LOGGER.warn("Could not load playlist {} after bounded attempts",uri,ex));
+        },(uri,ex)->CoreLog.LOGGER.warn("Could not load playlist {} after bounded attempts",uri,ex));
         for(var entry:catalog.entries()){
             items.add(entry.item());owners.add(entry.owner());fallbacks.add(entry.fallback());
         }
@@ -61,7 +60,7 @@ final class SpotifyBrowser {
         if(catalog.enrich()){
             addOwnerNames(active,items,owners);
             try{if(!addFallbackCovers(active,items,fallbacks))partial=true;}
-            catch(Exception ex){SpotifyMod.LOGGER.warn("Could not load fallback covers",ex);partial=true;}
+            catch(Exception ex){CoreLog.LOGGER.warn("Could not load fallback covers",ex);partial=true;}
         }
 		return new LookupResult<>(items, partial ? LookupResult.Status.PARTIAL : LookupResult.Status.SUCCESS);
 	}
@@ -97,7 +96,7 @@ final class SpotifyBrowser {
 				if (!name.isBlank()) return name;
 			}
 		} catch (Exception ex) {
-			SpotifyMod.LOGGER.warn("Could not resolve Spotify user {}", owner, ex);
+			CoreLog.LOGGER.warn("Could not resolve Spotify user {}", owner, ex);
 		}
 		return owner;
 	}
@@ -211,7 +210,7 @@ final class SpotifyBrowser {
 						}
 					}
 			} catch (Exception ex) {
-				SpotifyMod.LOGGER.warn("Could not load Spotify metadata batch", ex);
+				CoreLog.LOGGER.warn("Could not load Spotify metadata batch", ex);
                 if(TransientRetry.status(ex)==429||ex instanceof InterruptedException)break;
 			}
 		}
@@ -253,7 +252,7 @@ final class SpotifyBrowser {
             return parseSearchResponse(pathfinder(token, clientToken, tab.op(), tab.hash(), query),
                     tab.section(), tab.itemLevel(), tab.label());
         } catch (Exception ex) {
-            SpotifyMod.LOGGER.warn("Spotify search '{}' failed", tab.op(), ex);
+            CoreLog.LOGGER.warn("Spotify search '{}' failed", tab.op(), ex);
             return LookupResult.failure();
         }
     }
@@ -374,7 +373,7 @@ final class SpotifyBrowser {
 				}
 			}
 		} catch (Exception ex) {
-			SpotifyMod.LOGGER.warn("Could not obtain a Spotify client token; searching without it", ex);
+			CoreLog.LOGGER.warn("Could not obtain a Spotify client token; searching without it", ex);
 		}
 		return null;
 	}

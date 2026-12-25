@@ -3,15 +3,6 @@ package com.saymuc.spotifymod.client;
 import com.google.gson.Gson;
 import com.saymuc.spotifymod.party.*;
 import static com.saymuc.spotifymod.party.RoomProtocol.*;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
-import net.fabricmc.fabric.api.client.screen.v1.Screens;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.PauseScreen;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
 import java.util.UUID;
 
 /** Client-thread singleton; membership is independent of screens. Native playback remains local. */
@@ -20,7 +11,7 @@ final class PartyClient {
     private static final Gson GSON=new Gson();
     static PartyClient get(){return INSTANCE;}
     private final RoomRelayClient relay=new RoomRelayClient();
-    private RoomAudioEndpoint guestEndpoint=RoomAudioEndpoint.load(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("spotify-mod/room-audio.json"));
+    private RoomAudioEndpoint guestEndpoint=RoomAudioEndpoint.load(ClientPlatform.get().configDir().resolve("spotify-mod/room-audio.json"));
     private RoomAudioPlayback guestAudio=RoomMp3.playback(guestEndpoint);
     private boolean guestMode;
     private int localVolume=20;
@@ -42,31 +33,9 @@ final class PartyClient {
     private long generation;
     private final PreviousPress previous=new PreviousPress();
     private PartyClient(){}
-    static void register(){
-        ClientPlayNetworking.registerGlobalReceiver(RoomPackets.Update.TYPE,(packet,context)->{
-            try{
-                Snapshot next=GSON.fromJson(packet.json(),Snapshot.class);
-                context.client().execute(()->{if(!get().relay.configured())get().receive(next);});
-            }catch(RuntimeException ignored){}
-        });
-        ClientPlayConnectionEvents.JOIN.register((handler,sender,client)->get().reset());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->get().reset());
-        ScreenEvents.AFTER_INIT.register((client,screen,w,h)->{
-            if(!(screen instanceof PauseScreen)||client.level==null)return;
-            var buttons=Screens.getButtons(screen);
-            int y=Math.max(4,h-23),x=Math.max(4,w/2-76);
-            // Prefer a free bottom row; if other mods occupy it, use a free side.
-            for(int candidate=y;candidate>=4;candidate-=22){
-                final int cy=candidate, cx=x;
-                if(buttons.stream().noneMatch(b->b.getX()<cx+152&&b.getX()+b.getWidth()>cx&&b.getY()<cy+20&&b.getY()+b.getHeight()>cy)){
-                    y=candidate;break;
-                }
-            }
-            buttons.add(Button.builder(Component.literal("♫ Salas de música"),b->get().open(screen)).bounds(x,y,152,20).build());
-        });
-    }
+    void receiveNative(Snapshot next){if(!relay.configured())receive(next);}
     private static long now(){return System.nanoTime()/1_000_000;}
-    boolean available(){return Minecraft.getInstance().getConnection()!=null&&(relay.configured()||ClientPlayNetworking.canSend(RoomPackets.Request.TYPE));}
+    boolean available(){return ClientPlatform.get().inWorld()&&(relay.configured()||ClientPlatform.get().nativeRooms());}
     boolean viaRelay(){return relay.configured();}
     String relayUrl(){return relay.url();}
     String relayMessage(){return relayMessage;}
@@ -74,11 +43,11 @@ final class PartyClient {
         if(active())throw new IllegalArgumentException("Saia da sala antes de trocar o transporte.");
         relay.configure(url,key);reset();
     }
-    private String playerName(){return Minecraft.getInstance().player==null?"Jogador":Minecraft.getInstance().player.getName().getString();}
+    private String playerName(){return ClientPlatform.get().playerName();}
     private void relayReceive(RelayWire.Response response){
         if(!relay.configured())return;
         if(relayEpoch!=null&&!relayEpoch.equals(response.epoch())){
-            if(active()){SpotifyModClient.spotify().partyStop();guestAudio.stop();}
+            if(active()){ClientPlatform.get().spotify().partyStop();guestAudio.stop();}
             snapshot=null;desired="";generation++;reported=null;lastSequence=-1;resolving=null;
         }
         relayEpoch=response.epoch();relayLastResponse=now();relayUnhealthy=false;relayMessage="";
@@ -90,15 +59,15 @@ final class PartyClient {
     Room room(){return snapshot==null?null:snapshot.room();}
     boolean active(){return room()!=null;}
     boolean host(){return active()&&room().host().equals(self());}
-    UUID self(){return relay.configured()?relay.identity():Minecraft.getInstance().player==null?null:Minecraft.getInstance().player.getUUID();}
+    UUID self(){return relay.configured()?relay.identity():ClientPlatform.get().playerId();}
     long position(){return PlaybackSync.position(room(),received,now(),halfRtt);}
-    void open(Screen parent){Minecraft.getInstance().setScreen(new MusicRoomsScreen(parent));if(available())refresh();}
-    void refresh(){advertise();long n=now();lastPing=n;send(Command.of(Action.LIST).value(n).flag(Minecraft.getInstance().screen instanceof MusicRoomsScreen));}
+    void open(Object parent){ClientPlatform.get().openRooms(parent);if(available())refresh();}
+    void refresh(){advertise();long n=now();lastPing=n;send(Command.of(Action.LIST).value(n).flag(ClientPlatform.get().roomScreenOpen()));}
     private void advertise(){
-        boolean premium=SpotifyModClient.spotify().hasPremium();
+        boolean premium=ClientPlatform.get().spotify().hasPremium();
         if(!Boolean.valueOf(premium).equals(advertisedPremium)&&send(Command.of(Action.CAPABILITY).flag(premium)))advertisedPremium=premium;
     }
-    boolean localGuest(){return RoomSearchAccess.of(SpotifyModClient.spotify().hasPremium(),active())==RoomSearchAccess.SUGGESTION;}
+    boolean localGuest(){return RoomSearchAccess.of(ClientPlatform.get().spotify().hasPremium(),active())==RoomSearchAccess.SUGGESTION;}
     int localVolume(){return localVolume;}
     void localVolume(int value){localVolume=VolumeSteps.clamp(value);localCheck=0;}
     boolean guestAudioUnavailable(){return localGuest()&&guestEndpoint.configured()&&guestAudio.state()==RoomAudioPlayback.State.UNAVAILABLE;}
@@ -116,25 +85,25 @@ final class PartyClient {
     void shutdown(){guestAudio.shutdown();relay.reset();}
     PlaybackState guestState(PlaybackState local){
         Room r=room();
-        if(r==null||SpotifyModClient.spotify().hasPremium())return local;
+        if(r==null||ClientPlatform.get().spotify().hasPremium())return local;
         return RoomPlaybackView.guest(r,position(),localVolume,
             guestEndpoint.configured()&&r.playing()&&(guestAudio.state()==RoomAudioPlayback.State.BUFFERING||guestAudio.state()==RoomAudioPlayback.State.RETRYING));
     }
     boolean send(Command c){
         if(!available()){notice("Configure um relay para jogar em servidores sem o mod.");return false;}
-        if(c.action()==Action.CREATE&&SpotifyModClient.spotify().hasPremium()){
+        if(c.action()==Action.CREATE&&ClientPlatform.get().spotify().hasPremium()){
             try{
-                var spotify=SpotifyModClient.spotify();var local=spotify.state();
+                var spotify=ClientPlatform.get().spotify();var local=spotify.state();
                 c=RoomCreateSeed.apply(c,local,spotify.framePositionMs()+(relay.configured()&&local.playing()?halfRtt:0));
             }
             catch(IllegalArgumentException e){notice(e.getMessage());return false;}
         }
         String json=GSON.toJson(c);
         if(json.length()>MAX_COMMAND){notice("Comando muito grande.");return false;}
-        if(relay.configured())return relay.send(c,playerName(),SpotifyModClient.spotify().hasPremium(),this::relayReceive,this::relayFailure);
-        ClientPlayNetworking.send(new RoomPackets.Request(json));return true;
+        if(relay.configured())return relay.send(c,playerName(),ClientPlatform.get().spotify().hasPremium(),this::relayReceive,this::relayFailure);
+        ClientPlatform.get().sendNativeRoom(json);return true;
     }
-    void notice(String message){SpotifyModClient.showToast(Component.literal(message));}
+    void notice(String message){ClientPlatform.get().notice(message);}
     private void receive(Snapshot next){
         if(next==null||next.rooms()==null||next.online()==null||next.invites()==null||next.friends()==null||!available()||snapshot!=null&&!PlaybackSync.accepts(snapshot.revision(),next.revision()))return;
         Room old=room();long n=now();
@@ -144,30 +113,30 @@ final class PartyClient {
         if(switched){
             guestAudio.stop();guestMode=false;localCheck=0;localSequence=-1;
             generation++;resolving=null;desired="";attempts=0;busy=false;reported=null;lastSequence=-1;lastCheck=0;nextLoad=0;entered=n;
-            if(RoomCreateSeed.preserve(old,room,self(),SpotifyModClient.spotify().state())){
+            if(RoomCreateSeed.preserve(old,room,self(),ClientPlatform.get().spotify().state())){
                 // Do not introduce a seek/pause in the first tick of a seeded room.
                 lastRoom=room.id();lastSequence=room.sequence();desired=room.current().track().uri();lastCheck=n;
-            }else SpotifyModClient.spotify().partyStop();
+            }else ClientPlatform.get().spotify().partyStop();
         }
         if(next.notice()!=null&&!next.notice().isBlank())notice(next.notice());
         if(next.error()!=null&&!next.error().isBlank())notice(next.error());
-        if(Minecraft.getInstance().screen instanceof MusicRoomsScreen screen)screen.changed();
+        ClientPlatform.get().refreshRooms();
     }
     void reset(){
         guestAudio.stop();guestMode=false;localCheck=0;localSequence=-1;
         UUID prior=active()?room().id():null;
         relay.reset();
-        if(prior!=null&&relay.configured())relay.leave(prior,playerName(),SpotifyModClient.spotify().hasPremium());
+        if(prior!=null&&relay.configured())relay.leave(prior,playerName(),ClientPlatform.get().spotify().hasPremium());
         relayEpoch=null;relayLastResponse=0;relayUnhealthy=false;relayMessage="";
         snapshot=null;halfRtt=0;generation++;desired="";wasDown=false;lastRoom=null;lastSequence=-1;attempts=0;reported=null;busy=false;lastCheck=lastPing=nextLoad=0;advertisedPremium=null;resolving=null;
     }
     void tick(){
         if(!available()){guestAudio.stop();return;}
         long n=now();
-        boolean browsing=Minecraft.getInstance().screen instanceof MusicRoomsScreen;
+        boolean browsing=ClientPlatform.get().roomScreenOpen();
         if(relay.configured()&&!active()&&!browsing)return;
         if(relay.configured()&&active()&&relayLastResponse>0&&n-relayLastResponse>15_000){
-            if(!relayUnhealthy){relayUnhealthy=true;SpotifyModClient.spotify().partyStop();guestAudio.stop();localCheck=0;desired="";lastSequence=-1;reported=null;}
+            if(!relayUnhealthy){relayUnhealthy=true;ClientPlatform.get().spotify().partyStop();guestAudio.stop();localCheck=0;desired="";lastSequence=-1;reported=null;}
             if(n-lastPing>=2000)refresh();
             return;
         }
@@ -175,7 +144,7 @@ final class PartyClient {
         if(snapshot==null){if(n-lastPing>=2000)refresh();return;}
         if(n-lastPing>=(relay.configured()?(active()?1000:2000):15_000)&&(active()||browsing))refresh();
         Room r=room();if(r==null)return;
-        SpotifyService s=SpotifyModClient.spotify();
+        SpotifyService s=ClientPlatform.get().spotify();
         if(resolving!=null&&(r.suggestions()==null||r.suggestions().stream().noneMatch(e->e.id().equals(resolving))))resolving=null;
         if(host()&&s.hasPremium()&&!s.transportDown())resolveSuggestions(r,n);
         if(!s.hasPremium()){
@@ -221,9 +190,9 @@ final class PartyClient {
     private void resolveSuggestions(Room r,long n){
         if(resolving!=null&&n<resolveDeadline)return;
         if(r.suggestions()==null||r.suggestions().isEmpty()){resolving=null;return;}
-        Entry e=r.suggestions().getFirst();resolving=e.id();resolveDeadline=n+12_000;
+        Entry e=r.suggestions().get(0);resolving=e.id();resolveDeadline=n+12_000;
         UUID ticket=resolving,roomId=r.id();
-        SpotifyModClient.spotify().resolvePartyTrack(new SearchItem(e.track().uri(),"","",""),track->{
+        ClientPlatform.get().spotify().resolvePartyTrack(new SearchItem(e.track().uri(),"","",""),track->{
             if(!ticket.equals(resolving)||!host()||room()==null||!roomId.equals(room().id()))return;
             send(Command.of(Action.RESOLVE).target(ticket).track(track).flag(track!=null));
             // Keep the in-flight marker until the server removes the suggestion (or timeout).
@@ -240,9 +209,9 @@ final class PartyClient {
     boolean add(SearchItem item){
         if(!active())return false;
         if(!item.uri().startsWith("spotify:track:")){notice("Escolha uma faixa individual.");return true;}
-        if(!SpotifyModClient.spotify().hasPremium()&&item.durationMs()<=0){suggest(item.uri());return true;}
+        if(!ClientPlatform.get().spotify().hasPremium()&&item.durationMs()<=0){suggest(item.uri());return true;}
         UUID roomId=room().id();
-        SpotifyModClient.spotify().resolvePartyTrack(item,track->{
+        ClientPlatform.get().spotify().resolvePartyTrack(item,track->{
             if(room()==null||!roomId.equals(room().id()))return;
             if(track==null){notice("Não foi possível obter a duração da faixa.");return;}
             send(Command.of(Action.ADD).track(track));

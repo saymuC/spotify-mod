@@ -200,7 +200,7 @@ public final class RoomManager {
                         case NEXT -> {host(host);advance(r,now,true);}
                         case PREVIOUS -> {host(host);if(c.flag()&&!r.history.isEmpty()){
                             if(r.current!=null&&r.queue.size()<MAX_QUEUE)r.queue.add(0,r.current);
-                            r.current=r.history.removeLast();r.playing=true;
+                            r.current=r.history.remove(r.history.size()-1);r.playing=true;
                         }r.position=0;r.reference=now;r.sequence++;changed(r);}
                         case KICK,BAN -> {
                             host(host);Session member=member(r,c.target());require(!member.id.equals(actor),"Não remova o Host.");
@@ -240,8 +240,8 @@ public final class RoomManager {
         if(r.current==null)advance(r,now,false);else changed(r);
     }
     private void advance(ActiveRoom r,long now,boolean remember){
-        if(remember&&r.current!=null){r.history.add(r.current);if(r.history.size()>100)r.history.removeFirst();}
-        r.current=r.queue.isEmpty()?null:r.queue.removeFirst();r.playing=r.current!=null;r.position=0;r.reference=now;r.sequence++;changed(r);
+        if(remember&&r.current!=null){r.history.add(r.current);if(r.history.size()>100)r.history.remove(0);}
+        r.current=r.queue.isEmpty()?null:r.queue.remove(0);r.playing=r.current!=null;r.position=0;r.reference=now;r.sequence++;changed(r);
     }
     private void leave(Session s,boolean voluntary){
         ActiveRoom r=room(s);if(r==null)return;s.room=null;s.status=s.premium?Status.CONNECTED:Status.GUEST;r.members.remove(s.id);dirty.add(s.id);

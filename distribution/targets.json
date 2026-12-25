@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "publicationEnabled": false,
+  "targets": [
+    {
+      "id": "fabric-1.21.11",
+      "minecraft": [
+        "1.21.11"
+      ],
+      "loader": "fabric",
+      "javaRuntime": 21,
+      "javaBuild": 25,
+      "project": ".",
+      "artifact": "build/libs/spotify-mod-{version}.jar",
+      "channel": "release",
+      "requiredDependencies": [
+        "fabric-api"
+      ]
+    },
+    {
+      "id": "forge-1.8.9",
+      "minecraft": [
+        "1.8.9"
+      ],
+      "loader": "forge",
+      "javaRuntime": 8,
+      "javaBuild": 17,
+      "project": "versions/forge-1.8.9",
+      "artifact": "versions/forge-1.8.9/build/libs/spotify-mod-1.8.9-forge-{version}.jar",
+      "channel": "alpha",
+      "requiredDependencies": []
+    }
+  ],
+  "destinations": {
+    "modrinth": {
+      "projectId": null,
+      "secretName": "MODRINTH_TOKEN"
+    },
+    "curseforge": {
+      "projectId": null,
+      "secretName": "CURSEFORGE_TOKEN"
+    }
+  }
+}

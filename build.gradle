@@ -17,8 +17,9 @@ repositories {
 
 // The relay is a stock Java service, intentionally not part of the Minecraft mod JAR.
 sourceSets {
+    main { java.srcDir "common/src/main/java" }
     relay {
-        java.srcDirs = ['src/relay/java', 'src/main/java']
+        java.srcDirs = ['src/relay/java', 'common/src/main/java']
         java.include 'com/saymuc/spotifymod/party/RoomRelay.java',
             'com/saymuc/spotifymod/party/RelayWire.java',
             'com/saymuc/spotifymod/party/RoomManager.java',

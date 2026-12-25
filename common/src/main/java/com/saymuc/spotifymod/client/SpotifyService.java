@@ -3,8 +3,6 @@ package com.saymuc.spotifymod.client;
 import com.google.gson.JsonObject;
 import com.google.protobuf.ByteString;
 import com.spotify.metadata.Metadata;
-import com.saymuc.spotifymod.SpotifyMod;
-import net.minecraft.client.Minecraft;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -40,7 +38,7 @@ import java.util.function.Supplier;
  *
  * <p>Every librespot call is serialised on a single daemon thread ({@code spotify-worker}); the UI
  * never blocks the render thread. Callbacks from those calls run back on the render thread via
- * {@link Minecraft#execute}. Playback info is published as an immutable {@link PlaybackState}.
+ * the client platform executor. Playback info is published as an immutable {@link PlaybackState}.
  */
 public final class SpotifyService {
 	/** Must match the redirect URI librespot's own {@code oauth()} uses for this client ID. */
@@ -159,7 +157,7 @@ public final class SpotifyService {
 		this.preferences = preferences;
 		// librespot writes credentials.json/cache here; the game won't create the folder for us.
 		if (!stateDir.exists() && !stateDir.mkdirs())
-			SpotifyMod.LOGGER.warn("Could not create Spotify state directory: {}", stateDir);
+			CoreLog.LOGGER.warn("Could not create Spotify state directory: {}", stateDir);
 	}
 
 	/** The latest playback snapshot, safe to read from the render thread. */
@@ -199,7 +197,7 @@ public final class SpotifyService {
         playlistCache.expire(now);lyricCache.expire(now);
         if(recovery.stalled(now)){
             connectionStatus="Carregamento demorado — verifique a conexão";
-            SpotifyMod.LOGGER.warn("Spotify load exceeded 45s: uri={}, reconnecting={}",state.get().uri(),recovery.disconnected());
+            CoreLog.LOGGER.warn("Spotify load exceeded 45s: uri={}, reconnecting={}",state.get().uri(),recovery.disconnected());
             if(!userPaused)recovery.failed(intendedUri,state.get().positionMs(),now);
             if(recovery.exhausted())connectionStatus="Falha na reprodução — reconecte";
         }
@@ -214,7 +212,7 @@ public final class SpotifyService {
 		int reported;
 		try { reported = p.time(); }
 		catch (RuntimeException ex) {
-			if (p == player) SpotifyMod.LOGGER.debug("Spotify clock unavailable", ex);
+			if (p == player) CoreLog.LOGGER.debug("Spotify clock unavailable", ex);
 			return;
 		}
 		if (p != player) return;
@@ -262,16 +260,16 @@ public final class SpotifyService {
 	void ensureCover() {
 		PlaybackState snapshot = viewState();
 		String uri = snapshot.uri(), cover = RoomPlaybackView.coverUrl(snapshot.coverId());
-		if (uri.isEmpty() || cover.isEmpty() || CoverTextures.has(uri) || !pendingCover.isEmpty()) return;
+		if (uri.isEmpty() || cover.isEmpty() || ClientPlatform.get().hasCover(uri) || !pendingCover.isEmpty()) return;
 		pendingCover = uri;
         long generation=worldGeneration.get();
 		currentCoverWorker.execute(() -> {
 			byte[] result = coverFetcher.apply(cover);
-			Minecraft.getInstance().execute(() -> {
+			ClientPlatform.get().execute(() -> {
 				try {
                     if(generation!=worldGeneration.get())return;
 					PlaybackState current = viewState();
-					if (uri.equals(current.uri()) && cover.equals(RoomPlaybackView.coverUrl(current.coverId()))) CoverTextures.put(uri, result);
+					if (uri.equals(current.uri()) && cover.equals(RoomPlaybackView.coverUrl(current.coverId()))) ClientPlatform.get().putCover(uri, result);
 				} finally {
 					pendingCover = "";
 				}
@@ -282,10 +280,10 @@ public final class SpotifyService {
 	private byte[] downloadImage(String url) {
 		try (Response response = httpClient.newCall(new Request.Builder().url(url).build()).execute()) {
 			ResponseBody body = response.body();
-			if (!response.isSuccessful() || body == null || body.contentLength() > CoverTextures.MAX_COVER_BYTES) return null;
-			return CoverTextures.toPng(CoverTextures.readBounded(body.byteStream(), CoverTextures.MAX_COVER_BYTES));
+			if (!response.isSuccessful() || body == null || body.contentLength() > CoverImages.MAX_COVER_BYTES) return null;
+			return CoverImages.toPng(CoverImages.readBounded(body.byteStream(), CoverImages.MAX_COVER_BYTES));
 		} catch (Exception ex) {
-			SpotifyMod.LOGGER.warn("Could not fetch Spotify artwork", ex);
+			CoreLog.LOGGER.warn("Could not fetch Spotify artwork", ex);
 			return null;
 		}
 	}
@@ -319,7 +317,7 @@ public final class SpotifyService {
         var room=PartyClient.get().room();
         if(room==null||room.queue().isEmpty()||!preferences.get().lyricsEnabled()||now-lastQueueProbe<3_000_000_000L||!aheadBusy.compareAndSet(false,true))return;
         lastQueueProbe=now;
-        var next=room.queue().getFirst().track();
+        var next=room.queue().get(0).track();
         if((room.current()!=null&&next.uri().equals(room.current().track().uri()))||next.title().isBlank()||next.artist().isBlank()){aheadBusy.set(false);return;}
         var ticket=lyricCache.begin(next.uri(),now);
         if(ticket==null){aheadBusy.set(false);return;}
@@ -355,11 +353,11 @@ public final class SpotifyService {
                         if(active!=session){lyricCache.cancel(ticket);return;}
                         fetchLyrics(ticket,artists(meta),meta.getName(),meta.getDuration());
                     } catch(Exception ex){
-                        SpotifyMod.LOGGER.debug("Could not prefetch next lyrics for {}",uri,ex);
+                        CoreLog.LOGGER.debug("Could not prefetch next lyrics for {}",uri,ex);
                         finishLyrics(ticket,new Lyrics(uri,false,List.of(),true));
                     }finally{aheadBusy.set(false);}
                 });
-            } catch(RuntimeException ex){SpotifyMod.LOGGER.debug("Spotify queue unavailable",ex);}
+            } catch(RuntimeException ex){CoreLog.LOGGER.debug("Spotify queue unavailable",ex);}
             finally{queueProbe.set(false);}
         });
     }
@@ -387,7 +385,7 @@ public final class SpotifyService {
                 if(player!=null&&reconnectPlayback.get()==null)reconnectPlayback.set(captureReconnectPlayback());
             }
             try{
-                SpotifyMod.LOGGER.warn("Spotify stored-session recovery attempt {}/4",attempt.number());
+                CoreLog.LOGGER.warn("Spotify stored-session recovery attempt {}/4",attempt.number());
                 // After the native grace period, close the old player/socket before creating a replacement.
                 if(session!=null||player!=null)closeConnection();
                 if(generation!=worldGeneration.get()||!transport.current(attempt))return;
@@ -409,7 +407,7 @@ public final class SpotifyService {
                     try{
                         applyVolume(player,saved.state().volume());
                         player.setShuffle(saved.shuffle());shuffle=saved.shuffle();
-                    }catch(RuntimeException ex){SpotifyMod.LOGGER.debug("Could not restore Spotify volume/shuffle",ex);}
+                    }catch(RuntimeException ex){CoreLog.LOGGER.debug("Could not restore Spotify volume/shuffle",ex);}
                     if(saved.resume()&&!userPaused&&!PartyClient.get().active()){
                         var before=saved.state();
                         if(saved.window()!=null&&saved.window().active()&&saved.window().current().equals(before.uri())){
@@ -433,7 +431,7 @@ public final class SpotifyService {
                         connectionNotice(generation,ConnectionFeedback.Event.FAILED);
                     }
                     // Log the exception type, not credential bodies or authorization data.
-                    SpotifyMod.LOGGER.warn("Spotify stored-session recovery attempt {} failed ({}); retry={}",
+                    CoreLog.LOGGER.warn("Spotify stored-session recovery attempt {} failed ({}); retry={}",
                             attempt.number(),ex.getClass().getSimpleName(),retry);
                 }
             }
@@ -450,7 +448,7 @@ public final class SpotifyService {
                 if(transportDown()||active.reconnecting()||!p.isReady()){
                     recovery.defer(retry,System.nanoTime());return;
                 }
-                SpotifyMod.LOGGER.info("Recovering Spotify playback: mode={}, track={}",retry.advance()?"advance":"reload",retry.uri());
+                CoreLog.LOGGER.info("Recovering Spotify playback: mode={}, track={}",retry.advance()?"advance":"reload",retry.uri());
                 connectionStatus="Recuperando reprodução...";
                 recovery.loading(System.nanoTime());loadGate.end();loadGate.markLoading(System.nanoTime());
                 if(retry.advance())p.next();
@@ -463,7 +461,7 @@ public final class SpotifyService {
             } catch(RuntimeException ex){
                 loadGate.end();recovery.failed(retry.uri(),retry.position(),System.nanoTime());
                 connectionStatus=recovery.exhausted()?"Falha na reprodução — reconecte":"Falha de áudio — aguardando recuperação";
-                SpotifyMod.LOGGER.warn("Spotify recovery attempt failed",ex);
+                CoreLog.LOGGER.warn("Spotify recovery attempt failed",ex);
             }
             finally{recoveryProbe.set(false);}
         });
@@ -524,7 +522,7 @@ public final class SpotifyService {
                     transport.initialFailure(transportClock.getAsLong());recovery.dropped();
                     connectionStatus="Conexão instável — tentando novamente";
                     connectionNotice(generation,ConnectionFeedback.Event.RECONNECTING);
-                    SpotifyMod.LOGGER.warn("Spotify auto-connect failed ({}); retry scheduled",ex.getClass().getSimpleName());
+                    CoreLog.LOGGER.warn("Spotify auto-connect failed ({}); retry scheduled",ex.getClass().getSimpleName());
                 }
             }
             return null;
@@ -590,7 +588,7 @@ public final class SpotifyService {
                     if(decision!=PlaybackLoadGate.Decision.STARTED)throw new IllegalStateException("Aguarde a reprodução anterior carregar.");
 					previousPress.reset();
 					playingPlaylist="";
-					var start=new PlaylistStart(p,ordered.getFirst(),onComplete,System.nanoTime(),generation,request);
+					var start=new PlaylistStart(p,ordered.get(0),onComplete,System.nanoTime(),generation,request);
 					var old=pendingPlaylist.getAndSet(start);
 					if(old!=null)notifyPlaylist(old,new IllegalStateException("Reprodução substituída."));
 					try {
@@ -611,14 +609,14 @@ public final class SpotifyService {
 					onComplete.accept(ex);
 				}});
 			} catch(Exception ex) {
-				Minecraft.getInstance().execute(()->{
+				ClientPlatform.get().execute(()->{
 					if(request==playlistRequest.get()&&generation==worldGeneration.get())onComplete.accept(ex);
 				});
 			}
 		});
 	}
 	private void notifyPlaylist(PlaylistStart start,Exception error) {
-		Minecraft.getInstance().execute(()->{
+		ClientPlatform.get().execute(()->{
 			if(start.generation()==worldGeneration.get()&&start.request()==playlistRequest.get()&&start.callback()!=null)start.callback().accept(error);
 		});
 	}
@@ -658,11 +656,11 @@ public final class SpotifyService {
 				result = active == null || active != session || generation!=worldGeneration.get() || recovery.disconnected() || active.reconnecting()
 						? LookupResult.failure() : lookup.run(active);
 			} catch (Exception ex) {
-				SpotifyMod.LOGGER.warn("Spotify lookup failed", ex);
+				CoreLog.LOGGER.warn("Spotify lookup failed", ex);
 				result = LookupResult.failure();
 			}
 			LookupResult<SearchItem> answer = result;
-			Minecraft.getInstance().execute(() -> {
+			ClientPlatform.get().execute(() -> {
                 if(generation!=worldGeneration.get())return;
                 if(active!=session||epoch!=playlistCache.epoch()) {onResult.accept(LookupResult.failure());return;}
                 if(cacheKey!=null)playlistCache.put(cacheKey,answer,System.nanoTime(),epoch);
@@ -701,12 +699,12 @@ public final class SpotifyService {
 	 * keyed by the URL so the list can look it up while rendering.
 	 */
 	public void loadImage(String url) {
-		if (url == null || url.isBlank() || CoverTextures.has(url) || pendingImages.size() >= MAX_PENDING_IMAGES || !pendingImages.add(url)) return;
+		if (url == null || url.isBlank() || ClientPlatform.get().hasCover(url) || pendingImages.size() >= MAX_PENDING_IMAGES || !pendingImages.add(url)) return;
 		imageWorker.execute(() -> {
 			byte[] result = coverFetcher.apply(url);
-			Minecraft.getInstance().execute(() -> {
+			ClientPlatform.get().execute(() -> {
 				try {
-					CoverTextures.put(url, result);
+					ClientPlatform.get().putCover(url, result);
 				} finally {
 					pendingImages.remove(url);
 				}
@@ -745,8 +743,8 @@ public final class SpotifyService {
             com.saymuc.spotifymod.party.RoomProtocol.Track track=null;
             try{var meta=browser.trackMetadata(current,item.uri());
                 if(meta!=null)track=new com.saymuc.spotifymod.party.RoomProtocol.Track(item.uri(),meta.title(),meta.subtitle(),meta.imageUrl(),meta.durationMs());}
-            catch(Exception ex){SpotifyMod.LOGGER.debug("Room track metadata unavailable",ex);}
-            var resolved=track;Minecraft.getInstance().execute(()->{if(generation==worldGeneration.get()&&current==session)result.accept(resolved);});
+            catch(Exception ex){CoreLog.LOGGER.debug("Room track metadata unavailable",ex);}
+            var resolved=track;ClientPlatform.get().execute(()->{if(generation==worldGeneration.get()&&current==session)result.accept(resolved);});
         });
     }
 
@@ -899,12 +897,12 @@ public final class SpotifyService {
 		try {
 			if (oldPlayer != null) oldPlayer.close();
 		} catch (Exception ex) {
-			SpotifyMod.LOGGER.warn("Error closing Spotify player", ex);
+			CoreLog.LOGGER.warn("Error closing Spotify player", ex);
 		} finally {
 			try {
 				if (oldSession != null) oldSession.close();
 			} catch (Exception ex) {
-				SpotifyMod.LOGGER.warn("Error closing Spotify session", ex);
+				CoreLog.LOGGER.warn("Error closing Spotify session", ex);
 			}
 		}
 	}
@@ -921,10 +919,10 @@ public final class SpotifyService {
 				error = ex;
 			}
 			if (error != null && onComplete == null)
-				SpotifyMod.LOGGER.warn("Spotify operation failed", error);
+				CoreLog.LOGGER.warn("Spotify operation failed", error);
 			if (onComplete != null) {
 				Exception result = error;
-				Minecraft.getInstance().execute(() -> {if(generation==worldGeneration.get())onComplete.accept(result);});
+				ClientPlatform.get().execute(() -> {if(generation==worldGeneration.get())onComplete.accept(result);});
 			}
 		});
 	}
@@ -954,7 +952,7 @@ public final class SpotifyService {
 				session = builder.stored(credentials).create();
 			} catch (Exception ex) {
 				// Stored login failed; offer fresh OAuth without deleting cached credentials.
-				SpotifyMod.LOGGER.warn("Stored Spotify login failed, re-authenticating", ex);
+				CoreLog.LOGGER.warn("Stored Spotify login failed, re-authenticating", ex);
 				// Keep saved credentials until successful re-authorization replaces them.
 			}
 		}
@@ -966,7 +964,7 @@ public final class SpotifyService {
 				@Override
 				public String getAuthUrl() {
 					String url = super.getAuthUrl();
-					Minecraft.getInstance().execute(() -> {if(generation==worldGeneration.get())onAuthUrl.accept(url);});
+					ClientPlatform.get().execute(() -> {if(generation==worldGeneration.get())onAuthUrl.accept(url);});
 					return url;
 				}
 			}) {
@@ -1026,7 +1024,7 @@ public final class SpotifyService {
                     if(first)reconnectPlayback.set(captureReconnectPlayback());
                     recovery.dropped();connectionStatus="Reconectando ao Spotify...";
                     connectionNotice(generation,ConnectionFeedback.Event.RECONNECTING);
-                    if(first)SpotifyMod.LOGGER.warn("Spotify connection dropped; waiting for session recovery");
+                    if(first)CoreLog.LOGGER.warn("Spotify connection dropped; waiting for session recovery");
                 }
             }
             public void onConnectionEstablished(){
@@ -1037,7 +1035,7 @@ public final class SpotifyService {
                     reconnectPlayback.set(null);
                     connectionStatus=recovery.waiting()?"Aguardando retomada...":"";
                     connectionNotice(generation,ConnectionFeedback.Event.RESTORED);
-                    SpotifyMod.LOGGER.info("Spotify connection recovered");
+                    CoreLog.LOGGER.info("Spotify connection recovered");
                 }
             }
         });
@@ -1052,8 +1050,8 @@ public final class SpotifyService {
 		// The device is announced a moment after the session connects; until then the player
 		// isn't ready and loading a context would throw. We don't block here (that delays the
 		// login feedback); play() checks readiness itself before loading.
-		if (player.isReady()) SpotifyMod.LOGGER.info("Spotify session ready as {}", displayName);
-		else SpotifyMod.LOGGER.info("Spotify session connected as {}, waiting for the device", displayName);
+		if (player.isReady()) CoreLog.LOGGER.info("Spotify session ready as {}", displayName);
+		else CoreLog.LOGGER.info("Spotify session connected as {}, waiting for the device", displayName);
 	}
 
 	/**
@@ -1069,7 +1067,7 @@ public final class SpotifyService {
 				if (!name.isBlank()) return name;
 			}
 		} catch (Exception ex) {
-			SpotifyMod.LOGGER.warn("Could not fetch Spotify display name, using account id", ex);
+			CoreLog.LOGGER.warn("Could not fetch Spotify display name, using account id", ex);
 		}
 		return session.username();
 	}
@@ -1092,7 +1090,7 @@ public final class SpotifyService {
                 if(w!=null)worker.execute(()->{
                     if(player!=SpotifyService.this.player||playlistWindow!=w)return;
                     try{w.observed(uri,player::addToQueue);if(!w.active()){playlistWindow=null;playingPlaylist="";}}
-                    catch(RuntimeException ex){SpotifyMod.LOGGER.warn("Could not replenish Spotify playlist queue",ex);}
+                    catch(RuntimeException ex){CoreLog.LOGGER.warn("Could not replenish Spotify playlist queue",ex);}
                 });
                 var hit=lyricCache.get(uri,System.nanoTime());lyrics.set(hit==null?Lyrics.NONE.withUri(uri):hit);
             }
@@ -1150,7 +1148,7 @@ public final class SpotifyService {
 		public void onPlaybackFailed(Player player, Exception ex) {
 			if (player != SpotifyService.this.player) return;
 			failPendingPlaylist(player,ex);
-			SpotifyMod.LOGGER.warn("Spotify playback failed: uri={}, reconnecting={}",intendedUri,recovery.disconnected(),ex);
+			CoreLog.LOGGER.warn("Spotify playback failed: uri={}, reconnecting={}",intendedUri,recovery.disconnected(),ex);
             if(!userPaused)recovery.failed(intendedUri,state.get().positionMs(),System.nanoTime());
             connectionStatus=recovery.exhausted()?"Falha na reprodução — reconecte":"Falha de áudio — aguardando recuperação";
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));
@@ -1220,7 +1218,7 @@ public final class SpotifyService {
             if(resume!=null&&resume.position()>0)worker.execute(()->{
                 if(player==SpotifyService.this.player&&!userPaused&&resume.uri().equals(state.get().uri())&&!transportDown())
                     try{player.seek((int)Math.min(resume.position(),Math.max(0,state.get().durationMs()-1000)));}
-                    catch(RuntimeException ex){SpotifyMod.LOGGER.debug("Could not restore playhead",ex);}
+                    catch(RuntimeException ex){CoreLog.LOGGER.debug("Could not restore playhead",ex);}
             });
             loadGate.end();
             confirmPlaylist(player);

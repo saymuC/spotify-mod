@@ -59,7 +59,23 @@ final class HudProfileJson {
         }
         PlayerPreferences.Format.valueOf(obj.get("format").getAsString());
         HudProfile.Palette.valueOf(obj.get("palette").getAsString());
-        return GSON.fromJson(obj,HudProfile.class);
+        var decoded=GSON.fromJson(obj,HudProfile.class);
+        var saved=new java.util.EnumMap<PlayerPreferences.Format,HudProfile.Appearance>(PlayerPreferences.Format.class);
+        if(decoded.savedFormats()!=null)decoded.savedFormats().forEach((key,a)->{
+            if(key!=null&&a!=null)saved.put(key,new HudProfile.Appearance(boxes(a.elements()),colors(a.colors()),a.hiddenShortcutLabels()));
+        });
+        var c=decoded.canvas();
+        return new HudProfile(decoded.id(),decoded.name(),decoded.emoji(),decoded.format(),decoded.scale(),
+                decoded.palette(),boxes(decoded.elements()),colors(decoded.colors()),saved,
+                c==null?null:new HudProfile.Canvas(c.width(),c.height()),decoded.hiddenShortcutLabels());
+    }
+    private static java.util.Map<HudProfile.Element,HudProfile.Box> boxes(java.util.Map<HudProfile.Element,HudProfile.Box> source){
+        var result=new java.util.EnumMap<HudProfile.Element,HudProfile.Box>(HudProfile.Element.class);
+        if(source!=null)source.forEach((e,b)->{if(e!=null&&b!=null)result.put(e,new HudProfile.Box(b.x(),b.y(),b.w(),b.h(),b.visible()));});
+        return result;
+    }
+    private static HudProfile.Colors colors(HudProfile.Colors c){
+        return c==null?HudProfile.Colors.DEFAULT:new HudProfile.Colors(c.panelBackground(),c.panelAccent(),c.foregrounds(),c.backgrounds());
     }
     private static void validateAppearance(JsonObject obj) {
         var mapping=obj.get("elements");

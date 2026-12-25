@@ -35,7 +35,7 @@ public final class Playhead {
             value = this.reported;
         } else {
             long next = Math.min(value + elapsed, this.reported + MAX_LEAD_MS);
-            value = Math.clamp(next + Math.clamp(this.reported - next,
+            value = clamp(next + clamp(this.reported - next,
                     -MAX_CORRECTION_MS, MAX_CORRECTION_MS), 0, this.reported + MAX_LEAD_MS);
         }
         this.advancing = advancing;
@@ -62,6 +62,8 @@ public final class Playhead {
 		advancing = false;
 		updatedAt = nowNanos;
 	}
+
+    private static long clamp(long value,long min,long max){return Math.max(min,Math.min(max,value));}
 
 	public void reset() {
 		value = -1;

@@ -4,7 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.saymuc.spotifymod.SpotifyMod;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -129,7 +128,7 @@ public record Lyrics(String uri, boolean searching, List<Line> lines, boolean fa
 			if (hit == null) return new Lyrics(uri, false, List.of());
 			return new Lyrics(uri, false, parse(hit.get("syncedLyrics").getAsString()));
 		} catch (Exception ex) {
-			SpotifyMod.LOGGER.warn("Could not look up lyrics for {}", uri, ex);
+			CoreLog.LOGGER.warn("Could not look up lyrics for {}", uri, ex);
 			return new Lyrics(uri, false, List.of(), true);
 		}
 	}

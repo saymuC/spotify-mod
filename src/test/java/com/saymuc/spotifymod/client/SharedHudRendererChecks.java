@@ -1,0 +1,65 @@
+package com.saymuc.spotifymod.client;
+
+import java.util.List;
+
+/** Offline recording canvas is also runnable without Minecraft or JUnit. */
+public final class SharedHudRendererChecks {
+    public static void main(String[] args){run();}
+    static void run(){
+        HudRenderer renderer=new HudRenderer();
+        PlayerPreferences p=PlayerPreferences.DEFAULT;
+        var state=new PlaybackState("spotify:track:fixture","Fixture title with a very long Unicode phrase — música 𝄞","Test artist","",180000,30000,true,50,false,"");
+        var view=new HudRenderer.View(state,new Lyrics(state.uri(),false,List.of(new Lyrics.Line(0,"Fixture text"))),30000,true);
+        for(var format:PlayerPreferences.Format.values()){
+            var profile=HudProfile.defaults(format,1);
+            if(format==PlayerPreferences.Format.CUSTOM)profile=profile.withBox(HudProfile.Element.PLAY,PanelLayout.showBox(profile,HudProfile.Element.PLAY));
+            profile=profile.withColor(HudProfile.Element.PLAY,true,0);
+            var prefs=p.withProfile(profile);
+            for(int w:new int[]{160,320,854,1920}){
+                var placement=PanelLayout.place(profile,prefs.hudPosition(),w,Math.max(90,w/2));
+                Canvas c=new Canvas(w,Math.max(90,w/2));renderer.draw(c,placement,view,prefs,true,true,false,-1,-1);
+                require(c.depth==0,"unbalanced canvas transforms");
+                var template=placement.template();
+                for(var e:HudProfile.Element.values()){
+                    var b=template.rect(e);
+                    require(b.x()>=0&&b.y()>=0&&b.x()+b.w()<=template.width()&&b.y()+b.h()<=template.height(),"element outside template");
+                }
+                if(template.visible(HudProfile.Element.PLAY)){
+                    var b=template.rect(HudProfile.Element.PLAY);
+                    require(c.texts.contains("||"),"transparent button lost its icon");
+                    require(!c.fills.contains(b),"transparent button still receives a background");
+                }
+            }
+        }
+        Canvas c=new Canvas(320,180);var place=PanelLayout.place(p.profile(),p.hudPosition(),320,180);
+        long start=System.nanoTime();
+        for(int i=0;i<10000;i++){c.clear();renderer.draw(c,place,view,p,false,false,false,-1,-1);}
+        require(c.depth==0,"render stack leaks");
+        require(System.nanoTime()-start<5_000_000_000L,"excessive recording renderer CPU time");
+        System.out.printf("PASS shared HUD drawing (5 formats, 4 viewport sizes, 10k recording renders %.1f ms)%n",(System.nanoTime()-start)/1e6);
+    }
+    private static void require(boolean ok,String msg){if(!ok)throw new AssertionError(msg);}
+    private static final class Canvas implements HudCanvas{
+        int depth;
+        final int viewportW,viewportH;
+        float tx,ty,scale=1;
+        final java.util.ArrayDeque<float[]> transforms=new java.util.ArrayDeque<>();
+        final java.util.List<String> texts=new java.util.ArrayList<>();
+        final java.util.List<PanelLayout.Rect> fills=new java.util.ArrayList<>();
+        Canvas(int w,int h){viewportW=w;viewportH=h;}
+        void clear(){texts.clear();fills.clear();}
+        public void push(){depth++;transforms.push(new float[]{tx,ty,scale});}
+        public void pop(){depth--;require(depth>=0,"negative stack depth");float[] t=transforms.pop();tx=t[0];ty=t[1];scale=t[2];}
+        public void translate(float x,float y){tx+=x*scale;ty+=y*scale;}
+        public void scale(float s){scale*=s;}
+        private void bounds(float x,float y,float right,float bottom){
+            require(tx+scale*x>=-1&&ty+scale*y>=-1&&tx+scale*right<=viewportW+1&&ty+scale*bottom<=viewportH+1,
+                    "draw escaped viewport");
+        }
+        public void fill(int x,int y,int r,int b,int c){bounds(x,y,r,b);fills.add(new PanelLayout.Rect(x,y,r-x,b-y));}
+        public void text(String s,int x,int y,int c){bounds(x,y,x+width(s),y+lineHeight());texts.add(s);}
+        public void centered(String s,int x,int y,int c){float half=width(s)/2f;bounds(x-half,y,x+half,y+lineHeight());texts.add(s);}
+        public int width(String s){return s.codePointCount(0,s.length())*6;}public int lineHeight(){return 9;}public Object fontIdentity(){return Canvas.class;}
+        public boolean cover(String uri,int x,int y,int size){return false;}public String keyLabel(String a){return "K";}
+    }
+}

@@ -1,0 +1,12 @@
+[
+  {
+    "modid": "spotify-mod",
+    "name": "Spotify Mod",
+    "description": "Spotify Mod — Forge 1.8.9 compatibility preview.",
+    "version": "${version}",
+    "mcversion": "1.8.9",
+    "url": "https://github.com/saymuC/spotify-mod",
+    "authorList": ["saymuC"],
+    "clientSideOnly": true
+  }
+]

@@ -5,22 +5,22 @@ out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 pkg=com/saymuc/spotifymod/client
 java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -d "$out" \
-    src/main/java/"$pkg"/{CoverCache,LookupResult,SpotifyUri,Playhead,PlaybackState,TextWrap,PlaybackLoadGate,LyricsRequests,LibraryView,SearchItem,PlaylistCache,PlaylistPages,HudProfile,HudProfiles,PlayerPreferences,PanelLayout,PanelPointer,PanelResize,MiniText,VolumeSteps,PreviousPress,KeyPressPolicy,PlaylistPlayback,PlayingIndicator,TrackCache,PlaylistWindow,PlaybackRecovery,ColorPickerModel,ConnectionFeedback,TransportWatchdog,StoredLoginFailures,TransientRetry,PlaylistCatalog}.java \
+    common/src/main/java/"$pkg"/{CoverCache,LookupResult,SpotifyUri,Playhead,PlaybackState,TextWrap,PlaybackLoadGate,LyricsRequests,LibraryView,SearchItem,PlaylistCache,PlaylistPages,HudProfile,HudProfiles,PlayerPreferences,PanelLayout,PanelPointer,PanelResize,MiniText,VolumeSteps,PreviousPress,KeyPressPolicy,PlaylistPlayback,PlayingIndicator,TrackCache,PlaylistWindow,PlaybackRecovery,ColorPickerModel,ConnectionFeedback,TransportWatchdog,StoredLoginFailures,TransientRetry,PlaylistCatalog}.java \
     src/test/java/"$pkg"/{CoreBehaviorChecks,PlayerBehaviorChecks}.java
 java -cp "$out" com.saymuc.spotifymod.client.CoreBehaviorChecks
 java -cp "$out" com.saymuc.spotifymod.client.PlayerBehaviorChecks
 party=com/saymuc/spotifymod/party
 java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -d "$out" \
-    src/main/java/"$party"/{RoomProtocol,RoomManager,RoomBans,PlaybackSync,RelayWire}.java \
+    common/src/main/java/"$party"/{RoomProtocol,RoomManager,RoomBans,PlaybackSync,RelayWire}.java \
     src/test/java/"$party"/RoomBehaviorChecks.java
 java -cp "$out" com.saymuc.spotifymod.party.RoomBehaviorChecks
 
 java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -d "$out" \
-    src/main/java/"$pkg"/{RoomCreateSeed,RoomSearchAccess,RoomPlaybackView}.java \
+    common/src/main/java/"$pkg"/{RoomCreateSeed,RoomSearchAccess,RoomPlaybackView}.java \
     src/test/java/"$pkg"/RoomCreateSeedChecks.java
 java -cp "$out" com.saymuc.spotifymod.client.RoomCreateSeedChecks
 
 java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -d "$out" \
-    src/main/java/"$pkg"/RoomAudioPlayback.java \
+    common/src/main/java/"$pkg"/RoomAudioPlayback.java \
     src/test/java/"$pkg"/RoomAudioPlaybackChecks.java
 java -cp "$out" com.saymuc.spotifymod.client.RoomAudioPlaybackChecks
