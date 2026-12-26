@@ -61,6 +61,10 @@ final class RoomLavaMp3 {
                 synchronized(codec){
                     if(closed.get())return null;
                     decoded.clear();
+                    // mpg123 feed mode returns NEED_MORE when its output buffer is not full;
+                    // LavaPlayer maps that status to zero. Match its own frame provider: limit
+                    // output to one MP3 frame, otherwise valid partial PCM may be discarded.
+                    decoded.limit((int)Mp3Decoder.getSamplesPerFrame(compressed,0)*channels);
                     int count;
                     try{count=codec.decode(direct,decoded);}catch(RuntimeException|LinkageError e){throw new IOException("LavaPlayer decode failed",e);}
                     if(count==0)continue;
