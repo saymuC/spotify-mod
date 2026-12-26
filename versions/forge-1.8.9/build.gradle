@@ -44,7 +44,7 @@ tasks.named("compileJava", JavaCompile) {
 processResources {
     def managedAudio = providers.gradleProperty('roomAudioEndpoint').orElse('')
     inputs.property 'roomAudioEndpoint', managedAudio
-    def coordinator = providers.gradleProperty('roomCoordinatorUrl').orElse('')
+    def coordinator = providers.gradleProperty('roomCoordinatorUrl').orElse(shared.getProperty('roomCoordinatorUrl', ''))
     inputs.property 'roomCoordinatorUrl', coordinator
     doLast {
         def endpoint = managedAudio.get().trim()

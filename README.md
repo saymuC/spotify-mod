@@ -176,10 +176,11 @@ nos Controles do Minecraft). O protocolo de salas v6 exige versões compatíveis
 
 - A distribuição é preparada para conectar automaticamente a um coordenador HTTPS
   público. O jogador não precisa informar endereço, chave ou instalar um servidor.
-- A URL é fornecida pelo responsável pela distribuição no build
-  (`-ProomCoordinatorUrl=https://dominio-do-servico`, sem caminho); o CI usa a
-  variável `ROOM_COORDINATOR_URL`. Sem uma URL publicada, apenas servidores Fabric
-  que suportam o protocolo nativo podem criar salas.
+- O endereço oficial é incorporado ao JAR de ambas as versões pelo
+  `gradle.properties`; mantenedores podem substituí-lo no build com
+  `-ProomCoordinatorUrl=https://dominio-do-servico` (sem caminho).
+  Nenhuma configuração é necessária para os jogadores. O plano gratuito pode
+  demorar para iniciar após inatividade; reinícios encerram salas em memória.
 - O coordenador recebe somente identidade aleatória por instalação, nome de exibição,
   fila, metadados e comandos. Nunca recebe áudio nem tokens Spotify. A identidade é
   gerada e persistida automaticamente em `config/spotify-mod/room-identity.txt`.
