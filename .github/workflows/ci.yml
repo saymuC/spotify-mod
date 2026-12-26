@@ -63,14 +63,6 @@ jobs:
           path: build/relay/spotify-room-relay.jar
           if-no-files-found: error
 
-      - name: Publish standalone authorized audio origin
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: spotify-room-audio-${{ matrix.os }}
-          path: build/audio/spotify-room-audio.jar
-          if-no-files-found: error
-
   client-smoke:
     # The same commit also emits a push event; run the expensive graphical client only for PRs/manual runs.
     if: github.event_name != 'push'

@@ -15,8 +15,10 @@ final class LegacyRoomsScreen extends LegacyScreen {
     private java.util.UUID banTarget,closeTarget;
     private boolean lastHost,lastEligible;
     private int directoryY;
+    private net.minecraft.client.gui.GuiButton guestAction;
     LegacyRoomsScreen(GuiScreen parent){super(parent);}
     void build(){
+        guestAction=null;
         button("Voltar",width-69,4,65,this::back);
         button("Conexão",4,4,60,()->mc.displayGuiScreen(new Relay(this)));
         button("Pessoas",68,4,60,()->mc.displayGuiScreen(new People(this)));
@@ -55,7 +57,18 @@ final class LegacyRoomsScreen extends LegacyScreen {
         button("Player",x,bottom-22,66,()->mc.displayGuiScreen(new LegacyPlayerScreen(this)));
         button("Sair",x+70,bottom-22,48,()->party.send(Command.of(Action.LEAVE)));
         if(party.host())button("Config.",x+122,bottom-22,98,()->mc.displayGuiScreen(new RoomConfig(this)));
-        else if(party.localGuest())button("Tentar áudio",x+122,bottom-22,98,party::retryGuestAudio);
+        else if(party.localGuest()){
+            boolean configured=party.guestAudioConfigured();
+            guestAction=button(configured?"Tentar áudio":"Abrir Spotify",x+122,bottom-22,98,()->{
+                if(party.guestAudioConfigured()){party.retryGuestAudio();return;}
+                var uri=party.guestTrackUrl();
+                if(uri!=null)try{
+                    java.awt.Desktop.getDesktop().browse(uri);
+                    message="Spotify externo; sem sincronização.";
+                }catch(Exception ex){message="Não foi possível abrir o Spotify.";}
+            });
+            guestAction.enabled=configured?party.guestAudioUnavailable():party.guestTrackAvailable();
+        }
         if(party.host()){
             button("Expulsar / remover",x,bottom,107,()->perform(tab==1?Action.KICK:tab==2?Action.REJECT:Action.REMOVE));
             button("Host / aprovar / ↑",x+111,bottom,109,()->perform(tab==1?Action.TRANSFER:tab==2?Action.APPROVE:Action.MOVE));
@@ -79,7 +92,9 @@ final class LegacyRoomsScreen extends LegacyScreen {
         }
     }
     @Override public void updateScreen(){
-        super.updateScreen();Room room=party.room();java.util.UUID id=room==null?null:room.id();
+        super.updateScreen();
+        if(guestAction!=null)guestAction.enabled=party.guestAudioConfigured()?party.guestAudioUnavailable():party.guestTrackAvailable();
+        Room room=party.room();java.util.UUID id=room==null?null:room.id();
         if(!java.util.Objects.equals(id,lastRoom)||lastHost!=party.host()||lastEligible!=party.canCreate()){lastRoom=id;lastHost=party.host();lastEligible=party.canCreate();index=tab=0;banTarget=closeTarget=null;refresh();}
     }
     void drawContent(int mx,int my,float d){

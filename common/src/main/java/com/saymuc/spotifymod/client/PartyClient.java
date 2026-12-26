@@ -71,11 +71,18 @@ final class PartyClient {
     boolean localGuest(){return RoomSearchAccess.of(ClientPlatform.get().spotify().hasPremium(),active())==RoomSearchAccess.SUGGESTION;}
     int localVolume(){return localVolume;}
     void localVolume(int value){localVolume=VolumeSteps.clamp(value);localCheck=0;}
+    boolean guestAudioConfigured(){return guestEndpoint.configured();}
+    private String guestTrackUri(){
+        Room r=room();
+        return localGuest()&&r!=null&&r.current()!=null?r.current().track().uri():null;
+    }
+    boolean guestTrackAvailable(){return SpotifyUri.isCanonicalTrack(guestTrackUri());}
+    java.net.URI guestTrackUrl(){return SpotifyUri.officialTrackUri(guestTrackUri());}
     boolean guestAudioUnavailable(){return localGuest()&&guestEndpoint.configured()&&guestAudio.state()==RoomAudioPlayback.State.UNAVAILABLE;}
     void retryGuestAudio(){if(guestAudioUnavailable())guestAudio.retry();}
     String localAudioLabel(){
         if(!localGuest()||room().current()==null)return "Sem música";
-        if(!guestEndpoint.configured())return "Fonte de áudio indisponível";
+        if(!guestEndpoint.configured())return "Sem áudio integrado";
         if(localVolume==0)return "Silenciado";
         if(!room().playing())return "Em pausa";
         return switch(guestAudio.state()){

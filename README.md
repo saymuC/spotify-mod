@@ -245,14 +245,15 @@ local em uma thread dedicada. Cada convidado recebe o próprio fluxo; o Host e
 o relay nunca recebem ou retransmitem áudio, cookies, tokens ou credenciais.
 Usuários Premium continuam usando sua própria sessão Spotify.
 
-**A fonte de mídia é um serviço separado do mod.** O projeto oferece o servidor
-opcional `spotify-room-audio.jar` para gravações locais registradas e autorizadas.
-Ele começa sem músicas e não cria direitos de distribuição. Consulte
-[como instalar e manter a fonte](docs/room-audio-server.md) ou integre outro
-catálogo autorizado que implemente o mesmo contrato.
+**A fonte de mídia não é fornecida pelo mod.** O administrador deve integrar um
+catálogo/serviço que tenha autorização para oferecer as gravações em streaming.
 Não há resolvedor/extrator do YouTube nem acesso a conteúdo restrito. Sem uma
 fonte configurada ou se uma faixa não estiver disponível, o convidado acompanha
-a sala sem áudio. Não se promete cobertura do catálogo Spotify.
+a sala sem áudio integrado. Sem configurar uma fonte, o botão Spotify na sala
+abre **somente quando clicado** a faixa atual no player oficial do Spotify.
+Essa alternativa não sincroniza o áudio do navegador/app com o Minecraft e
+respeita as limitações de reprodução da conta. Não se promete cobertura do
+catálogo Spotify. Nenhum JAR adicional de áudio é necessário para essa alternativa.
 
 Para uma distribuição gerenciada sem configuração manual dos convidados, o
 administrador pode montar os dois JARs com
