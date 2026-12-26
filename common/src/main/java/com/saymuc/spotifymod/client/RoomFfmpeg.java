@@ -5,14 +5,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.*;
 
 /** Optional local decoder for an already opened authorized MP3 stream. Never receives a URL,
- * pathname, metadata or user-controlled command argument. Does not install/download binaries. */
+ * pathname, metadata or user-controlled command argument. Uses a bundled local executable when available. */
 final class RoomFfmpeg {
     private static final int RATE=44100, CHANNELS=2, SAMPLES=1764, MAX_INPUT=160*1024*1024;
     private RoomFfmpeg(){}
     static RoomAudioPlayback.Decoder decode(InputStream media)throws IOException{
         final Process process;
         try{
-            process=new ProcessBuilder("ffmpeg","-hide_banner","-loglevel","error","-nostdin",
+            process=new ProcessBuilder(RoomFfmpegBinary.command(),"-hide_banner","-loglevel","error","-nostdin",
                 "-protocol_whitelist","pipe","-threads","1","-f","mp3","-i","pipe:0",
                 "-vn","-sn","-dn","-filter_threads","1","-ac",Integer.toString(CHANNELS),
                 "-ar",Integer.toString(RATE),"-c:a","pcm_s16le","-f","s16le","pipe:1").start();

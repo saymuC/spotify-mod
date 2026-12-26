@@ -46,6 +46,16 @@ public final class LegacyRuntimeProbe {
         require(new Lyrics("spotify:track:fixture",false,Collections.singletonList(new Lyrics.Line(0,"fixture"))).indexAt(5)==0,"lyrics");
         require(PlaybackState.EMPTY.withPlaying(true).playing(),"playback record");
         require(new Playhead().update(100,true,0)==100,"playhead");
+        if(args.length>0){
+            String executable=RoomFfmpegBinary.command();
+            require(java.nio.file.Paths.get(executable).isAbsolute(),"bundled native decoder selected");
+            try(RoomAudioPlayback.Decoder decoder=RoomFfmpeg.decode(Files.newInputStream(java.nio.file.Paths.get(args[0])))){
+                double duration=0;
+                RoomAudioPlayback.Frame frame;
+                while((frame=decoder.next())!=null)duration+=frame.duration();
+                require(duration>1800&&duration<2400,"bundled decoder PCM on Java 8");
+            }
+        }
         int n=0;
         long start=System.nanoTime();
         for(int i=0;i<120000;i++){

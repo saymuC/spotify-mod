@@ -245,9 +245,11 @@ explicitamente autorizados pelo administrador e verifica a URI e a posição exa
 O cache LRU tem até 128 seleções de fonte por cinco minutos e é limpo ao sair
 do mundo; não armazena áudio. A origem configurada continua validando os
 metadados e a duração a cada abertura. Em caso de erro antes do primeiro frame,
-o FFmpeg do sistema, se disponível, pode decodificar o mesmo fluxo MP3 via pipe
+o FFmpeg empacotado no JAR pode decodificar o mesmo fluxo MP3 via pipe
 com protocolo restrito; nenhuma URL é fornecida ao processo.
-Não há instalação automática do FFmpeg e o caminho Java não depende dele.
+Os JARs gerados pelo CI incluem o FFmpeg 7.1.6 compilado sem suporte a rede para Windows x86-64 e Linux x86-64. O executável é verificado por SHA-256 e extraído em diretório temporário somente na primeira falha do decoder Java. Não há download ou alteração do PATH na máquina do jogador. Builds de desenvolvimento sem o recurso nativo e outras arquiteturas mantêm o fallback opcional do sistema. O caminho Java não depende dele.
+
+O código-fonte correspondente do FFmpeg, com SHA-256 fixado, está em https://ffmpeg.org/releases/ffmpeg-7.1.6.tar.xz; a licença LGPL 2.1, o aviso e o script de compilação são incluídos nos JARs CI. O motor não recebe URLs ou parâmetros de mídia arbitrários; o resolvedor autorizado continua separado.
 Tudo continua no mesmo JAR do mod por versão, sem módulos de áudio separados.
 Não há adaptador de extração remota ou dependência LavaPlayer adicionada. Cada convidado recebe o próprio fluxo; o Host e
 o relay nunca recebem ou retransmitem áudio, cookies, tokens ou credenciais.

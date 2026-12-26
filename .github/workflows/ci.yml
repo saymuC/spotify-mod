@@ -12,7 +12,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  room-native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cross compiler on build runner
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: Compile restricted decoder for Linux and Windows
+        run: |
+          bash scripts/build-room-ffmpeg.sh build/room-native linux-x86_64
+          bash scripts/build-room-ffmpeg.sh build/room-native windows-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: room-native-resources
+          path: build/room-native/
+          if-no-files-found: error
+
   build:
+    needs: room-native
+    env:
+      ORG_GRADLE_PROJECT_bundledRoomFfmpegDir: ${{ github.workspace }}/room-native
     strategy:
       fail-fast: false
       matrix:
@@ -26,7 +46,13 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: room-native-resources
+          path: room-native
       - name: Offline core behavior checks
+        env:
+          ROOM_FFMPEG_RESOURCES: ${{ github.workspace }}/room-native
         if: runner.os == 'Linux'
         run: bash scripts/check-core.sh
       - name: Compile, test and package (Linux)
@@ -64,6 +90,9 @@ jobs:
           if-no-files-found: error
 
   client-smoke:
+    needs: room-native
+    env:
+      ORG_GRADLE_PROJECT_bundledRoomFfmpegDir: ${{ github.workspace }}/room-native
     # The same commit also emits a push event; run the expensive graphical client only for PRs/manual runs.
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
@@ -75,6 +104,10 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: room-native-resources
+          path: room-native
       - name: Run Minecraft client integration test (offline fixture)
         env:
           LIBGL_ALWAYS_SOFTWARE: "true"
@@ -95,6 +128,9 @@ jobs:
           if-no-files-found: warn
 
   legacy-build:
+    needs: room-native
+    env:
+      ORG_GRADLE_PROJECT_bundledRoomFfmpegDir: ${{ github.workspace }}/room-native
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -106,6 +142,10 @@ jobs:
             8
             17
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: room-native-resources
+          path: room-native
       - name: Offline release preparation tests
         run: python scripts/test-prepare-distribution.py
       - name: Forge 1.8.9 compatibility build and Java 8 fixture

@@ -40,6 +40,23 @@ public final class RoomAudioPipelineChecks {
         };
     }
     public static void main(String[] args)throws Exception{
+        check(RoomFfmpegBinary.platform("Windows 11","amd64").equals("windows-x86_64"),"Windows native");
+        check(RoomFfmpegBinary.platform("Linux","x86_64").equals("linux-x86_64"),"Linux native");
+        check(RoomFfmpegBinary.platform("Mac OS X","aarch64").isEmpty(),"unsupported platform");
+        Path temp=Files.createTempDirectory("room-ffmpeg-test-");
+        try {
+            byte[] data={1,2,3};
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(data);
+            Path target=temp.resolve("valid");
+            RoomFfmpegBinary.extract(new ByteArrayInputStream(data),target,digest);
+            check(Arrays.equals(data,Files.readAllBytes(target)), "verified native extraction");
+            try{
+                RoomFfmpegBinary.extract(new ByteArrayInputStream(data),temp.resolve("invalid"),new byte[32]);
+                throw new AssertionError("invalid digest accepted");
+            }catch(IOException expected){}
+        } finally {
+            Files.deleteIfExists(temp.resolve("valid"));Files.deleteIfExists(temp.resolve("invalid"));Files.deleteIfExists(temp);
+        }
         AtomicLong clock=new AtomicLong();
         Adapter a=new Adapter(),b=new Adapter();a.missing=true;
         RoomAudioResolver resolver=new RoomAudioResolver(List.of(a,b),2,100,clock::get);
@@ -71,7 +88,12 @@ public final class RoomAudioPipelineChecks {
         try(var d=engine.open(target(),0).decoder()){check(d.next()!=null&&d.next()==null,"primary decoder");}
         check(fallbackOpened.get()==1,"no external process on normal path");
         // The only real-media fixture is a locally bundled synthetic sine wave, not a song.
-        if(args.length==1){
+        if(args.length>0){
+            if(args.length>1){
+                String command=RoomFfmpegBinary.command();
+                check(Paths.get(command).isAbsolute()&&Files.isRegularFile(Paths.get(command)), "embedded decoder must be used");
+                check(command.equals(RoomFfmpegBinary.command()),"one decoder extraction per JVM");
+            }
             try(var d=RoomFfmpeg.decode(Files.newInputStream(Path.of(args[0])))){
                 RoomAudioPlayback.Frame frame;double duration=0;int peak=0;
                 while((frame=d.next())!=null){

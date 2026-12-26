@@ -1,0 +1,30 @@
+// CI supplies the native resources built once for all supported Minecraft JARs.
+// Developer builds can omit them and use the optional system decoder.
+def bundledRoomFfmpegDir = providers.gradleProperty('bundledRoomFfmpegDir')
+if (bundledRoomFfmpegDir.isPresent()) {
+    def nativeRoot = file(bundledRoomFfmpegDir.get())
+    tasks.named('processResources') {
+        from(nativeRoot)
+        doFirst {
+            ['linux-x86_64/ffmpeg','windows-x86_64/ffmpeg.exe'].each { name ->
+                def binary = new File(nativeRoot, "spotify-room-native/ffmpeg/${name}")
+                if (!binary.isFile() || !new File(binary.path + '.sha256').isFile())
+                    throw new GradleException("Missing bundled FFmpeg resource: ${name}")
+            }
+        }
+    }
+    tasks.named('check') {
+        dependsOn tasks.named('remapJar')
+        doLast {
+            new java.util.zip.ZipFile(tasks.named('remapJar').get().archiveFile.get().asFile).withCloseable { zip ->
+                ['linux-x86_64/ffmpeg','windows-x86_64/ffmpeg.exe'].each { name ->
+                    def path = "spotify-room-native/ffmpeg/${name}"
+                    if (zip.getEntry(path) == null || zip.getEntry(path + '.sha256') == null)
+                        throw new GradleException("FFmpeg missing from final JAR: ${path}")
+                }
+                if (zip.getEntry('spotify-room-native/ffmpeg/COPYING.LGPLv2.1') == null)
+                    throw new GradleException('FFmpeg license missing from final JAR')
+            }
+        }
+    }
+}
