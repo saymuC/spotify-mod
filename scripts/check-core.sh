@@ -25,3 +25,8 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -
     common/src/main/java/"$pkg"/RoomAudioPlayback.java \
     src/test/java/"$pkg"/RoomAudioPlaybackChecks.java
 java -cp "$out" com.saymuc.spotifymod.client.RoomAudioPlaybackChecks
+
+audio=com/saymuc/spotifymod/audio
+java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -d "$out" \
+    src/audio/java/"$audio"/RoomAudioServer.java src/audioTest/java/"$audio"/RoomAudioServerChecks.java
+java -cp "$out" com.saymuc.spotifymod.audio.RoomAudioServerChecks

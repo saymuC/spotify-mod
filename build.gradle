@@ -107,3 +107,27 @@ tasks.register('relayJar', Jar) {
     exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'module-info.class', 'META-INF/versions/**/module-info.class'
 }
 tasks.named('build') { dependsOn tasks.named('relayJar') }
+
+// Optional authorized local media origin, distributed separately from the Minecraft client.
+sourceSets {
+    audio { java.srcDirs = ['src/audio/java'] }
+    audioTest {
+        java.srcDirs = ['src/audioTest/java']
+        compileClasspath += sourceSets.audio.output
+        runtimeClasspath += sourceSets.audio.output
+    }
+}
+tasks.register('roomAudioJar', Jar) {
+    dependsOn tasks.named('audioClasses')
+    archiveFileName = 'spotify-room-audio.jar'
+    destinationDirectory = layout.buildDirectory.dir('audio')
+    manifest { attributes 'Main-Class': 'com.saymuc.spotifymod.audio.RoomAudioServer' }
+    from sourceSets.audio.output
+}
+tasks.register('roomAudioChecks', JavaExec) {
+    dependsOn tasks.named('audioTestClasses')
+    classpath = sourceSets.audioTest.runtimeClasspath
+    mainClass = 'com.saymuc.spotifymod.audio.RoomAudioServerChecks'
+}
+tasks.named('check') { dependsOn tasks.named('roomAudioChecks') }
+tasks.named('build') { dependsOn tasks.named('roomAudioJar') }
