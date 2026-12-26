@@ -46,8 +46,8 @@ final class HudRenderer {
             }
             String track=state.title().isBlank()?(preview?"Música de exemplo":view.connected()?"Nada tocando":"Spotify desconectado"):state.title();
             String performer=state.artist().isBlank()?(preview?"Artista de exemplo":"Abra "+g.keyLabel("OPEN")):state.artist();
-            if(geometry.visible(Element.TITLE)) { var b=geometry.rect(Element.TITLE); fillCustom(g,b,custom,Element.TITLE); drawText(g,title,track,b,custom.resolve(Element.TITLE,false,colors.text),now,0); }
-            if(geometry.visible(Element.ARTIST)) { var b=geometry.rect(Element.ARTIST); fillCustom(g,b,custom,Element.ARTIST); drawText(g,artist,performer,b,custom.resolve(Element.ARTIST,false,colors.muted),now,0); }
+            if(geometry.visible(Element.TITLE)) { var b=geometry.rect(Element.TITLE); fillCustom(g,b,custom,Element.TITLE); drawText(g,title,track,b,custom.resolve(Element.TITLE,false,colors.text),now,0,(float)geometry.box(Element.TITLE).textScale()); }
+            if(geometry.visible(Element.ARTIST)) { var b=geometry.rect(Element.ARTIST); fillCustom(g,b,custom,Element.ARTIST); drawText(g,artist,performer,b,custom.resolve(Element.ARTIST,false,colors.muted),now,0,(float)geometry.box(Element.ARTIST).textScale()); }
             double lx=place.localX(mouseX),ly=place.localY(mouseY);
             for(int i=0;i<BUTTONS.length;i++) {
                 if(!geometry.visible(PanelLayout.CONTROLS[i])) continue;
@@ -57,9 +57,10 @@ final class HudRenderer {
                 int background=custom.resolve(element,true,hover?colors.muted:colors.surface);
                 if(background!=0)g.fill(b.x(),b.y(),b.x()+b.w(),b.y()+b.h(),background);
                 boolean showLabel=prefs.showShortcutLabel(element);
+                float fontScale=(float)geometry.box(element).textScale();
                 int labelH=showLabel?Math.max(1,(b.h()*2)/5):0;
-                fitted(g,i==1&&state.playing()?"||":BUTTONS[i],new PanelLayout.Rect(b.x(),b.y(),b.w(),Math.max(1,b.h()-labelH)),color,1);
-                if(showLabel)fitted(g,g.keyLabel(KEYS[i]),new PanelLayout.Rect(b.x()+1,b.y()+b.h()-labelH,b.w()-2,labelH),custom.resolve(element,false,colors.muted),.60f);
+                fitted(g,i==1&&state.playing()?"||":BUTTONS[i],new PanelLayout.Rect(b.x(),b.y(),b.w(),Math.max(1,b.h()-labelH)),color,fontScale);
+                if(showLabel)fitted(g,g.keyLabel(KEYS[i]),new PanelLayout.Rect(b.x()+1,b.y()+b.h()-labelH,b.w()-2,labelH),custom.resolve(element,false,colors.muted),.60f*fontScale);
             }
             if(geometry.visible(Element.LYRICS)) {
                 String caption="Volume: "+state.volume()+"%"; long elapsedMs=now,durationMs=0;
@@ -77,15 +78,16 @@ final class HudRenderer {
                     else caption=lyrics.lines().isEmpty()?"Sem letra sincronizada":"";
                 }
                 var b=geometry.rect(Element.LYRICS); fillCustom(g,b,custom,Element.LYRICS);
-                drawText(g,line,caption,b,custom.resolve(Element.LYRICS,false,colors.muted),elapsedMs,durationMs);
+                drawText(g,line,caption,b,custom.resolve(Element.LYRICS,false,colors.muted),elapsedMs,durationMs,(float)geometry.box(Element.LYRICS).textScale());
             }
             if(geometry.visible(Element.PROGRESS)) {
                 var b=geometry.rect(Element.PROGRESS); var bar=geometry.progress();
                 if(timeCachePosition!=progressMs/1000){timeCachePosition=progressMs/1000;elapsed=MiniText.time(progressMs);}
                 if(timeCacheDuration!=state.durationMs()/1000){timeCacheDuration=state.durationMs()/1000;total=MiniText.time(state.durationMs());}
+                float textScale=(float)geometry.box(Element.PROGRESS).textScale();
                 int left=bar.x()-b.x(),right=b.x()+b.w()-(bar.x()+bar.w());
-                if(left>2) fitted(g,elapsed,new PanelLayout.Rect(b.x(),b.y(),left-2,b.h()),custom.resolve(Element.PROGRESS,false,colors.muted),.8f);
-                if(right>2) fitted(g,total,new PanelLayout.Rect(bar.x()+bar.w()+2,b.y(),right-2,b.h()),custom.resolve(Element.PROGRESS,false,colors.muted),.8f);
+                if(left>2) fitted(g,elapsed,new PanelLayout.Rect(b.x(),b.y(),left-2,b.h()),custom.resolve(Element.PROGRESS,false,colors.muted),.8f*textScale);
+                if(right>2) fitted(g,total,new PanelLayout.Rect(bar.x()+bar.w()+2,b.y(),right-2,b.h()),custom.resolve(Element.PROGRESS,false,colors.muted),.8f*textScale);
                 g.fill(bar.x(),bar.y(),bar.x()+bar.w(),bar.y()+bar.h(),custom.resolve(Element.PROGRESS,true,colors.surface));
                 double fraction=state.durationMs()<=0?0:Math.max(0,Math.min(1,(double)progressMs/state.durationMs()));
                 int fill=(int)Math.round(bar.w()*fraction);
@@ -116,9 +118,9 @@ final class HudRenderer {
         g.translate(b.x()+b.w()/2f,b.y()+(b.h()-g.lineHeight()*s)/2f);g.scale(s);
         g.centered(value,0,0,color);g.pop();
     }
-    private static void drawText(HudCanvas g,TextCache cache,String text,PanelLayout.Rect b,int color,long elapsed,long duration) {
+    private static void drawText(HudCanvas g,TextCache cache,String text,PanelLayout.Rect b,int color,long elapsed,long duration,float desired) {
         if(text.isBlank()||b.w()<1||b.h()<1)return;
-        var pages=cache.prepare(g,text,b.w(),b.h());
+        var pages=cache.prepare(g,text,b.w(),b.h(),desired);
         var rows=pages.page(duration>0?elapsed:Math.max(0,elapsed-cache.started),duration);
         float scale=cache.scale;g.push();g.translate(b.x(),b.y());g.scale(scale);
         int row=0;
@@ -133,14 +135,14 @@ final class HudRenderer {
         g.pop();
     }
     private static final class TextCache {
-        Object font;String text="";int w=-1,h=-1;float scale;long started;MiniText.Pages pages;
-        MiniText.Pages prepare(HudCanvas f,String t,int width,int height) {
-            if(f.fontIdentity()!=font||!t.equals(text)||w!=width||h!=height) {
-                font=f.fontIdentity();text=t;w=width;h=height;started=System.nanoTime()/1_000_000;
-                scale=Math.min(1f,(float)height/f.lineHeight());
+        Object font;String text="";int w=-1,h=-1;float scale,desired;long started;MiniText.Pages pages;
+        MiniText.Pages prepare(HudCanvas f,String t,int width,int height,float requested) {
+            if(f.fontIdentity()!=font||!t.equals(text)||w!=width||h!=height||desired!=requested) {
+                font=f.fontIdentity();text=t;w=width;h=height;desired=requested;started=System.nanoTime()/1_000_000;
+                scale=Math.min(requested,(float)height/f.lineHeight());
                 pages=MiniText.prepare(t,(int)(width/scale),(int)(height/scale),f.lineHeight(),f::width);
                 // A short phrase gets the full box; slightly reduce the font instead of cutting.
-                if(pages.count()>1 && scale>.68f) {
+                if(pages.count()>1 && requested==1f && scale>.68f) {
                     scale=.68f;pages=MiniText.prepare(t,(int)(width/scale),(int)(height/scale),f.lineHeight(),f::width);
                 }
             }
@@ -148,3 +150,4 @@ final class HudRenderer {
         }
     }
 }
+

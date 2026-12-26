@@ -14,54 +14,48 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
-/** Opt-in external room transport. Local secret never leaves the computer; each endpoint gets
+/** Automatically provisioned room coordination transport. Local secret never leaves the computer; each endpoint gets
  * a different derived identity. Requests are serialized, bounded and never run on a game tick. */
 final class RoomRelayClient {
     private static final Gson GSON=new Gson();
     private record Config(String url,String key,String seed){}
-    private final Path path=ClientPlatform.get().configDir().resolve("spotify-mod/room-relay.json");
+    private final Path path=ClientPlatform.get().configDir().resolve("spotify-mod/room-identity.txt");
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,
         new ArrayBlockingQueue<>(8),r->{Thread t=new Thread(r,"spotify-room-relay");t.setDaemon(true);return t;});
     private long generation,backoffUntil;
     private final AtomicBoolean pollPending=new AtomicBoolean();
     private Config config=load();
     private Config load(){
-        try{
-            if(!Files.isRegularFile(path)){
-                String url=System.getenv("SPOTIFY_MOD_ROOM_RELAY_URL"),key=System.getenv("SPOTIFY_MOD_ROOM_RELAY_KEY");
-                if(url==null||url.isBlank()||key==null||key.isBlank())return null;
-                configure(url,key);
-                return config;
-            }
-            if(Files.size(path)>8192)return null;
-            Config c=GSON.fromJson(Files.readString(path),Config.class);
-            if(c==null||c.seed()==null||!c.seed().matches("[a-f0-9]{64}"))return null;
-            if(c.url()!=null&&!c.url().isBlank())RelayWire.endpoint(c.url());
-            return c;
-        }catch(IOException|RuntimeException e){return null;}
+        String url=RoomDeployment.coordinatorUrl();
+        if(url.isBlank())return null;
+        try{return new Config(url,"",identitySeed());}
+        catch(IOException|RuntimeException e){return null;}
     }
-    boolean configured(){return config!=null&&config.url()!=null&&!config.url().isBlank();}
-    String url(){return configured()?config.url():"";}
-    UUID identity(){return configured()?RelayWire.identity(RelayWire.token(config.seed(),RelayWire.endpoint(config.url()))):null;}
-    void configure(String url,String key)throws IOException{
-        String normalized=url.strip();
-        if(!normalized.isEmpty())RelayWire.endpoint(normalized);
-        String seed=config==null?null:config.seed();
-        if(seed==null){byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);seed=HexFormat.of().formatHex(bytes);}
-        String actualKey=key.isEmpty()&&config!=null&&normalized.equals(config.url())?config.key():key;
-        if(!normalized.isEmpty()&&(actualKey==null||actualKey.length()<16||actualKey.length()>256||actualKey.chars().anyMatch(c->Character.isISOControl(c)||c>127)))
-            throw new IllegalArgumentException("Informe a chave de acesso do relay (16–256 caracteres ASCII).");
-        Config next=new Config(normalized,normalized.isEmpty()?"":actualKey,seed);
-        Files.createDirectories(path.getParent());Path temp=Files.createTempFile(path.getParent(),"room-relay-",".tmp");
+    private String identitySeed()throws IOException{
+        if(Files.isRegularFile(path)&&Files.size(path)<=128){
+            String seed=Files.readString(path).strip();
+            if(seed.matches("[a-f0-9]{64}"))return seed;
+        }
+        byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
+        String seed=HexFormat.of().formatHex(bytes);
+        Files.createDirectories(path.getParent());Path temp=Files.createTempFile(path.getParent(),"room-identity-",".tmp");
         try{
-            // Best effort owner-only permissions on POSIX. Never touch Spotify credentials.
             try{Files.setPosixFilePermissions(temp,java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));}
             catch(UnsupportedOperationException ignored){}
-            Files.writeString(temp,GSON.toJson(next),StandardCharsets.UTF_8);
+            Files.writeString(temp,seed,StandardCharsets.UTF_8);
             try{Files.move(temp,path,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}
             catch(AtomicMoveNotSupportedException e){Files.move(temp,path,StandardCopyOption.REPLACE_EXISTING);}
         }finally{Files.deleteIfExists(temp);}
-        reset();config=next;
+        return seed;
+    }
+    boolean configured(){return config!=null&&!config.url().isBlank();}
+    UUID identity(){return configured()?RelayWire.identity(RelayWire.token(config.seed(),RelayWire.endpoint(config.url()))):null;}
+    // Only the graphical test harness can inject a loopback fixture. Never persisted as a URL/key.
+    void fixture(String url,String key)throws IOException{
+        if(url.isBlank()){reset();config=null;return;}
+        URI u=RelayWire.endpoint(url);
+        if(!"127.0.0.1".equals(u.getHost())&&!"localhost".equals(u.getHost()))throw new IllegalArgumentException("Loopback fixture only");
+        reset();config=new Config(url,key,identitySeed());
     }
     void reset(){generation++;worker.getQueue().clear();pollPending.set(false);backoffUntil=0;}
     boolean send(RoomProtocol.Command command,String name,boolean premium,Consumer<RelayWire.Response> ok,Consumer<String> error){
@@ -72,7 +66,7 @@ final class RoomRelayClient {
         try{worker.execute(()->{
             RelayWire.Response result=null;String failure=null;
             try{result=post(captured,new RelayWire.Request(name,command,premium));}
-            catch(IOException|RuntimeException e){failure=e instanceof AccessDeniedException?"Chave de acesso do relay inválida.":"Relay indisponível; tentando reconectar.";}
+            catch(IOException|RuntimeException e){failure=e instanceof AccessDeniedException?"Coordenação recusou a conexão.":"Serviço de salas indisponível; tentando reconectar.";}
             finally{if(poll)pollPending.set(false);}
             RelayWire.Response response=result;String message=failure;
             ClientPlatform.get().execute(()->{
@@ -96,7 +90,7 @@ final class RoomRelayClient {
         connection.setRequestMethod("POST");connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type","application/json");
         connection.setRequestProperty("Authorization","Bearer "+RelayWire.token(c.seed(),endpoint));
-        connection.setRequestProperty("X-Room-Key",c.key());
+        if(!c.key().isEmpty())connection.setRequestProperty("X-Room-Key",c.key());
         byte[] data=GSON.toJson(request).getBytes(StandardCharsets.UTF_8);
         if(data.length>RelayWire.MAX_REQUEST)throw new IOException("Room request too large");
         connection.setFixedLengthStreamingMode(data.length);
@@ -115,3 +109,4 @@ final class RoomRelayClient {
         }finally{connection.disconnect();}
     }
 }
+

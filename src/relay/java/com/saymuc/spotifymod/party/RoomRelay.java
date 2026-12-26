@@ -13,13 +13,15 @@ import java.util.concurrent.*;
 import java.util.function.LongSupplier;
 import static com.saymuc.spotifymod.party.RoomProtocol.*;
 
-/** Standalone relay service. Bind locally behind an HTTPS reverse proxy; access key protects
- * private deployments. Never accepts or proxies Spotify tokens, files or audio. */
+/** Standalone metadata coordinator. No audio or account tokens. Public hosting requires
+ * TLS termination by the hosting platform and uses random per-installation bearer identities. */
 public final class RoomRelay implements AutoCloseable {
     private static final Gson GSON=new Gson();
     private static final int MAX_PEERS=256;
     private static final long PEER_TIMEOUT=15_000;
-    private record Peer(long seen,boolean premium){}
+    private record Peer(long seen,boolean premium,long window,int requests){}
+    private long admissionWindow;private int admissions;
+    private final boolean publicMode;
     private final HttpServer server;
     private final ThreadPoolExecutor http;
     private final ScheduledExecutorService ticker=Executors.newSingleThreadScheduledExecutor();
@@ -32,12 +34,16 @@ public final class RoomRelay implements AutoCloseable {
         this(address,key,bans,()->System.nanoTime()/1_000_000);
     }
     RoomRelay(InetSocketAddress address,String key,Path bans,LongSupplier clock) throws IOException {
-        if(address.getAddress()==null||!address.getAddress().isLoopbackAddress())throw new IllegalArgumentException("Bind to loopback; expose via HTTPS reverse proxy.");
-        this.clock=clock;this.accessKey=key==null?new byte[0]:key.getBytes(StandardCharsets.UTF_8);
+        this(address,key,bans,clock,false);
+    }
+    RoomRelay(InetSocketAddress address,String key,Path bans,LongSupplier clock,boolean publicMode)throws IOException{
+        if(address.getAddress()==null||!publicMode&&!address.getAddress().isLoopbackAddress())throw new IllegalArgumentException("Bind to loopback; expose via HTTPS reverse proxy.");
+        this.publicMode=publicMode;this.clock=clock;this.accessKey=key==null?new byte[0]:key.getBytes(StandardCharsets.UTF_8);
         rooms=new RoomManager(clock,new RoomBans(bans));
         server=HttpServer.create(address,64);
         http=new ThreadPoolExecutor(4,4,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(64),new ThreadPoolExecutor.AbortPolicy());
         server.setExecutor(http);server.createContext("/v1/room",this::handle);
+        server.createContext("/healthz",x->{try(x){reply(x,"GET".equals(x.getRequestMethod())?200:405,"{}");}});
     }
     public void start(){server.start();ticker.scheduleAtFixedRate(this::expire,250,250,TimeUnit.MILLISECONDS);}
     public int port(){return server.getAddress().getPort();}
@@ -62,12 +68,21 @@ public final class RoomRelay implements AutoCloseable {
     private synchronized String process(UUID id,RelayWire.Request req){
         long now=clock.getAsLong();expire();
         Peer p=peers.get(id);
+        long window=now;int requests=1;
         if(p==null){
             if(peers.size()>=MAX_PEERS)return null;
+            if(publicMode){
+                if(now-admissionWindow>=1000){admissionWindow=now;admissions=0;}
+                if(admissions>=16)return null;
+                admissions++;
+            }
             rooms.connect(id,req.name());
+        }else if(publicMode&&now-p.window()<5000){
+            if(p.requests()>=20)return null;
+            window=p.window();requests=p.requests()+1;
         }
         if(p==null||p.premium()!=req.premium())rooms.execute(id,Command.of(Action.CAPABILITY).flag(req.premium()));
-        peers.put(id,new Peer(now,req.premium()));
+        peers.put(id,new Peer(now,req.premium(),window,requests));
         Command c=req.command();
         // The capability field and explicit command must agree; one identity cannot act for another.
         if(c.action()==Action.CAPABILITY)c=Command.of(Action.CAPABILITY).flag(req.premium());
@@ -93,11 +108,14 @@ public final class RoomRelay implements AutoCloseable {
     }
     @Override public void close(){server.stop(0);ticker.shutdownNow();http.shutdownNow();}
     public static void main(String[] args)throws Exception{
-        int port=args.length==0?8788:Integer.parseInt(args[0]);
-        String key=System.getenv("SPOTIFY_ROOM_RELAY_KEY");
-        if(key==null||key.length()<16)throw new IllegalArgumentException("Set SPOTIFY_ROOM_RELAY_KEY (at least 16 characters).");
-        RoomRelay service=new RoomRelay(new InetSocketAddress("127.0.0.1",port),key,Path.of("spotify-room-bans.txt"));
+        String environmentPort=System.getenv("PORT");
+        int port=args.length>0?Integer.parseInt(args[0]):environmentPort==null?8788:Integer.parseInt(environmentPort);
+        boolean publiclyHosted="true".equalsIgnoreCase(System.getenv("SPOTIFY_ROOM_PUBLIC"));
+        String key=publiclyHosted?"":System.getenv("SPOTIFY_ROOM_RELAY_KEY");
+        if(!publiclyHosted&&(key==null||key.length()<16))throw new IllegalArgumentException("Set SPOTIFY_ROOM_RELAY_KEY (at least 16 characters).");
+        RoomRelay service=new RoomRelay(new InetSocketAddress(publiclyHosted?"0.0.0.0":"127.0.0.1",port),key,
+                Path.of("spotify-room-bans.txt"),()->System.nanoTime()/1_000_000,publiclyHosted);
         Runtime.getRuntime().addShutdownHook(new Thread(service::close));service.start();
-        System.out.println("Music rooms relay listening on loopback port "+service.port()+"; use an HTTPS reverse proxy.");
+        System.out.println("Music rooms coordinator listening on port "+service.port()+"; HTTPS termination required for public deployment.");
     }
 }

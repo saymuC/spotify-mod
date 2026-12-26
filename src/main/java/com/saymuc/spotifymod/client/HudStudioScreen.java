@@ -34,7 +34,7 @@ final class HudStudioScreen extends Screen {
     private boolean movingParent;
     private boolean dirty;
     private long lastSave;
-    private Button paletteButton,shortcutToggle;
+    private Button paletteButton,shortcutToggle,textMinus,textPlus;
     private int side,canvasX,canvasY,canvasW,canvasH;
 
     HudStudioScreen(Screen parent) { super(Component.literal("Editor do miniplayer")); this.parent=parent; }
@@ -69,12 +69,16 @@ final class HudStudioScreen extends Screen {
         background=colorField(inspectorY+21,true);
         transparent=addRenderableWidget(Button.builder(Component.empty(),b->{
             popup=null;draft=draft.withColor(selected,true,0);changed(true);refreshColors();
-        }).bounds(canvasX+Math.min(150,Math.max(0,canvasW-84)),inspectorY+60,Math.min(85,canvasW),13).build());
+        }).bounds(canvasX+Math.max(0,canvasW-85),inspectorY+42,Math.min(85,canvasW),18).build());
         shortcutToggle=addRenderableWidget(Button.builder(Component.empty(),b->{
             if(selected==null)store.update(p->p.withShortcutLabels(!p.shortcutLabelsEnabled()));
             else if(selected.hasShortcut()){draft=draft.withShortcutLabel(selected,!draft.shortcutLabel(selected));changed(true);}
             refresh();
-        }).bounds(canvasX,inspectorY+42,Math.min(145,canvasW),18).build());
+        }).bounds(canvasX,inspectorY+42,Math.max(1,Math.min(145,canvasW-89)),18).build());
+        textMinus=addRenderableWidget(Button.builder(Component.literal("− Texto"),b->changeText(-.1))
+                .bounds(canvasX,inspectorY+63,Math.min(68,canvasW/2),15).build());
+        textPlus=addRenderableWidget(Button.builder(Component.literal("+ Texto"),b->changeText(.1))
+                .bounds(canvasX+Math.min(72,canvasW/2),inspectorY+63,Math.min(68,canvasW/2),15).build());
         if(draft.format()==PlayerPreferences.Format.CUSTOM){
             EditBox name=new EditBox(font,width/2-65,1,130,15,Component.literal("Nome do formato"));
             name.setMaxLength(40);name.setValue(draft.name());
@@ -82,6 +86,9 @@ final class HudStudioScreen extends Screen {
             addRenderableWidget(name);
         }
         refresh();
+    }
+    private void changeText(double delta){
+        draft=PanelLayout.resizeText(draft,selected,delta);changed(true);refresh();
     }
     private EditBox colorField(int y,boolean bg) {
         EditBox field=new EditBox(font,fieldX,y,fieldW,18,Component.literal(bg?"Fundo HEX":"Cor HEX"));
@@ -152,6 +159,14 @@ final class HudStudioScreen extends Screen {
         boolean enabled=selected==null?store.get().shortcutLabelsEnabled():draft.shortcutLabel(selected);
         shortcutToggle.setMessage(Component.literal((selected==null?"Rótulos globais: ":"Rótulo da tecla: ")+(enabled?"Sim":"Não")));
         shortcutToggle.setTooltip(Tooltip.create(Component.literal(selected==null?"Oculta ou mostra todos os rótulos":"Apenas este botão; a preferência global tem prioridade.")));
+        boolean text=selected!=null&&selected.hasText();
+        textMinus.visible=textPlus.visible=text;
+        textMinus.active=text&&t.box(selected).textScale()>HudProfile.Box.MIN_TEXT_SCALE+.001;
+        textPlus.active=text&&t.box(selected).textScale()<HudProfile.Box.MAX_TEXT_SCALE-.001;
+        if(text){
+            String label="Tamanho do texto: "+Math.round(t.box(selected).textScale()*100)+"%";
+            textMinus.setTooltip(Tooltip.create(Component.literal(label)));textPlus.setTooltip(Tooltip.create(Component.literal(label)));
+        }
         refreshColors();
     }
     private void toggle(Element e) {
@@ -214,7 +229,7 @@ final class HudStudioScreen extends Screen {
         int messageX=canvasX+canvasW/2;
         String name=draft.emoji()+" "+draft.name()+" · "+(selected==null?"Painel":selected.label);
         g.drawCenteredString(font,font.plainSubstrByWidth(name,canvasW-4),messageX,inspectorY-11,0xFFF5F7F8);
-        g.drawString(font,font.plainSubstrByWidth(selected==null?"Destaque":"Cor / ícone",fieldX-canvasX-12),canvasX,inspectorY+5,0xFFD3DEE4,false);
+        g.drawString(font,font.plainSubstrByWidth(selected==null?"Destaque":"Texto",fieldX-canvasX-12),canvasX,inspectorY+5,0xFFD3DEE4,false);
         g.drawString(font,"Fundo",canvasX,inspectorY+26,0xFFD3DEE4,false);
         if(fieldX-canvasX>45){g.fill(fieldX-9,inspectorY+3,fieldX-2,inspectorY+15,color(false));g.fill(fieldX-9,inspectorY+24,fieldX-2,inspectorY+36,color(true));}
         if(selected==null&&draft.format()==PlayerPreferences.Format.SIMPLE&&draft.colors().override(null,true)==null)

@@ -71,7 +71,7 @@ final class HudProfileJson {
     }
     private static java.util.Map<HudProfile.Element,HudProfile.Box> boxes(java.util.Map<HudProfile.Element,HudProfile.Box> source){
         var result=new java.util.EnumMap<HudProfile.Element,HudProfile.Box>(HudProfile.Element.class);
-        if(source!=null)source.forEach((e,b)->{if(e!=null&&b!=null)result.put(e,new HudProfile.Box(b.x(),b.y(),b.w(),b.h(),b.visible()));});
+        if(source!=null)source.forEach((e,b)->{if(e!=null&&b!=null)result.put(e,new HudProfile.Box(b.x(),b.y(),b.w(),b.h(),b.visible(),b.textScale()));});
         return result;
     }
     private static HudProfile.Colors colors(HudProfile.Colors c){
@@ -87,6 +87,11 @@ final class HudProfileJson {
             for(String f:new String[]{"x","y","w","h"}) {
                 var v=box.get(f); if(v==null || !v.isJsonPrimitive() || !v.getAsJsonPrimitive().isNumber() || !Double.isFinite(v.getAsDouble()))
                     throw new IllegalArgumentException(f);
+            }
+            if(box.has("textScale")){
+                var v=box.get("textScale");
+                if(!v.isJsonPrimitive()||!v.getAsJsonPrimitive().isNumber()||!Double.isFinite(v.getAsDouble())||v.getAsDouble()<=0)
+                    throw new IllegalArgumentException("textScale");
             }
             if(box.get("visible")==null || !box.get("visible").isJsonPrimitive() || !box.get("visible").getAsJsonPrimitive().isBoolean())
                 throw new IllegalArgumentException("visible");
@@ -130,3 +135,4 @@ final class HudProfileJson {
         } catch(RuntimeException ex) { return fallback; }
     }
 }
+

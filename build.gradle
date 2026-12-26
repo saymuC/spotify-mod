@@ -59,18 +59,27 @@ tasks.named('test') {
 processResources {
     def managedAudio = providers.gradleProperty('roomAudioEndpoint').orElse('')
     inputs.property 'roomAudioEndpoint', managedAudio
+    def coordinator = providers.gradleProperty('roomCoordinatorUrl').orElse('')
+    inputs.property 'roomCoordinatorUrl', coordinator
     doLast {
         def endpoint = managedAudio.get().trim()
+        def coordinatorUrl = coordinator.get().trim()
+        def properties = new Properties()
         if (!endpoint.isEmpty()) {
             def uri = new URI(endpoint)
             if (uri.scheme != 'https' || !uri.host || uri.userInfo || uri.rawQuery || uri.fragment || !uri.rawPath)
                 throw new GradleException('roomAudioEndpoint must be an HTTPS endpoint without credentials or query')
-            def properties = new Properties()
             properties.setProperty('audio.endpoint', endpoint)
-            new File(destinationDir, 'spotify-room-defaults.properties').withOutputStream { properties.store(it, null) }
-        } else {
-            new File(destinationDir, 'spotify-room-defaults.properties').delete()
         }
+        if (!coordinatorUrl.isEmpty()) {
+            def uri = new URI(coordinatorUrl)
+            if (uri.scheme != 'https' || !uri.host || uri.userInfo || uri.rawQuery || uri.fragment || !(uri.rawPath in ['', '/']))
+                throw new GradleException('roomCoordinatorUrl must be a public HTTPS origin without path or credentials')
+            properties.setProperty('coordinator.url', coordinatorUrl)
+        }
+        def defaults = new File(destinationDir, 'spotify-room-defaults.properties')
+        if (!properties.isEmpty()) defaults.withOutputStream { properties.store(it, null) }
+        else defaults.delete()
     }
 
 	inputs.property "version", project.version

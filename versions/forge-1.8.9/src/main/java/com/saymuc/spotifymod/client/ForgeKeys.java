@@ -32,11 +32,12 @@ final class ForgeKeys {
             case Keyboard.KEY_ADD:return "+";case Keyboard.KEY_EQUALS:return "=";
             case Keyboard.KEY_SUBTRACT:case Keyboard.KEY_MINUS:return "-";
             case Keyboard.KEY_DECIMAL:case Keyboard.KEY_PERIOD:return ".";
+            case Keyboard.KEY_NUMPADENTER:return "↵";case Keyboard.KEY_DIVIDE:return "/";case Keyboard.KEY_MULTIPLY:return "*";
             default:
                 if(code<0)return "M"+(code+101);
                 String name=Keyboard.getKeyName(code);
                 if(name==null)return "?";
-                if(name.length()==7&&name.startsWith("NUMPAD")&&Character.isDigit(name.charAt(6)))return "N"+name.charAt(6);
+                if(name.length()==7&&name.startsWith("NUMPAD")&&Character.isDigit(name.charAt(6)))return name.substring(6);
                 return name;
         }
     }

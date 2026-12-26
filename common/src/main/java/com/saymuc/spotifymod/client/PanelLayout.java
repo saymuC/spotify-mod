@@ -88,6 +88,18 @@ final class PanelLayout {
     }
     static Template template(PlayerPreferences.Format f) { return PRESETS[f.ordinal()]; }
 
+    /** Text size is per format and element. Grow the normalized box around its anchor,
+     * bounded by the panel; long strings still wrap/page or fit inside the resulting box. */
+    static HudProfile resizeText(HudProfile profile,Element element,double delta){
+        if(element==null||!element.hasText())return profile;
+        var old=template(profile).box(element);
+        double next=HudProfile.bounded(old.textScale()+delta,HudProfile.Box.MIN_TEXT_SCALE,HudProfile.Box.MAX_TEXT_SCALE,1);
+        if(Math.abs(next-old.textScale())<.000001)return profile;
+        double ratio=next/old.textScale();
+        double w=Math.max(.06,Math.min(1,old.w()*ratio)),h=Math.max(.045,Math.min(1,old.h()*ratio));
+        var box=new HudProfile.Box(old.x(),old.y(),w,h,old.visible(),next);
+        return profile.withBox(element,fitBox(profile,element,box));
+    }
     /** New elements seek the nearest free slot; existing hidden elements retain saved coordinates. */
     static HudProfile.Box showBox(HudProfile profile,Element element) {
         var t=template(profile);var b=t.box(element).shown(true);
@@ -145,3 +157,4 @@ final class PanelLayout {
         return new Placement(t,mx+pos.x()*tx,my+pos.y()*ty,scale,tx,ty,mx,my);
     }
 }
+

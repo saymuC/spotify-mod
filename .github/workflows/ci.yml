@@ -34,6 +34,7 @@ jobs:
   build:
     needs: room-native
     env:
+      ORG_GRADLE_PROJECT_roomCoordinatorUrl: ${{ vars.ROOM_COORDINATOR_URL }}
       ORG_GRADLE_PROJECT_bundledRoomFfmpegDir: ${{ github.workspace }}/room-native
     strategy:
       fail-fast: false
@@ -94,6 +95,7 @@ jobs:
   client-smoke:
     needs: room-native
     env:
+      ORG_GRADLE_PROJECT_roomCoordinatorUrl: ${{ vars.ROOM_COORDINATOR_URL }}
       ORG_GRADLE_PROJECT_bundledRoomFfmpegDir: ${{ github.workspace }}/room-native
     # The same commit also emits a push event; run the expensive graphical client only for PRs/manual runs.
     if: github.event_name != 'push'
@@ -132,6 +134,7 @@ jobs:
   legacy-build:
     needs: room-native
     env:
+      ORG_GRADLE_PROJECT_roomCoordinatorUrl: ${{ vars.ROOM_COORDINATOR_URL }}
       ORG_GRADLE_PROJECT_bundledRoomFfmpegDir: ${{ github.workspace }}/room-native
     runs-on: ubuntu-latest
     timeout-minutes: 30

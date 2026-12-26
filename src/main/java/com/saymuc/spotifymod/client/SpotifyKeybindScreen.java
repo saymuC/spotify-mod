@@ -54,7 +54,7 @@ final class SpotifyKeybindScreen extends Screen {
             if (keyButtons[i] == null) continue;
             SpotifyKeys.Action action = ACTIONS[page * PAGE_SIZE + i];
             Component label = selected == action ? Component.literal("> ... <").withStyle(ChatFormatting.YELLOW)
-                    : action.mapping.getTranslatedKeyMessage();
+                    : Component.literal(SpotifyKeys.shortLabel(action));
             if (selected != action && SpotifyKeys.conflict(minecraft, action))
                 label = label.copy().withStyle(ChatFormatting.RED);
             keyButtons[i].setMessage(label);

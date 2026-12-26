@@ -41,11 +41,10 @@ final class PartyClient {
     private static long now(){return System.nanoTime()/1_000_000;}
     boolean available(){return ClientPlatform.get().inWorld()&&(relay.configured()||ClientPlatform.get().nativeRooms());}
     boolean viaRelay(){return relay.configured();}
-    String relayUrl(){return relay.url();}
     String relayMessage(){return relayMessage;}
-    void configureRelay(String url,String key)throws java.io.IOException {
+    void configureRelayFixture(String url,String key)throws java.io.IOException {
         if(active())throw new IllegalArgumentException("Saia da sala antes de trocar o transporte.");
-        relay.configure(url,key);reset();
+        relay.fixture(url,key);reset();
     }
     private String playerName(){return ClientPlatform.get().playerName();}
     private void relayReceive(RelayWire.Response response){

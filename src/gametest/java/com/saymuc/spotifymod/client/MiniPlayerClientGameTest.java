@@ -474,6 +474,8 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
     /** Real Fabric client/server payload round trips in the integrated Minecraft world.
      * Spotify audio is intentionally not used; the track data is synthetic. */
     private static void testRoomNetwork(ClientGameTestContext context){
+        context.runOnClient(client->{try{PartyClient.get().configureRelayFixture("","");}
+            catch(java.io.IOException e){throw new AssertionError(e);}});
         // This test deliberately creates an offline host without real Spotify capability.
         // Prevent automatic external metadata discovery for its fabricated track IDs.
         var previous=context.computeOnClient(client->{
@@ -637,7 +639,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                         coverField.set(SpotifyModClient.spotify(),fixtureCover);
                         SpotifyModClient.preferences().update(p->p.withLyrics(true));
                         audioField.set(PartyClient.get(),fixturePlayback);endpointField.set(PartyClient.get(),new RoomAudioResolver(java.util.List.of(authorized)));
-                        PartyClient.get().configureRelay(endpoint,key);PartyClient.get().open(null);
+                        PartyClient.get().configureRelayFixture(endpoint,key);PartyClient.get().open(null);
                     }
                     catch(java.io.IOException|ReflectiveOperationException e){throw new AssertionError(e);}
                 });
@@ -681,7 +683,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 check(heard.get()==afterLeave,"Audio continued outside room");
                 context.runOnClient(client->check(!SpotifyModClient.spotify().lyrics().uri().equals(uri),"Guest lyrics remained outside room"));
                 context.runOnClient(client->{
-                    try{PartyClient.get().configureRelay("","");client.setScreen(null);}
+                    try{PartyClient.get().configureRelayFixture("","");client.setScreen(null);}
                     catch(java.io.IOException e){throw new AssertionError(e);}
                 });
             }

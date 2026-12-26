@@ -10,7 +10,8 @@ import java.util.function.LongSupplier;
 
 /** Zero-configuration discovery restricted to an exact MusicBrainz recording relationship
  * and a Commons MP3 explicitly marked public domain or CC0, with matching duration.
- * Never uses fuzzy title searches, arbitrary media URLs, or commercial audio providers. */
+ * Metadata searches can propose candidates, but an exact Spotify recording relationship is required.
+ * Never uses arbitrary media URLs or commercial audio providers. */
 final class RoomOpenCatalog implements RoomAudioSource {
     private static final String MB="https://musicbrainz.org/ws/2/", COMMONS="https://commons.wikimedia.org/w/api.php";
     private static final String AGENT="Spotify-Mod-Room-Audio/0.1 (https://github.com/saymuC/spotify-mod)";
@@ -51,17 +52,23 @@ final class RoomOpenCatalog implements RoomAudioSource {
     private Optional<Match> discover(Track track)throws IOException{
         String spotify="https://open.spotify.com/track/"+track.uri().substring("spotify:track:".length());
         JsonObject link=transport.json(URI.create(MB+"url?resource="+encode(spotify)+"&inc=recording-rels&fmt=json"));
-        if(link==null||!spotify.equals(string(link,"resource")))return Optional.empty();
+        if(link!=null&&!spotify.equals(string(link,"resource")))return Optional.empty();
         Set<String> recordings=new LinkedHashSet<>();
-        for(JsonElement item:array(link,"relations")){
+        for(JsonElement item:array(object(link),"relations")){
             JsonObject rel=object(item),rec=object(rel.get("recording"));
             String id=string(rec,"id");
             if("recording".equals(string(rel,"target-type"))&&!ended(rel)&&id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))recordings.add(id);
         }
-        if(recordings.size()!=1)return Optional.empty();
-        String id=recordings.iterator().next();
-        JsonObject recording=transport.json(URI.create(MB+"recording/"+id+"?inc=url-rels&fmt=json"));
-        if(recording==null||!id.equals(string(recording,"id"))||!durationMatches(number(recording,"length"),track.durationMs()))return Optional.empty();
+        if(recordings.size()>1)return Optional.empty();
+        JsonObject recording;
+        if(recordings.isEmpty()){
+            // Metadata search is only a discovery hint, never proof of recording identity.
+            recording=searchRecording(track,spotify);
+        }else{
+            String id=recordings.iterator().next();
+            recording=recording(id,track);
+        }
+        if(recording==null)return Optional.empty();
         // At most one distinct eligible file; never guess between versions or alternatives.
         Set<String> titles=new LinkedHashSet<>();
         for(JsonElement item:array(recording,"relations")){
@@ -84,6 +91,45 @@ final class RoomOpenCatalog implements RoomAudioSource {
         URI url=uri(string(info,"url"));
         if(!validMedia(url,title))return Optional.empty();
         return Optional.of(new Match(url,size));
+    }
+    private JsonObject recording(String id,Track track)throws IOException{
+        JsonObject found=transport.json(URI.create(MB+"recording/"+id+"?inc=url-rels&fmt=json"));
+        return found!=null&&id.equals(string(found,"id"))&&durationMatches(number(found,"length"),track.durationMs())?found:null;
+    }
+    private JsonObject searchRecording(Track track,String spotify)throws IOException{
+        String title=queryTerm(track.title()),artist=queryTerm(track.artist());
+        if(title.isEmpty()||artist.isEmpty())return null;
+        String query="recording:"+title+" AND artist:"+artist;
+        JsonObject hits=transport.json(URI.create(MB+"recording?query="+encode(query)+"&limit=5&fmt=json"));
+        if(hits==null)return null;
+        // Prioritize duration-compatible candidates in the provider ranking. Validate at most
+        // two. If both confirm the track ID, reject ambiguous identity instead of guessing.
+        Set<String> ids=new LinkedHashSet<>();
+        for(JsonElement item:array(hits,"recordings")){
+            var hit=object(item);String id=string(hit,"id");
+            if(id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")&&durationMatches(number(hit,"length"),track.durationMs()))ids.add(id);
+            if(ids.size()>=2)break;
+        }
+        JsonObject verified=null;
+        for(String id:ids){
+            JsonObject candidate=recording(id,track);
+            if(candidate==null)continue;
+            boolean exact=false;
+            for(JsonElement item:array(candidate,"relations")){
+                var rel=object(item);
+                if(!ended(rel)&&"url".equals(string(rel,"target-type"))&&spotify.equals(string(object(rel.get("url")),"resource"))){exact=true;break;}
+            }
+            if(exact){if(verified!=null)return null;verified=candidate;}
+        }
+        return verified;
+    }
+    private static String queryTerm(String term){
+        if(term==null)return "";
+        String clean=term.codePoints().filter(c->!Character.isISOControl(c)).limit(120)
+                .collect(StringBuilder::new,StringBuilder::appendCodePoint,StringBuilder::append).toString().strip();
+        if(clean.isEmpty())return "";
+        // Inside a quoted Lucene phrase only backslash and quote need escaping.
+        return "\""+clean.replace("\\","\\\\").replace("\"","\\\"")+"\"";
     }
     private static String normalizeTitle(String title){return title.replace('_',' ');}
     private static String commonsTitle(String value){

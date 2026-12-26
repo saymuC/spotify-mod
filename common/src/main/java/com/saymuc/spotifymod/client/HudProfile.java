@@ -36,6 +36,7 @@ record HudProfile(String id, String name, String emoji, PlayerPreferences.Format
         LYRICS("Letra / volume"), PROGRESS("Progresso"), INDICATOR("Barras animadas");
         final String label;
         Element(String label) { this.label = label; }
+        boolean hasText(){return this==TITLE||this==ARTIST||this==LYRICS||this==PROGRESS||hasShortcut();}
         boolean hasShortcut(){return switch(this){case PREVIOUS,PLAY,NEXT,VOLUME_DOWN,VOLUME_UP,LYRICS_BUTTON->true;default->false;};}
     }
     enum Palette {
@@ -82,14 +83,18 @@ record HudProfile(String id, String name, String emoji, PlayerPreferences.Format
         }
         static String hex(int color) { return String.format(java.util.Locale.ROOT,"#%06X",color&0xFFFFFF); }
     }
-    record Box(double x, double y, double w, double h, boolean visible) {
+    record Box(double x, double y, double w, double h, boolean visible, double textScale) {
+        static final double MIN_TEXT_SCALE=.5, MAX_TEXT_SCALE=2;
+        Box(double x,double y,double w,double h,boolean visible){this(x,y,w,h,visible,1);}
         Box {
             w = bounded(w, .06, 1, .2); h = bounded(h, .045, 1, .1);
             x = bounded(x, 0, 1-w, 0); y = bounded(y, 0, 1-h, 0);
+            textScale=bounded(textScale>0?textScale:1,MIN_TEXT_SCALE,MAX_TEXT_SCALE,1);
         }
-        Box move(double x,double y) { return new Box(x,y,w,h,visible); }
-        Box resize(double w,double h) { return new Box(x,y,Math.min(w,1-x),Math.min(h,1-y),visible); }
-        Box shown(boolean value) { return new Box(x,y,w,h,value); }
+        Box move(double x,double y) { return new Box(x,y,w,h,visible,textScale); }
+        Box resize(double w,double h) { return new Box(x,y,Math.min(w,1-x),Math.min(h,1-y),visible,textScale); }
+        Box withTextScale(double value){return new Box(x,y,w,h,visible,value);}
+        Box shown(boolean value) { return new Box(x,y,w,h,value,textScale); }
     }
     HudProfile {
         if (id == null || !id.matches("[A-Za-z0-9_-]{1,64}")) id = UUID.randomUUID().toString();
@@ -153,3 +158,4 @@ record HudProfile(String id, String name, String emoji, PlayerPreferences.Format
     HudProfile withCanvas(int w,int h){return new HudProfile(id,name,emoji,format,scale,palette,elements,colors,savedFormats,new Canvas(w,h),hiddenShortcutLabels);}
     HudProfile resetLayout() { return new HudProfile(id,name,emoji,format,scale,palette,Map.of(),colors,savedFormats,canvas,hiddenShortcutLabels); }
 }
+
