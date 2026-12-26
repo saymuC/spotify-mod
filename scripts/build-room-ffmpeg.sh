@@ -17,7 +17,9 @@ src="$work/ffmpeg-$version"
 mkdir build && cd build
 opts=(--disable-everything --disable-autodetect --disable-network --disable-doc
       --disable-ffplay --disable-ffprobe --disable-avdevice --disable-swscale
-      --enable-decoder=mp3,mp3float --enable-demuxer=mp3 --enable-encoder=pcm_s16le
+      --enable-decoder=mp3,mp3float,aac,opus,vorbis,flac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le
+      --enable-demuxer=mp3,mov,matroska,ogg,wav,flac,aac --enable-parser=aac,opus,vorbis,flac,mpegaudio
+      --enable-encoder=pcm_s16le
       --enable-muxer=pcm_s16le --enable-protocol=pipe --enable-filter=aresample,aformat,anull
       --disable-x86asm)
 name=ffmpeg
@@ -52,3 +54,4 @@ cp "$src/COPYING.LGPLv2.1" "$out/spotify-room-native/ffmpeg/COPYING.LGPLv2.1"
 printf 'FFmpeg %s (LGPL 2.1 or later). Copyright the FFmpeg developers.\nSource: https://ffmpeg.org/releases/ffmpeg-%s.tar.xz\nSHA-256: %s\nBuild recipe: scripts/build-room-ffmpeg.sh in the spotify-mod source repository.\n' \
     "$version" "$version" "$sha" > "$out/spotify-room-native/ffmpeg/NOTICE.txt"
 cp "$root/scripts/build-room-ffmpeg.sh" "$out/spotify-room-native/ffmpeg/build-room-ffmpeg.sh"
+

@@ -91,6 +91,20 @@ public final class RoomAudioPipelineChecks {
         engine=new RoomAudioEngine(a,in->{throw new IOException("decoder setup");},in->decoder(false,fallbackClosed));
         try(var d=engine.open(target(),0).decoder()){check(d.next()!=null,"fallback on decoder setup error");}
         check(a.requests.get()==fallbackRequests+2,"setup failure reopens source once");
+        // Extracted containers use FFmpeg immediately and are never re-opened as MP3.
+        AtomicInteger containerOpens=new AtomicInteger(),containerCloses=new AtomicInteger();
+        RoomAudioSource containerSource=new RoomAudioSource(){
+            public boolean configured(){return true;}
+            public Media open(Track t,long p){
+                containerOpens.incrementAndGet();
+                return new Media(){public InputStream input(){return new ByteArrayInputStream(new byte[]{1});}
+                    public long startMs(){return 0;}public boolean requiresContainerDecoder(){return true;}
+                    public void close(){containerCloses.incrementAndGet();}};
+            }
+        };
+        var containerEngine=new RoomAudioEngine(containerSource,in->{throw new AssertionError("MP3-only codec invoked");},in->decoder(false,new AtomicInteger()));
+        try(var d=containerEngine.open(target(),0).decoder()){check(d.next()!=null&&d.next()==null,"container route");}
+        check(containerOpens.get()==1&&containerCloses.get()==1,"one extraction per container");
         // The only real-media fixture is a locally bundled synthetic sine wave, not a song.
         if(args.length>0){
             if(args.length>1){
@@ -127,7 +141,15 @@ public final class RoomAudioPipelineChecks {
             try(var d=RoomFfmpeg.decode(new ByteArrayInputStream(new byte[]{1,2,3}))){
                 try{d.next();throw new AssertionError("invalid data accepted");}catch(IOException expected){}
             }
-            System.out.println("PASS: FFmpeg pipe decode and invalid input checks");
+            for(String ext:List.of("ogg","webm","m4a","flac","wav")){
+                Path file=Path.of(args[0]).resolveSibling("room-audio-fixture."+ext);
+                try(var d=RoomFfmpeg.decode(Files.newInputStream(file))){
+                    double duration=0;int peak=0;RoomAudioPlayback.Frame frame;
+                    while((frame=d.next())!=null){duration+=frame.duration();for(int i=0;i<frame.count();i++)peak=Math.max(peak,Math.abs((int)frame.samples()[i]));}
+                    check(duration>1700&&duration<2500&&peak>100,"FFmpeg multi-format PCM: "+ext+" duration="+duration);
+                }
+            }
+            System.out.println("PASS: FFmpeg pipe decode (MP3, OGG, WebM, M4A, FLAC, WAV) and invalid input checks");
         }
         System.out.println("PASS: shared source resolver, cache and decoder fallback checks");
     }
