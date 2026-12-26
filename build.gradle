@@ -41,6 +41,12 @@ dependencies {
 	implementation "com.github.librespot-org.librespot-java:librespot-player:${project.librespot_version}"
 	include "com.github.librespot-org.librespot-java:librespot-player:${project.librespot_version}"
 
+    // Only the Lavaplayer MP3 JNI codec is used. Do not install or initialize its HTTP/source stack.
+    ['lavaplayer','lava-common','lavaplayer-natives'].each { library ->
+        implementation("dev.arbjerg:${library}:2.2.7") { transitive = false }
+        include("dev.arbjerg:${library}:2.2.7") { transitive = false }
+    }
+
 	// Unit tests for the pure, game-free helpers (Lyrics parsing, TextWrap, Playhead, URI parsing).
 	testImplementation 'org.junit.jupiter:junit-jupiter:5.11.3'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.3'
@@ -109,3 +115,4 @@ tasks.register('relayJar', Jar) {
 tasks.named('build') { dependsOn tasks.named('relayJar') }
 
 apply from: 'gradle/room-ffmpeg.gradle'
+

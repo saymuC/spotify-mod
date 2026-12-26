@@ -6,10 +6,11 @@ if (bundledRoomFfmpegDir.isPresent()) {
     tasks.named('processResources') {
         from(nativeRoot)
         doFirst {
-            ['linux-x86_64/ffmpeg','windows-x86_64/ffmpeg.exe'].each { name ->
-                def binary = new File(nativeRoot, "spotify-room-native/ffmpeg/${name}")
+            ['ffmpeg/linux-x86_64/ffmpeg','ffmpeg/windows-x86_64/ffmpeg.exe',
+             'yt-dlp/linux-x86_64/yt-dlp','yt-dlp/windows-x86_64/yt-dlp.exe'].each { name ->
+                def binary = new File(nativeRoot, "spotify-room-native/${name}")
                 if (!binary.isFile() || !new File(binary.path + '.sha256').isFile())
-                    throw new GradleException("Missing bundled FFmpeg resource: ${name}")
+                    throw new GradleException("Missing bundled room tool resource: ${name}")
             }
         }
     }
@@ -17,10 +18,15 @@ if (bundledRoomFfmpegDir.isPresent()) {
         dependsOn tasks.named('remapJar')
         doLast {
             new java.util.zip.ZipFile(tasks.named('remapJar').get().archiveFile.get().asFile).withCloseable { zip ->
-                ['linux-x86_64/ffmpeg','windows-x86_64/ffmpeg.exe'].each { name ->
-                    def path = "spotify-room-native/ffmpeg/${name}"
+                ['ffmpeg/linux-x86_64/ffmpeg','ffmpeg/windows-x86_64/ffmpeg.exe',
+             'yt-dlp/linux-x86_64/yt-dlp','yt-dlp/windows-x86_64/yt-dlp.exe'].each { name ->
+                    def path = "spotify-room-native/${name}"
                     if (zip.getEntry(path) == null || zip.getEntry(path + '.sha256') == null)
-                        throw new GradleException("FFmpeg missing from final JAR: ${path}")
+                        throw new GradleException("Room tool missing from final JAR: ${path}")
+                }
+                ['LICENSE','THIRD_PARTY_LICENSES.txt','NOTICE.txt'].each { name ->
+                    if (zip.getEntry("spotify-room-native/yt-dlp/${name}") == null)
+                        throw new GradleException("Extractor notice missing: ${name}")
                 }
                 if (zip.getEntry('spotify-room-native/ffmpeg/COPYING.LGPLv2.1') == null)
                     throw new GradleException('FFmpeg license missing from final JAR')

@@ -18,14 +18,18 @@ repositories {
 loom {
     forge { pack200Provider.set(new dev.architectury.pack200.java.Pack200Adapter()) }
 }
-configurations { bundled }
-configurations.implementation.extendsFrom(configurations.bundled)
+configurations { bundled; roomLava }
+configurations.implementation.extendsFrom(configurations.bundled, configurations.roomLava)
 sourceSets.main.java.srcDir '../../common/src/main/java'
 dependencies {
     minecraft 'com.mojang:minecraft:1.8.9'
     mappings 'de.oceanlabs.mcp:mcp_stable:22-1.8.9'
     forge 'net.minecraftforge:forge:1.8.9-11.15.1.2318-1.8.9'
     bundled("com.github.librespot-org.librespot-java:librespot-player:${shared.librespot_version}") { transitive = false }
+    bundled('commons-io:commons-io:2.20.0') { transitive = false }
+    ['lavaplayer','lava-common','lavaplayer-natives'].each { library ->
+        roomLava("dev.arbjerg:${library}:2.2.7") { transitive = false }
+    }
 }
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -61,6 +65,14 @@ processResources {
 shadowJar {
     from('../../LICENSE') { rename { 'LICENSE-spotify-mod' } }
     configurations = [project.configurations.bundled]
+    // Keep the native JNI names intact; only include the codec and native loader, not
+    // Lavaplayer's unused HTTP classes or their unneeded transitive dependencies.
+    from({ project.configurations.roomLava.collect { zipTree(it) } }) {
+        include 'com/sedmelluq/discord/lavaplayer/natives/mp3/**',
+            'com/sedmelluq/discord/lavaplayer/natives/ConnectorNativeLibLoader.class',
+            'com/sedmelluq/lava/common/natives/**', 'natives/**',
+            'META-INF/LICENSE*', 'META-INF/NOTICE*'
+    }
     archiveClassifier.set('dev-bundled')
     ['com.google.gson','com.google.protobuf','okhttp3','okio','kotlin','org.slf4j',
      'org.apache.logging.log4j','org.apache.commons','com.fasterxml.jackson','org.jetbrains','org.intellij'].each {
@@ -237,3 +249,4 @@ if (providers.gradleProperty('legacySmoke').isPresent()) {
 }
 
 apply from: '../../gradle/room-ffmpeg.gradle'
+

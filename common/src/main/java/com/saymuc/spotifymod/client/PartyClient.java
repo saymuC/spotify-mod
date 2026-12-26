@@ -14,7 +14,7 @@ final class PartyClient {
     private final RoomAudioEndpoint guestEndpoint=RoomAudioEndpoint.load(ClientPlatform.get().configDir().resolve("spotify-mod/room-audio.json"));
     private final RoomAuthorizedCatalog guestCatalog=RoomAuthorizedCatalog.load(ClientPlatform.get().configDir().resolve("spotify-mod"));
     private final RoomAudioResolver guestResolver=new RoomAudioResolver(java.util.List.of(guestCatalog,guestEndpoint));
-    private final RoomAudioEngine guestEngine=new RoomAudioEngine(guestResolver,RoomMp3::decode,RoomFfmpeg::decode);
+    private final RoomAudioEngine guestEngine=new RoomAudioEngine(guestResolver,RoomLavaMp3::decode,RoomFfmpeg::decode);
     private final RoomAudioPlayback guestAudio=new RoomAudioPlayback(guestEngine::open,RoomMp3::output);
     private boolean guestMode;
     private int localVolume=20;

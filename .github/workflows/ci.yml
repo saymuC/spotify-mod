@@ -23,6 +23,8 @@ jobs:
         run: |
           bash scripts/build-room-ffmpeg.sh build/room-native linux-x86_64
           bash scripts/build-room-ffmpeg.sh build/room-native windows-x86_64
+      - name: Stage pinned standalone yt-dlp for both operating systems
+        run: bash scripts/stage-room-ytdlp.sh build/room-native
       - uses: actions/upload-artifact@v4
         with:
           name: room-native-resources
@@ -185,3 +187,4 @@ jobs:
             versions/forge-1.8.9/build/client-smoke/logs/latest.log
             versions/forge-1.8.9/build/client-smoke/crash-reports/*.txt
           if-no-files-found: warn
+

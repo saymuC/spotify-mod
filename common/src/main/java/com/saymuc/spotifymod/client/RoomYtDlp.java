@@ -13,7 +13,10 @@ final class RoomYtDlp {
     interface Launcher { Process start(List<String> arguments)throws IOException; }
     private final Launcher launcher;
     RoomYtDlp(Launcher launcher){this.launcher=launcher;}
-    static RoomYtDlp system(){return new RoomYtDlp(args->new ProcessBuilder(args).redirectError(ProcessBuilder.Redirect.DISCARD).start());}
+    static RoomYtDlp system(){return new RoomYtDlp(args->{
+        List<String> command=new ArrayList<>(args);command.set(0,RoomYtDlpBinary.command());
+        return new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    });}
     static List<String> arguments(URI approved){
         // Only request native MP3 audio, compatible with both existing stream decoders.
         return List.of("yt-dlp","--ignore-config","--no-plugin-dirs","--no-cache-dir","--no-playlist","--no-progress",
