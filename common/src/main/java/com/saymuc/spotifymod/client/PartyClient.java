@@ -13,7 +13,8 @@ final class PartyClient {
     private final RoomRelayClient relay=new RoomRelayClient();
     private final RoomAudioEndpoint guestEndpoint=RoomAudioEndpoint.load(ClientPlatform.get().configDir().resolve("spotify-mod/room-audio.json"));
     private final RoomAuthorizedCatalog guestCatalog=RoomAuthorizedCatalog.load(ClientPlatform.get().configDir().resolve("spotify-mod"));
-    private final RoomAudioResolver guestResolver=new RoomAudioResolver(java.util.List.of(guestCatalog,guestEndpoint));
+    private final RoomOpenCatalog guestOpenCatalog=new RoomOpenCatalog();
+    private final RoomAudioResolver guestResolver=new RoomAudioResolver(java.util.List.of(guestCatalog,guestEndpoint,guestOpenCatalog));
     private final RoomAudioEngine guestEngine=new RoomAudioEngine(guestResolver,RoomLavaMp3::decode,RoomFfmpeg::decode);
     private final RoomAudioPlayback guestAudio=new RoomAudioPlayback(guestEngine::open,RoomMp3::output);
     private boolean guestMode;
@@ -134,7 +135,7 @@ final class PartyClient {
         ClientPlatform.get().refreshRooms();
     }
     void reset(){
-        guestResolver.clear();
+        guestResolver.clear();guestOpenCatalog.clear();
         guestAudio.stop();guestMode=false;localCheck=0;localSequence=-1;
         UUID prior=active()?room().id():null;
         relay.reset();

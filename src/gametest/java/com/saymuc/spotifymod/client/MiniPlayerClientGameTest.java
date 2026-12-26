@@ -474,6 +474,15 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
     /** Real Fabric client/server payload round trips in the integrated Minecraft world.
      * Spotify audio is intentionally not used; the track data is synthetic. */
     private static void testRoomNetwork(ClientGameTestContext context){
+        // This test deliberately creates an offline host without real Spotify capability.
+        // Prevent automatic external metadata discovery for its fabricated track IDs.
+        var previous=context.computeOnClient(client->{
+            try{var field=PartyClient.class.getDeclaredField("guestResolver");field.setAccessible(true);
+                var old=(RoomAudioResolver)field.get(PartyClient.get());
+                field.set(PartyClient.get(),new RoomAudioResolver(java.util.List.of()));return old;
+            }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+        });
+        try{
         context.waitFor(client->PartyClient.get().available(),120);
         context.runOnClient(client->PartyClient.get().refresh());
         context.waitFor(client->PartyClient.get().snapshot()!=null,120);
@@ -534,6 +543,10 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitForScreen(null);
+        }finally{context.runOnClient(client->{
+            try{var field=PartyClient.class.getDeclaredField("guestResolver");field.setAccessible(true);field.set(PartyClient.get(),previous);}
+            catch(ReflectiveOperationException e){throw new AssertionError(e);}
+        });}
     }
 
     /** Real HTTP room transport from a running Minecraft client, independent of Fabric packets.
