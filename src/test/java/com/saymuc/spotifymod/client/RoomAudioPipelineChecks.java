@@ -87,6 +87,10 @@ public final class RoomAudioPipelineChecks {
         engine=new RoomAudioEngine(a,in->decoder(false,firstClosed),in->{fallbackOpened.incrementAndGet();return decoder(false,fallbackClosed);});
         try(var d=engine.open(target(),0).decoder()){check(d.next()!=null&&d.next()==null,"primary decoder");}
         check(fallbackOpened.get()==1,"no external process on normal path");
+        int fallbackRequests=a.requests.get();
+        engine=new RoomAudioEngine(a,in->{throw new IOException("decoder setup");},in->decoder(false,fallbackClosed));
+        try(var d=engine.open(target(),0).decoder()){check(d.next()!=null,"fallback on decoder setup error");}
+        check(a.requests.get()==fallbackRequests+2,"setup failure reopens source once");
         // The only real-media fixture is a locally bundled synthetic sine wave, not a song.
         if(args.length>0){
             if(args.length>1){
@@ -128,3 +132,4 @@ public final class RoomAudioPipelineChecks {
         System.out.println("PASS: shared source resolver, cache and decoder fallback checks");
     }
 }
+

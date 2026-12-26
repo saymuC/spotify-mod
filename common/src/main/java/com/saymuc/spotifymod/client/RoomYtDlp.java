@@ -1,0 +1,80 @@
+package com.saymuc.spotifymod.client;
+
+import java.io.*;
+import java.net.URI;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.*;
+
+/** Streaming adapter for an explicit rights-cleared catalogue URL; never searches by title or artist.
+ * No shell, cookies, plugins, playlists, downloaded media files or track-sized buffers. */
+final class RoomYtDlp {
+    private static final long MAX_BYTES=160L*1024*1024;
+    interface Launcher { Process start(List<String> arguments)throws IOException; }
+    private final Launcher launcher;
+    RoomYtDlp(Launcher launcher){this.launcher=launcher;}
+    static RoomYtDlp system(){return new RoomYtDlp(args->new ProcessBuilder(args).redirectError(ProcessBuilder.Redirect.DISCARD).start());}
+    static List<String> arguments(URI approved){
+        // Only request native MP3 audio, compatible with both existing stream decoders.
+        return List.of("yt-dlp","--ignore-config","--no-plugin-dirs","--no-cache-dir","--no-playlist","--no-progress",
+            "--socket-timeout","5","--retries","0","--fragment-retries","0","--format","bestaudio[ext=mp3]/best[ext=mp3]",
+            "--output","-","--",approved.toASCIIString());
+    }
+    RoomAudioSource.Media open(URI approved)throws IOException{
+        Process process;
+        try{process=launcher.start(arguments(approved));}
+        catch(IOException e){throw new RoomAudioPlayback.Unavailable("Extrator autorizado indisponível");}
+        try{process.getOutputStream().close();}catch(IOException e){process.destroyForcibly();throw e;}
+        return new Stream(process);
+    }
+    private static final class Stream implements RoomAudioSource.Media {
+        private final Process process;
+        private final AtomicBoolean closed=new AtomicBoolean();
+        private final AtomicLong readSince=new AtomicLong();
+        private final AtomicBoolean timedOut=new AtomicBoolean();
+        private final InputStream input;
+        private final Thread watchdog;
+        Stream(Process process){
+            this.process=process;
+            this.input=new FilterInputStream(process.getInputStream()){
+                long count;
+                private int finish(int n)throws IOException{
+                    if(n>0&&(count+=n)>MAX_BYTES){Stream.this.close();throw new IOException("Limite de áudio");}
+                    if(n<0&&!closed.get()){
+                        if(timedOut.get())throw new IOException("Tempo de extração esgotado");
+                        try{if(!process.waitFor(2,TimeUnit.SECONDS)){Stream.this.close();throw new IOException("Extrator não encerrou");}}
+                        catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}
+                        if(process.exitValue()!=0)throw new RoomAudioPlayback.Unavailable("Gravação autorizada indisponível");
+                    }
+                    return n;
+                }
+                @Override public int read()throws IOException{
+                    readSince.set(System.nanoTime());try{int n=in.read();finish(n<0?-1:1);return n;}finally{readSince.set(0);}
+                }
+                @Override public int read(byte[] data,int offset,int length)throws IOException{
+                    readSince.set(System.nanoTime());try{return finish(in.read(data,offset,length));}finally{readSince.set(0);}
+                }
+                @Override public long skip(long n)throws IOException{
+                    byte[] scratch=new byte[(int)Math.min(8192,Math.max(0,n))];long skipped=0;
+                    while(skipped<n){int r=read(scratch,0,(int)Math.min(scratch.length,n-skipped));if(r<0)break;skipped+=r;}return skipped;
+                }
+                @Override public void close()throws IOException{Stream.this.close();}
+            };
+            watchdog=new Thread(()->{
+                try{while(!closed.get()&&process.isAlive()){
+                    Thread.sleep(250);long start=readSince.get();
+                    if(start!=0&&System.nanoTime()-start>TimeUnit.SECONDS.toNanos(12)){
+                        timedOut.set(true);process.destroyForcibly();return;
+                    }
+                }}catch(InterruptedException ignored){Thread.currentThread().interrupt();}
+            },"room-yt-dlp-watchdog");watchdog.setDaemon(true);watchdog.start();
+        }
+        public InputStream input(){return input;}
+        public long startMs(){return 0;}
+        public void close()throws IOException{
+            if(closed.compareAndSet(false,true)){
+                process.destroyForcibly();watchdog.interrupt();process.getInputStream().close();process.getErrorStream().close();
+            }
+        }
+    }
+}

@@ -28,3 +28,17 @@ if (bundledRoomFfmpegDir.isPresent()) {
         }
     }
 }
+
+// One distributor-level catalogue for every client; individual guests need no setup
+// when the recordings and extractor are made available by the distributor.
+def authorizedCatalog = providers.gradleProperty('roomAuthorizedCatalog')
+if (authorizedCatalog.isPresent()) {
+    def catalog = file(authorizedCatalog.get())
+    tasks.named('processResources') {
+        from(catalog) { rename { 'spotify-room-authorized-tracks.tsv' } }
+        doFirst {
+            if (!catalog.isFile() || catalog.length() > 1024 * 1024)
+                throw new GradleException('Invalid authorized room catalogue')
+        }
+    }
+}

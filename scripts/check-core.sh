@@ -27,12 +27,16 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -
 java -cp "$out" com.saymuc.spotifymod.client.RoomAudioPlaybackChecks
 
 java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -d "$out" \
-    common/src/main/java/"$pkg"/{RoomAudioSource,RoomAudioResolver,RoomAudioEngine,RoomFfmpeg,RoomFfmpegBinary}.java \
-    src/test/java/"$pkg"/RoomAudioPipelineChecks.java
+    common/src/main/java/"$pkg"/{RoomAudioSource,RoomAudioResolver,RoomAudioEngine,RoomFfmpeg,RoomFfmpegBinary,RoomAuthorizedCatalog,RoomYtDlp}.java \
+    src/test/java/"$pkg"/{RoomAudioPipelineChecks,RoomAuthorizedCatalogChecks}.java
 if [[ -n "${ROOM_FFMPEG_RESOURCES:-}" ]]; then
     java -cp "$out:$ROOM_FFMPEG_RESOURCES" com.saymuc.spotifymod.client.RoomAudioPipelineChecks src/test/resources/room-audio-sine.mp3 bundled
+    java -cp "$out:$ROOM_FFMPEG_RESOURCES" com.saymuc.spotifymod.client.RoomAuthorizedCatalogChecks src/test/resources/room-audio-sine.mp3
 elif command -v ffmpeg >/dev/null 2>&1; then
     java -cp "$out" com.saymuc.spotifymod.client.RoomAudioPipelineChecks src/test/resources/room-audio-sine.mp3
+    java -cp "$out" com.saymuc.spotifymod.client.RoomAuthorizedCatalogChecks src/test/resources/room-audio-sine.mp3
 else
     java -cp "$out" com.saymuc.spotifymod.client.RoomAudioPipelineChecks
+    java -cp "$out" com.saymuc.spotifymod.client.RoomAuthorizedCatalogChecks
 fi
+
