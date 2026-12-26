@@ -9,7 +9,7 @@ final class LegacyHudScreen extends LegacyScreen {
     private final PreferencesStore store=ForgeSpotifyMod.prefs();
     private final HudRenderer renderer=new HudRenderer();
     private HudProfile.Element selected;
-    private boolean background=true,popup,dragging,resizing;
+    private boolean background=false,popup,dragging,resizing;
     private double startX,startY;
     private HudProfile.Box initial;
     private double hue;
@@ -26,7 +26,7 @@ final class LegacyHudScreen extends LegacyScreen {
         for(int i=elementPage*pageSize;i<Math.min(elements.length,(elementPage+1)*pageSize);i++){
             var e=elements[i];
             button((PanelLayout.template(profile()).visible(e)?"[x] ":"[ ] ")+e.label,3,y,side-5,()->{
-                selected=e;edit(p->p.withBox(e,PanelLayout.template(p).visible(e)?PanelLayout.template(p).box(e).shown(false):PanelLayout.showBox(p,e)));refresh();});
+                selected=e;background=false;popup=false;edit(p->p.withBox(e,PanelLayout.template(p).visible(e)?PanelLayout.template(p).box(e).shown(false):PanelLayout.showBox(p,e)));refresh();});
             y+=22;
         }
         button((elementPage+1)+"/"+pages+" >",3,y,side-5,()->{elementPage=(elementPage+1)%pages;refresh();});
@@ -40,6 +40,12 @@ final class LegacyHudScreen extends LegacyScreen {
         button("Voltar",cx+4*step,bottom,step-2,this::back);
         button("Fundo transparente",cx, height-60,Math.min(105,available/2),()->edit(p->p.withColor(selected,true,0)));
         button("Restaurar cor",cx+Math.min(108,available/2+2),height-60,Math.min(87,available/2-2),()->edit(p->p.withColor(selected,background,null)));
+        if(selected!=null&&selected.hasText()){
+            var minus=button("- Texto",cx,height-82,Math.min(75,available/2),()->{edit(p->PanelLayout.resizeText(p,selected,-.1));refresh();});
+            var plus=button("+ Texto",cx+Math.min(79,available/2+2),height-82,Math.min(75,available/2-2),()->{edit(p->PanelLayout.resizeText(p,selected,.1));refresh();});
+            var scale=PanelLayout.template(profile()).box(selected).textScale();
+            minus.enabled=scale>HudProfile.Box.MIN_TEXT_SCALE+.001;plus.enabled=scale<HudProfile.Box.MAX_TEXT_SCALE-.001;
+        }
         if(profile().format()==PlayerPreferences.Format.CUSTOM){
             button("Largura +",cx,25,68,()->edit(p->p.withCanvas(p.canvas().width()+12,p.canvas().height())));
             button("Largura -",cx+70,25,68,()->edit(p->p.withCanvas(p.canvas().width()-12,p.canvas().height())));
@@ -91,7 +97,7 @@ final class LegacyHudScreen extends LegacyScreen {
     @Override protected void mouseClicked(int mx,int my,int b)throws IOException{
         if(b==0&&choose(mx,my))return;
         var p=placement();if(b==0&&p.contains(mx,my)){
-            selected=p.template().elementAt(p.localX(mx),p.localY(my));
+            selected=p.template().elementAt(p.localX(mx),p.localY(my));background=false;popup=false;refresh();
             if(selected!=null){initial=p.template().box(selected);var r=p.template().rect(selected);startX=p.localX(mx);startY=p.localY(my);
                 resizing=startX>=r.x()+r.w()-5&&startY>=r.y()+r.h()-5;dragging=true;
             }return;

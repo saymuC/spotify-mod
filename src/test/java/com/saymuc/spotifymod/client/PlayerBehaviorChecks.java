@@ -13,6 +13,25 @@ public final class PlayerBehaviorChecks {
     }
     private static final PlayerPreferences D = PlayerPreferences.DEFAULT;
 
+    static void textSizing(){
+        for(var f:PlayerPreferences.Format.values()){
+            var profile=HudProfile.defaults(f,1);
+            for(var e:HudProfile.Element.values()){
+                if(!e.hasText())continue;
+                var initial=PanelLayout.template(profile).box(e);
+                var bigger=PanelLayout.resizeText(profile,e,.5);
+                var box=PanelLayout.template(bigger).box(e);
+                eq(1.5,box.textScale());check(box.w()>=initial.w()&&box.h()>=initial.h(),"Text box did not grow");
+                eq(1.5,box.move(.2,.2).textScale());eq(1.5,box.shown(false).textScale());
+                eq(1.0,PanelLayout.template(PanelLayout.resizeText(bigger,e,-.5)).box(e).textScale());
+                var other=f==PlayerPreferences.Format.WIDE?PlayerPreferences.Format.COMPACT:PlayerPreferences.Format.WIDE;
+                eq(1.5,PanelLayout.template(bigger.withFormat(other,1).withFormat(f,1)).box(e).textScale());
+                var r=PanelLayout.template(bigger).rect(e);
+                check(r.x()>=0&&r.y()>=0&&r.x()+r.w()<=PanelLayout.template(bigger).width()&&r.y()+r.h()<=PanelLayout.template(bigger).height(),"Text box escaped panel");
+            }
+        }
+    }
+
     static void elementColors() {
         var p=D.profile();
         var colors=p.withColor(HudProfile.Element.TITLE,false,HudProfile.Colors.parse("#12AB34"))
@@ -493,7 +512,7 @@ public final class PlayerBehaviorChecks {
 
     public static void main(String[] args) {
         transparentAndTransport();transportBackoffAndCancellation();storedLoginFailurePolicy();
-        shortcutLabelPreferences();connectionNoticeOrdering();autoplayRecoveryAfterOutage();transientPlaylistRetry();playlistCatalogRetainsRows();nextLyricsCache();windowAndRecovery();customCanvasAndPalette();elementColors();playlistQueue();playingIndicator();simpleFormatAndPreservation();playlistCache();
+        shortcutLabelPreferences();connectionNoticeOrdering();autoplayRecoveryAfterOutage();transientPlaylistRetry();playlistCatalogRetainsRows();nextLyricsCache();windowAndRecovery();customCanvasAndPalette();textSizing();elementColors();playlistQueue();playingIndicator();simpleFormatAndPreservation();playlistCache();
         previousPress();
         keyPressPolicy();
         preferences();
@@ -503,6 +522,7 @@ public final class PlayerBehaviorChecks {
         resizeAndText();
         long start = System.nanoTime();
         boundedGeometryPerformance();
-        System.out.printf("PASS: 24 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
+        System.out.printf("PASS: 25 player behavioral scenarios; 120,000 layouts in %.1f ms%n", (System.nanoTime() - start) / 1_000_000.0);
     }
 }
+

@@ -31,6 +31,28 @@ public final class SharedHudRendererChecks {
                 }
             }
         }
+        // Every text element keeps a bounded size and geometry when resized or moved.
+        for(var format:PlayerPreferences.Format.values()){
+            var profile=HudProfile.defaults(format,1);
+            for(var e:HudProfile.Element.values()){
+                if(!e.hasText())continue;
+                var before=PanelLayout.template(profile).box(e);
+                var bigger=PanelLayout.resizeText(profile,e,.5);
+                var box=PanelLayout.template(bigger).box(e);
+                require(Math.abs(box.textScale()-1.5)<.001,"text size was not persisted");
+                require(box.w()>=before.w()&&box.h()>=before.h(),"box did not grow");
+                require(box.move(.1,.1).textScale()==box.textScale(),"move lost text size");
+                require(box.shown(false).textScale()==box.textScale(),"hide lost text size");
+                var smaller=PanelLayout.resizeText(bigger,e,-.5);
+                require(PanelLayout.template(smaller).box(e).textScale()==1,"text size did not shrink");
+                var viewPrefs=p.withProfile(bigger);
+                Canvas sized=new Canvas(320,180);
+                renderer.draw(sized,PanelLayout.place(bigger,viewPrefs.hudPosition(),320,180),view,viewPrefs,true,true,false,-1,-1);
+                require(sized.depth==0,"sized drawing leaked transforms");
+                var other=format==PlayerPreferences.Format.WIDE?PlayerPreferences.Format.COMPACT:PlayerPreferences.Format.WIDE;
+                require(PanelLayout.template(bigger.withFormat(other,1).withFormat(format,1)).box(e).textScale()==1.5,"format switch lost text scale");
+            }
+        }
         Canvas c=new Canvas(320,180);var place=PanelLayout.place(p.profile(),p.hudPosition(),320,180);
         long start=System.nanoTime();
         for(int i=0;i<10000;i++){c.clear();renderer.draw(c,place,view,p,false,false,false,-1,-1);}
@@ -63,3 +85,4 @@ public final class SharedHudRendererChecks {
         public boolean cover(String uri,int x,int y,int size){return false;}public String keyLabel(String a){return "K";}
     }
 }
+

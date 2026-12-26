@@ -17,7 +17,7 @@ final class MusicRoomsScreen extends Screen {
     private final PartyClient party=PartyClient.get();
     private Page page;
     private Tab tab=Tab.QUEUE;
-    private boolean friendsOnly;
+    private boolean friendsOnly,lastAvailable;
     private int offset,memberOffset,x,y,w,h,listTop,listBottom,queueX;
     private String filter="",error="";
     private UUID target,knownRoom;
@@ -57,12 +57,13 @@ final class MusicRoomsScreen extends Screen {
     @Override protected void init(){
         w=Math.min(650,Math.max(1,width-12));h=Math.min(390,Math.max(1,height-12));x=(width-w)/2;y=(height-h)/2;
         listTop=y+63;listBottom=y+h-29;queueX=x+8;
-        createButton=null;guestAction=null;
+        lastAvailable=party.available();createButton=null;guestAction=null;
         visibleRooms.clear();visibleEntries.clear();visibleMembers.clear();visiblePeople.clear();
         button("×",x+w-25,y+5,20,18,this::onClose);
         if(!party.available()){
-            button("Configurar conexão",x+8,y+57,135,20,()->minecraft.setScreen(new RoomRelayScreen(parent)));
-            button("Voltar",x+w-80,y+h-24,72,18,this::onClose);return;
+            createButton=button("+ Criar sala",x+w-95,y+h-25,88,19,()->{});createButton.active=false;
+            createButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Este servidor não oferece o protocolo de salas.")));
+            button("Voltar",x+8,y+h-24,72,18,this::onClose);return;
         }
         switch(page){
             case BROWSE -> browser();
@@ -89,7 +90,6 @@ final class MusicRoomsScreen extends Screen {
         createButton.active=party.active()||party.canCreate();
         if(!party.active())createButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("É necessário Spotify Premium conectado para criar uma sala.")));
         button("Atualizar",x+7,y+h-25,62,19,party::refresh);
-        if(!party.active())button("Conexão",x+w-96,y+5,65,18,()->minecraft.setScreen(new RoomRelayScreen(parent)));
         fillDirectory();
     }
     private boolean ready(){if(party.canCreate())return true;party.notice("Para criar uma sala, conecte uma conta Spotify Premium.");return false;}
@@ -99,7 +99,8 @@ final class MusicRoomsScreen extends Screen {
     }
     private boolean refreshPending;
     @Override public void tick(){
-        if(createButton!=null)createButton.active=party.active()||party.canCreate();
+        if(lastAvailable!=party.available()){rebuildWidgets();if(party.available())party.refresh();}
+        if(createButton!=null)createButton.active=party.available()&&(party.active()||party.canCreate());
         if(guestAction!=null)guestAction.active=party.guestAudioConfigured()?party.guestAudioUnavailable():party.guestTrackAvailable();
         if(pending!=null&&System.nanoTime()-pendingSince>8_000_000_000L){pending=null;error="Sem resposta. Tente novamente.";}
         if(refreshPending){refreshPending=false;boolean focused=search!=null&&search.isFocused();rebuildWidgets();if(focused&&page==Page.BROWSE&&search!=null)setInitialFocus(search);}
@@ -294,8 +295,11 @@ final class MusicRoomsScreen extends Screen {
     @Override public void render(GuiGraphics g,int mx,int my,float delta){
         g.fill(0,0,width,height,0xB0101519);g.fill(x,y,x+w,y+h,0xFF182329);g.fill(x,y,x+w,y+1,GREEN);
         String header=switch(page){case ROOM->party.active()?party.room().name():"Salas de música";case CREATE->"Criar sala";case SETTINGS->"Configurações da sala";case JOIN->"Entrar na sala";case LEAVE->"Sair da sala";case CLOSE->"Encerrar sala";case PEOPLE->"Jogadores e amigos";case MEMBER->"Participante";case BAN->"Banir participante";case SUGGEST->"Adicionar faixa";default->"Salas de música";};
-        text(g,header,x+8,y+10,WHITE,page==Page.BROWSE&&!party.active()?w-107:w-62);
-        if(!party.available())text(g,"Serviço de salas indisponível neste servidor.",x+8,y+37,MUTED,w-16);
+        text(g,header,x+8,y+10,WHITE,w-62);
+        if(!party.available()){
+            text(g,"Este servidor não oferece salas de música.",x+8,y+37,MUTED,w-16);
+            text(g,"Entre em um servidor com suporte ao mod.",x+8,y+50,MUTED,w-16);
+        }
         else switch(page){
             case BROWSE -> {
                 if(!party.relayMessage().isBlank())text(g,party.relayMessage(),x+8,listTop+5,MUTED,w-16);

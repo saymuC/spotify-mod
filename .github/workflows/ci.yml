@@ -12,6 +12,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  coordinator-https:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify hosted room creation, guest join and playback metadata
+        run: python scripts/check-coordinator.py "$(sed -n 's/^roomCoordinatorUrl=//p' gradle.properties)"
+
   room-native:
     runs-on: ubuntu-22.04
     timeout-minutes: 20

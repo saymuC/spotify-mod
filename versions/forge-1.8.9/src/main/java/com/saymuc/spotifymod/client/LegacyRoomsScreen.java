@@ -5,7 +5,7 @@ import net.minecraft.client.gui.GuiTextField;
 import java.util.List;
 import static com.saymuc.spotifymod.party.RoomProtocol.*;
 
-/** Version-independent room protocol; the shared relay enables cross-version sessions. */
+/** Version-independent room protocol; the automatic coordinator enables cross-version sessions. */
 final class LegacyRoomsScreen extends LegacyScreen {
     private final PartyClient party=PartyClient.get();
     private GuiTextField text,pin,cap;
@@ -13,16 +13,18 @@ final class LegacyRoomsScreen extends LegacyScreen {
     private int index,tab;
     private java.util.UUID lastRoom;
     private java.util.UUID banTarget,closeTarget;
-    private boolean lastHost,lastEligible;
+    private boolean lastHost,lastEligible,lastAvailable;
     private int directoryY;
     private net.minecraft.client.gui.GuiButton guestAction;
     LegacyRoomsScreen(GuiScreen parent){super(parent);}
     void build(){
-        guestAction=null;
+        lastAvailable=party.available();guestAction=null;
         button("Voltar",width-69,4,65,this::back);
-        button("Conexão",4,4,60,()->mc.displayGuiScreen(new Relay(this)));
-        button("Pessoas",68,4,60,()->mc.displayGuiScreen(new People(this)));
-        if(!party.available())return;
+        if(!party.available()){
+            button("Criar sala",Math.max(4,width/2-55),height-42,110,()->{}).enabled=false;
+            return;
+        }
+        button("Pessoas",4,4,60,()->mc.displayGuiScreen(new People(this)));
         int x=width/2-110,y=25;
         Room r=party.room();
         if(r==null){
@@ -95,11 +97,14 @@ final class LegacyRoomsScreen extends LegacyScreen {
         super.updateScreen();
         if(guestAction!=null)guestAction.enabled=party.guestAudioConfigured()?party.guestAudioUnavailable():party.guestTrackAvailable();
         Room room=party.room();java.util.UUID id=room==null?null:room.id();
-        if(!java.util.Objects.equals(id,lastRoom)||lastHost!=party.host()||lastEligible!=party.canCreate()){lastRoom=id;lastHost=party.host();lastEligible=party.canCreate();index=tab=0;banTarget=closeTarget=null;refresh();}
+        if(lastAvailable!=party.available()||!java.util.Objects.equals(id,lastRoom)||lastHost!=party.host()||lastEligible!=party.canCreate()){lastRoom=id;lastHost=party.host();lastEligible=party.canCreate();index=tab=0;banTarget=closeTarget=null;refresh();}
     }
     void drawContent(int mx,int my,float d){
         Room r=party.room();
-        if(!party.available()){drawCenteredString(fontRendererObj,"Serviço de salas indisponível neste servidor.",width/2,height/2,0xFFFFFFFF);return;}
+        if(!party.available()){
+            label("Este servidor não oferece salas de música.",4,height/2,Math.max(1,width-8),0xFFFFFFFF);
+            return;
+        }
         if(r==null){
             if(!party.canCreate())label("Premium apenas para criar salas. PIN opcional:",width/2-110,34,220,0xFFBFC8CC);
             var dirs=directories();if(index<dirs.size()){var a=dirs.get(index);drawCenteredString(fontRendererObj,fontRendererObj.trimStringToWidth(a.name()+" ("+a.count()+"/"+a.capacity()+")",154),width/2,directoryY,0xFFFFFFFF);}
@@ -157,15 +162,5 @@ final class LegacyRoomsScreen extends LegacyScreen {
             button("Voltar",x,y+120,220,this::back);
         }
         void drawContent(int mx,int my,float d){heading("Configurações da sala");}
-    }
-    static final class Relay extends LegacyScreen{
-        GuiTextField url,key;
-        Relay(GuiScreen parent){super(parent);}
-        void build(){
-            int x=width/2-110;url=field(PartyClient.get().relayUrl(),x,32,220,512);key=field("",x,61,220,256);
-            button("Salvar relay",x,90,220,()->{try{PartyClient.get().configureRelay(url.getText(),key.getText());back();}catch(Exception e){message="Configuração inválida; verifique o endereço e a chave.";}});
-            button("Voltar",x,114,220,this::back);
-        }
-        void drawContent(int x,int y,float d){heading("Relay de salas");label("Endereço HTTPS / chave de acesso",width/2-110,19,220,0xFFFFFFFF);}
     }
 }

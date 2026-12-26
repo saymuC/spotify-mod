@@ -57,6 +57,32 @@ class RoomOpenCatalogTest {
             assertTrue(duration>1700&&duration<2500);assertTrue(peak>100);assertEquals(3,fake.jsonCalls);
         }
     }
+    @Test void rankedMetadataCandidatesRequireExactRecordingLink()throws Exception{
+        Fake f=new Fake();
+        String other="00000000-0000-0000-0000-000000000002";
+        JsonObject wrong=f.recording.deepCopy();wrong.addProperty("id",other);
+        JsonObject verified=f.recording.deepCopy();
+        JsonObject relation=parse("{\"target-type\":\"url\",\"url\":{\"resource\":\""+SPOTIFY+"\"}}");
+        verified.getAsJsonArray("relations").add(relation);
+        RoomOpenCatalog.Transport t=new RoomOpenCatalog.Transport(){
+            public JsonObject json(URI u)throws IOException{
+                if(u.getPath().equals("/ws/2/url"))return null;
+                if(u.getPath().equals("/ws/2/recording")){
+                    assertTrue(u.getQuery().contains("recording:"));assertTrue(u.getQuery().contains("artist:"));
+                    return parse("{\"recordings\":[{\"id\":\""+other+"\",\"length\":2000},{\"id\":\""+ID+"\",\"length\":2000}]}");
+                }
+                if(u.getPath().equals("/ws/2/recording/"+other))return wrong;
+                if(u.getPath().equals("/ws/2/recording/"+ID))return verified;
+                return f.json(u);
+            }
+            public RoomAudioSource.Media media(URI u,long size)throws IOException{return f.media(u,size);}
+        };
+        try(var media=new RoomOpenCatalog(t,()->0).open(TRACK,0)){assertEquals(1,f.mediaCalls);}
+        // A same-duration cover whose metadata is ranked first must not be played.
+        verified.getAsJsonArray("relations").remove(relation);
+        assertThrows(RoomAudioPlayback.Unavailable.class,()->new RoomOpenCatalog(t,()->0).open(TRACK,0));
+        assertEquals(1,f.mediaCalls);
+    }
     @Test void cc0AndNoUnverifiedMedia()throws Exception{
         Fake f=new Fake();f.license().getAsJsonObject("License").addProperty("value","cc-zero");f.license().getAsJsonObject("LicenseShortName").addProperty("value","CC0");
         JsonObject url=new JsonObject();url.addProperty("value","https://creativecommons.org/publicdomain/zero/1.0/");f.license().add("LicenseUrl",url);

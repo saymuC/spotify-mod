@@ -170,53 +170,35 @@ Use at your own risk, with your own account.
 ## Salas de música (experimental)
 
 Abra **Salas de música** pelo ESC, player ou **F7** (configurável no mod e
-nos Controles do Minecraft). O protocolo de salas v3 exige versões compatíveis.
+nos Controles do Minecraft). O protocolo de salas v6 exige versões compatíveis.
 
-### Transporte nativo e relay independente
+### Coordenação automática das salas
 
-- **Nativo:** a mesma versão do mod nos clientes e no servidor Fabric (ou mundo
-  integrado/LAN). Sem serviço extra. Fabric, sozinho, não conhece os pacotes do mod.
-- **Relay:** funciona independentemente do servidor Minecraft, inclusive vanilla,
-  desde que os jogadores instalem o mod e conectem ao mesmo relay. Não precisa
-  instalar o mod no servidor Minecraft. O relay é um serviço separado que precisa
-  estar em execução, não um serviço público já oferecido pelo projeto.
-  Em Salas de música, selecione **Configurar conexão** ou **Conexão**, informe o
-  endereço HTTPS e a chave de acesso. Desative o relay para voltar ao modo nativo.
+- A distribuição é preparada para conectar automaticamente a um coordenador HTTPS
+  público. O jogador não precisa informar endereço, chave ou instalar um servidor.
+- O endereço oficial é incorporado ao JAR de ambas as versões pelo
+  `gradle.properties`; mantenedores podem substituí-lo no build com
+  `-ProomCoordinatorUrl=https://dominio-do-servico` (sem caminho).
+  Nenhuma configuração é necessária para os jogadores. O plano gratuito pode
+  demorar para iniciar após inatividade; reinícios encerram salas em memória.
+- O coordenador recebe somente identidade aleatória por instalação, nome de exibição,
+  fila, metadados e comandos. Nunca recebe áudio nem tokens Spotify. A identidade é
+  gerada e persistida automaticamente em `config/spotify-mod/room-identity.txt`.
+  O nome Minecraft e o indicador Premium não são provas de identidade/assinatura.
+- Salas são globais entre clientes que utilizam o mesmo coordenador e são
+  temporárias. Os limites são 256 participantes simultâneos, polling de 1 s
+  durante a sala, 2 s no diretório e timeout de 15 s.
 
-O relay usa o mesmo modelo de salas, moderação e fila, com mensagens HTTP JSON
-limitadas, polling de 1 s durante a sala, 2 s na lista e timeout de 15 s.
-Só envia nome de exibição, identidade derivada por relay e metadados/comandos
-da sala — nunca áudio, tokens ou senhas Spotify. O endpoint escolhido recebe
-essas informações; use somente relay de confiança. O arquivo
-`config/spotify-mod/room-relay.json` contém chave de acesso e segredo de identidade;
-não publique nem compartilhe esse arquivo. A identidade é autenticada pelo bearer
-aleatório por endpoint, e o nome Minecraft **não** é uma identidade autenticada.
-O diretório é compartilhado por todos usuários do mesmo relay, não filtrado
-automaticamente pelo endereço Minecraft. Banimentos vinculam-se à identidade local
-e ao host e não atravessam relays; reinstalações podem criar nova identidade.
+#### Hospedagem (somente para o mantenedor do projeto)
 
-#### Executar o relay
-
-O GitHub Actions publica `spotify-room-relay.jar` separado do mod. Também pode
-gerar com `./gradlew relayJar` (Java 21+), em `build/relay/`.
-Execute no diretório de dados do serviço:
-
-```sh
-# Use uma chave aleatória, secreta, de no mínimo 16 caracteres.
-export SPOTIFY_ROOM_RELAY_KEY="SUA_CHAVE_PRIVADA_AQUI"
-java -jar spotify-room-relay.jar 8788
-```
-
-No PowerShell, use `$env:SPOTIFY_ROOM_RELAY_KEY = "SUA_CHAVE_PRIVADA_AQUI"`.
-O serviço escuta somente em 127.0.0.1. Para jogadores remotos, hospede-o em uma
-máquina acessível, atrás de um proxy HTTPS com certificado válido, limite de
-requisições, limite de corpo de pelo menos 8 KiB e timeout de corpo/resposta
-curto. Encaminhe POST /v1/room para 127.0.0.1:8788, preservando Authorization e
-X-Room-Key. Não exponha a porta HTTP diretamente nem registre cabeçalhos ou
-corpos de autorização. Compartilhe o endereço HTTPS e a chave apenas com
-participantes de confiança. HTTP é aceito pelo cliente exclusivamente em
-localhost para teste. O relay suporta até 256 sessões ativas; reiniciá-lo encerra
-salas temporárias, preservando banimentos no arquivo `spotify-room-bans.txt`.
+O `Dockerfile.coordinator` executa o serviço Java independente, com a porta
+fornecida pela plataforma (`PORT`), modo público sem chave compartilhada e
+health check `GET /healthz`. Use uma plataforma com HTTPS e limite de
+requisições/corpo na borda. O serviço limita novas identidades e requisições
+por identidade. Um único processo é necessário enquanto o estado das salas
+for em memória; reinícios encerram as salas. Um volume persistente é necessário
+para conservar banimentos. A implantação HTTPS e a URL final são requisitos
+para distribuir o JAR com salas globais realmente disponíveis.
 
 ### Reprodução nas salas
 
@@ -310,13 +292,13 @@ credenciais na URL; o endpoint é escolhido localmente, nunca por uma sala.
   troca de posição/track cancela a conexão antiga e abre na posição correta.
 - As salas mantêm somente metadados e posição Spotify, independentemente da
   fonte do convidado. Os jogadores não selecionam uma fonte durante o jogo.
-  Atualize todos os clientes e o servidor Fabric/relay: protocolo v6.
+  Atualize todos os clientes e o servidor Fabric/coordenador: protocolo v6.
 
 O Host consulta metadados das sugestões por link/URI e aplica a permissão da fila.
 O servidor é autoridade sobre capacidade, PIN, fila, aprovação, administração,
 timestamps monotônicos e reserva de reconexão. A expulsão bloqueia reentrada por
 10 s; transferência exige indicação Premium e conexão ativa; o banimento persiste
-por host e mundo (modo nativo) ou relay. Sem sucessor elegível, a sala fecha.
+por host e mundo (modo nativo) ou coordenador. Sem sucessor elegível, a sala fecha.
 No modo nativo, servidores dedicados precisam de online-mode.
 
 Os testes verificam modelo, importação de faixa, decodificação de MP3 sintético
@@ -325,7 +307,7 @@ cancelamento e cliente Minecraft com fixtures, incluindo capa, título, artista,
 letras sincronizadas e pré-busca da próxima faixa sem conta conectada. Isso não comprova reprodução
 online de um catálogo real, Spotify Premium, saída sonora de um dispositivo
 físico ou sincronização de várias pessoas pela internet. A fonte licenciada,
-a disponibilidade do relay e o mixer local precisam de validação real.
+a disponibilidade do coordenador e o mixer local precisam de validação real.
 
 ### Editor e recuperação
 
@@ -362,3 +344,4 @@ See [architecture, builds and acceptance gates](docs/multiversion.md).
 The Forge 1.8.9 port is a compatibility preview, not a published or parity-certified release.
 Distribution automation is deliberately disabled; the future target matrix is in
 [`distribution/targets.json`](distribution/targets.json).
+

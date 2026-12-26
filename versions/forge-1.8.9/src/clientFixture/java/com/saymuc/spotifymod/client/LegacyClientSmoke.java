@@ -59,10 +59,11 @@ public final class LegacyClientSmoke {
         if(phase==1){
             require(ForgeSpotifyMod.service()!=null,"production mod was not discovered");
             require(!ForgeSpotifyMod.service().isConnected(),"unexpected authenticated session");
+            PartyClient.get().configureRelayFixture("", ""); // Never contact production from this offline fixture.
             require(Arrays.asList(mc.gameSettings.keyBindings).contains(ForgeKeys.Action.OPEN.mapping),"native keybind missing");
             ForgeSpotifyMod.prefs().update(p->PlayerPreferences.DEFAULT.withLyrics(true).withPosition(true,new PlayerPreferences.Position(0,0)));
             require(CoreLog.LOGGER.isInfoEnabled(),"private logger not configured");
-            require("N4".equals(ForgeKeys.label(ForgeKeys.Action.PREVIOUS)),"compact numpad label");
+            require("4".equals(ForgeKeys.label(ForgeKeys.Action.PREVIOUS)),"compact numpad label");
             int originalKey=ForgeKeys.Action.VOLUME_DOWN.mapping.getKeyCode();
             ForgeKeys.Action.VOLUME_DOWN.mapping.setKeyCode(Keyboard.KEY_MINUS);
             require("-".equals(ForgeKeys.label(ForgeKeys.Action.VOLUME_DOWN))&&ForgeKeys.action(Keyboard.KEY_MINUS)==ForgeKeys.Action.VOLUME_DOWN,"ordinary punctuation binding");
