@@ -83,18 +83,29 @@ record HudProfile(String id, String name, String emoji, PlayerPreferences.Format
         }
         static String hex(int color) { return String.format(java.util.Locale.ROOT,"#%06X",color&0xFFFFFF); }
     }
-    record Box(double x, double y, double w, double h, boolean visible, double textScale) {
+    enum Alignment {
+        DEFAULT("Padrão"), LEFT("Esquerda"), CENTER("Centro"), RIGHT("Direita");
+        final String label;
+        Alignment(String label){this.label=label;}
+        Alignment next(){return values()[(ordinal()+1)%values().length];}
+        Alignment resolve(boolean centered){return this==DEFAULT?(centered?CENTER:LEFT):this;}
+        float offset(float available,float measured){return switch(this){case CENTER->Math.max(0,(available-measured)/2);case RIGHT->Math.max(0,available-measured);default->0;};}
+    }
+    record Box(double x, double y, double w, double h, boolean visible, double textScale, Alignment alignment) {
         static final double MIN_TEXT_SCALE=.5, MAX_TEXT_SCALE=2;
-        Box(double x,double y,double w,double h,boolean visible){this(x,y,w,h,visible,1);}
+        Box(double x,double y,double w,double h,boolean visible){this(x,y,w,h,visible,1,Alignment.DEFAULT);}
+        Box(double x,double y,double w,double h,boolean visible,double textScale){this(x,y,w,h,visible,textScale,Alignment.DEFAULT);}
         Box {
             w = bounded(w, .06, 1, .2); h = bounded(h, .045, 1, .1);
             x = bounded(x, 0, 1-w, 0); y = bounded(y, 0, 1-h, 0);
             textScale=bounded(textScale>0?textScale:1,MIN_TEXT_SCALE,MAX_TEXT_SCALE,1);
+            if(alignment==null)alignment=Alignment.DEFAULT;
         }
-        Box move(double x,double y) { return new Box(x,y,w,h,visible,textScale); }
-        Box resize(double w,double h) { return new Box(x,y,Math.min(w,1-x),Math.min(h,1-y),visible,textScale); }
-        Box withTextScale(double value){return new Box(x,y,w,h,visible,value);}
-        Box shown(boolean value) { return new Box(x,y,w,h,value,textScale); }
+        Box move(double x,double y) { return new Box(x,y,w,h,visible,textScale,alignment); }
+        Box resize(double w,double h) { return new Box(x,y,Math.min(w,1-x),Math.min(h,1-y),visible,textScale,alignment); }
+        Box withTextScale(double value){return new Box(x,y,w,h,visible,value,alignment);}
+        Box withAlignment(Alignment value){return new Box(x,y,w,h,visible,textScale,value);}
+        Box shown(boolean value) { return new Box(x,y,w,h,value,textScale,alignment); }
     }
     HudProfile {
         if (id == null || !id.matches("[A-Za-z0-9_-]{1,64}")) id = UUID.randomUUID().toString();

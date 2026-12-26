@@ -27,6 +27,7 @@ public final class RoomRelay implements AutoCloseable {
     private final ScheduledExecutorService ticker=Executors.newSingleThreadScheduledExecutor();
     private final RoomManager rooms;
     private final Map<UUID,Peer> peers=new HashMap<>();
+    private final Map<UUID,String> roomScopes=new HashMap<>();
     private final UUID epoch=UUID.randomUUID();
     private final byte[] accessKey;
     private final LongSupplier clock;
@@ -88,6 +89,18 @@ public final class RoomRelay implements AutoCloseable {
         if(c.action()==Action.CAPABILITY)c=Command.of(Action.CAPABILITY).flag(req.premium());
         String error=rooms.execute(id,c);
         Snapshot snapshot=rooms.snapshot(id,error,c.action()==Action.LIST?c.value():0,req.command().requestId());
+        if(c.action()==Action.CREATE&&error.isEmpty()&&snapshot.room()!=null)roomScopes.put(snapshot.room().id(),req.scope());
+        var knownRooms=new HashSet<UUID>();
+        for(var d:snapshot.rooms())knownRooms.add(d.id());
+        roomScopes.keySet().retainAll(knownRooms);
+        // A server list is scoped; friends and explicit invitations may cross worlds.
+        if(!req.scope().isEmpty()){
+            UUID ownRoom=snapshot.room()==null?null:snapshot.room().id();
+            var invited=new HashSet<UUID>();for(var invite:snapshot.invites())invited.add(invite.roomId());
+            var directory=snapshot.rooms().stream().map(d->d.scoped(req.scope().equals(roomScopes.get(d.id()))))
+                .filter(d->d.sameServer()||d.friend()||invited.contains(d.id())||d.id().equals(ownRoom)).toList();
+            snapshot=new Snapshot(snapshot.revision(),snapshot.room(),directory,snapshot.online(),snapshot.friends(),snapshot.invites(),snapshot.notice(),snapshot.echo(),snapshot.responseId(),snapshot.error());
+        }
         rooms.takeDirty();
         String json=GSON.toJson(new RelayWire.Response(epoch,snapshot));
         return json.length()<=MAX_SNAPSHOT?json:null;

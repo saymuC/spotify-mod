@@ -15,7 +15,12 @@ public final class RoomProtocol {
     public record Entry(UUID id, UUID addedBy, String addedByName, Track track) {}
     public record Member(UUID id, String name, Status status, boolean premium) {}
     public record Directory(UUID id, String name, UUID host, String hostName, int count, int capacity,
-                            boolean protectedRoom, String playing, boolean friend) {}
+                            boolean protectedRoom, String playing, boolean friend, boolean sameServer) {
+        public Directory(UUID id,String name,UUID host,String hostName,int count,int capacity,boolean protectedRoom,String playing,boolean friend){
+            this(id,name,host,hostName,count,capacity,protectedRoom,playing,friend,true);
+        }
+        public Directory scoped(boolean same){return new Directory(id,name,host,hostName,count,capacity,protectedRoom,playing,friend,same);}
+    }
     public record Room(UUID id, String name, UUID host, int capacity, Permission permission, boolean protectedRoom,
                        long revision, long sequence, Entry current, boolean playing, long positionMs,
                        List<Member> members, List<Entry> queue, List<Entry> requests, List<Entry> suggestions) {}
@@ -38,3 +43,4 @@ public final class RoomProtocol {
         public Command status(Status s){return new Command(version,requestId,action,target,name,capacity,permission,pin,track,value,flag,s);}
     }
 }
+

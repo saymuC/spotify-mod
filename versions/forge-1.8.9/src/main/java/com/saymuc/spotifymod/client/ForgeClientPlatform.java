@@ -25,10 +25,16 @@ final class ForgeClientPlatform extends ClientPlatform {
     boolean inWorld(){return mc().theWorld!=null&&mc().thePlayer!=null;}
     UUID playerId(){return mc().thePlayer==null?null:mc().thePlayer.getUniqueID();}
     String playerName(){return mc().thePlayer==null?"Jogador":mc().thePlayer.getName();}
+    String roomScope(){
+        var data=mc().getCurrentServerData();
+        if(data!=null)return com.saymuc.spotifymod.party.RelayWire.multiplayerScope(data.serverIP);
+        var server=mc().getIntegratedServer();
+        return server==null?"":com.saymuc.spotifymod.party.RelayWire.scope("local:"+playerId()+":"+server.getWorldName());
+    }
     // Legacy rooms use the distributor-provisioned coordinator. Never send unknown plugin packets.
     boolean nativeRooms(){return false;}
     void sendNativeRoom(String json){throw new IllegalStateException("No native room protocol on this client");}
-    boolean roomScreenOpen(){return mc().currentScreen instanceof LegacyRoomsScreen||mc().currentScreen instanceof LegacyRoomsScreen.People||mc().currentScreen instanceof LegacyRoomsScreen.Invites||mc().currentScreen instanceof LegacyRoomsScreen.RoomConfig;}
+    boolean roomScreenOpen(){return mc().currentScreen instanceof LegacyRoomsScreen||mc().currentScreen instanceof LegacyRoomsScreen.People||mc().currentScreen instanceof LegacyRoomsScreen.Invites||mc().currentScreen instanceof LegacyRoomsScreen.RoomConfig||mc().currentScreen instanceof LegacyRoomsScreen.CreateRoom||mc().currentScreen instanceof LegacyRoomsScreen.JoinRoom;}
     void refreshRooms(){/* The screen reads immutable snapshots when drawn. */}
     void openRooms(Object parent){mc().displayGuiScreen(new LegacyRoomsScreen((GuiScreen)parent));}
     void notice(String msg){

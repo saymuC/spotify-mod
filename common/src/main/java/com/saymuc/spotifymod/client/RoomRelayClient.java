@@ -62,10 +62,10 @@ final class RoomRelayClient {
         if(!configured()||System.nanoTime()<backoffUntil)return false;
         boolean poll=command.action()==RoomProtocol.Action.LIST;
         if(poll&&!pollPending.compareAndSet(false,true))return true;
-        Config captured=config;long ticket=generation;
+        Config captured=config;long ticket=generation;String scope=ClientPlatform.get().roomScope();
         try{worker.execute(()->{
             RelayWire.Response result=null;String failure=null;
-            try{result=post(captured,new RelayWire.Request(name,command,premium));}
+            try{result=post(captured,new RelayWire.Request(name,command,premium,scope));}
             catch(IOException|RuntimeException e){failure=e instanceof AccessDeniedException?"Coordenação recusou a conexão.":"Serviço de salas indisponível; tentando reconectar.";}
             finally{if(poll)pollPending.set(false);}
             RelayWire.Response response=result;String message=failure;
@@ -78,8 +78,8 @@ final class RoomRelayClient {
     }
     void leave(UUID room,String name,boolean premium){
         if(!configured()||room==null)return;
-        Config c=config;try{worker.execute(()->{
-            try{post(c,new RelayWire.Request(name,RoomProtocol.Command.of(RoomProtocol.Action.LEAVE).target(room),premium));}
+        Config c=config;String scope=ClientPlatform.get().roomScope();try{worker.execute(()->{
+            try{post(c,new RelayWire.Request(name,RoomProtocol.Command.of(RoomProtocol.Action.LEAVE).target(room),premium,scope));}
             catch(IOException|RuntimeException ignored){}
         });}catch(RejectedExecutionException ignored){}
     }

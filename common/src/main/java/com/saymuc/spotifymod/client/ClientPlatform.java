@@ -18,6 +18,7 @@ abstract class ClientPlatform {
     abstract boolean inWorld();
     abstract UUID playerId();
     abstract String playerName();
+    abstract String roomScope();
     abstract boolean nativeRooms();
     abstract void sendNativeRoom(String json);
     abstract boolean roomScreenOpen();
@@ -27,3 +28,4 @@ abstract class ClientPlatform {
     abstract boolean hasCover(String key);
     abstract void putCover(String key,byte[] data);
 }
+

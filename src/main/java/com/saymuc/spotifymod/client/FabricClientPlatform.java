@@ -17,6 +17,12 @@ final class FabricClientPlatform extends ClientPlatform {
     @Override boolean inWorld(){return mc().getConnection()!=null;}
     @Override UUID playerId(){return mc().player==null?null:mc().player.getUUID();}
     @Override String playerName(){return mc().player==null?"Jogador":mc().player.getName().getString();}
+    @Override String roomScope(){
+        var data=mc().getCurrentServer();
+        if(data!=null)return com.saymuc.spotifymod.party.RelayWire.multiplayerScope(data.ip);
+        var server=mc().getSingleplayerServer();
+        return server==null?"":com.saymuc.spotifymod.party.RelayWire.scope("local:"+playerId()+":"+server.getWorldData().getLevelName());
+    }
     @Override boolean nativeRooms(){return ClientPlayNetworking.canSend(RoomPackets.Request.TYPE);}
     @Override void sendNativeRoom(String json){ClientPlayNetworking.send(new RoomPackets.Request(json));}
     @Override boolean roomScreenOpen(){return mc().screen instanceof MusicRoomsScreen;}

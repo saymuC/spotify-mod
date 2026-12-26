@@ -53,6 +53,22 @@ public final class SharedHudRendererChecks {
                 require(PanelLayout.template(bigger.withFormat(other,1).withFormat(format,1)).box(e).textScale()==1.5,"format switch lost text scale");
             }
         }
+        var animLyrics=new Lyrics(state.uri(),false,List.of(new Lyrics.Line(0,"Primeira"),new Lyrics.Line(1000,"Segunda")));
+        for(var format:PlayerPreferences.Format.values()){
+            var prof=HudProfile.defaults(format,1);
+            var e=HudProfile.Element.LYRICS;
+            prof=prof.withBox(e,PanelLayout.template(prof).box(e).shown(true).withAlignment(HudProfile.Alignment.CENTER));
+            var prefs=p.withProfile(prof).withLyrics(true);
+            var place2=PanelLayout.place(prof,prefs.hudPosition(),512,320);
+            Canvas first=new Canvas(512,320);renderer.draw(first,place2,new HudRenderer.View(state,animLyrics,500,true),prefs,false,false,false,-1,-1);
+            Canvas transition=new Canvas(512,320);renderer.draw(transition,place2,new HudRenderer.View(state,animLyrics,850,true),prefs,false,false,false,-1,-1);
+            Canvas second=new Canvas(512,320);renderer.draw(second,place2,new HudRenderer.View(state,animLyrics,1000,true),prefs,false,false,false,-1,-1);
+            require(first.texts.contains("Primeira")&&transition.texts.contains("Primeira")&&transition.texts.contains("Segunda")&&second.texts.contains("Segunda"),"timed lyric animation missing in "+format);
+            var box=PanelLayout.template(prof).box(e);
+            require(box.move(.1,.1).alignment()==HudProfile.Alignment.CENTER&&box.resize(.3,.4).alignment()==HudProfile.Alignment.CENTER,"alignment lost while editing");
+            require(PanelLayout.template(PanelLayout.resizeText(prof,e,.1)).box(e).alignment()==HudProfile.Alignment.CENTER,"alignment lost on font resize");
+        }
+        require(HudProfile.Alignment.LEFT.offset(100,20)==0&&HudProfile.Alignment.CENTER.offset(100,20)==40&&HudProfile.Alignment.RIGHT.offset(100,20)==80,"alignment offsets");
         Canvas c=new Canvas(320,180);var place=PanelLayout.place(p.profile(),p.hudPosition(),320,180);
         long start=System.nanoTime();
         for(int i=0;i<10000;i++){c.clear();renderer.draw(c,place,view,p,false,false,false,-1,-1);}
