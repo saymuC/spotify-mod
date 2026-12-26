@@ -54,7 +54,7 @@ class RoomRelayTest {
         try(var relay=new RoomRelay(new InetSocketAddress("127.0.0.1",0),"",dir.resolve("scope-bans.txt"),clock::get,true)){
             relay.start();
             var a=RelayWire.multiplayerScope("server-a.example");var b=RelayWire.multiplayerScope("server-b.example");
-            var host=scopeSend(relay,A,true,a,Command.of(Action.CREATE).settings("A",8,Permission.ALLOW,""));
+            var host=scopeSend(relay,A,true,a,Command.of(Action.CREATE).settings("Sala A",8,Permission.ALLOW,""));
             assertTrue(host.rooms().get(0).sameServer());
             assertTrue(scopeSend(relay,B,false,b,Command.of(Action.LIST)).rooms().isEmpty());
             assertTrue(scopeSend(relay,B,false,a,Command.of(Action.LIST)).rooms().get(0).sameServer());
