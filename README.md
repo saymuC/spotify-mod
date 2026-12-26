@@ -238,10 +238,18 @@ indisponíveis não bloqueiam áudio ou metadados.
 
 #### Streaming direto para convidados (fonte autorizada)
 
-Não há navegador, download manual, player externo ou FFmpeg instalado. O
-cliente consulta uma fonte de mídia autorizada e decodifica MP3 em PCM
+O cliente consulta uma fonte de mídia autorizada e decodifica MP3 em PCM
 incrementalmente com o decoder Java já empacotado; envia os frames para o mixer
-local em uma thread dedicada. Cada convidado recebe o próprio fluxo; o Host e
+local em uma thread dedicada. O resolvedor compartilhado aceita adaptadores
+explicitamente autorizados pelo administrador e verifica a URI e a posição exatas.
+O cache LRU tem até 128 seleções de fonte por cinco minutos e é limpo ao sair
+do mundo; não armazena áudio. A origem configurada continua validando os
+metadados e a duração a cada abertura. Em caso de erro antes do primeiro frame,
+o FFmpeg do sistema, se disponível, pode decodificar o mesmo fluxo MP3 via pipe
+com protocolo restrito; nenhuma URL é fornecida ao processo.
+Não há instalação automática do FFmpeg e o caminho Java não depende dele.
+Tudo continua no mesmo JAR do mod por versão, sem módulos de áudio separados.
+Não há adaptador de extração remota ou dependência LavaPlayer adicionada. Cada convidado recebe o próprio fluxo; o Host e
 o relay nunca recebem ou retransmitem áudio, cookies, tokens ou credenciais.
 Usuários Premium continuam usando sua própria sessão Spotify.
 

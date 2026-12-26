@@ -25,3 +25,12 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -
     common/src/main/java/"$pkg"/RoomAudioPlayback.java \
     src/test/java/"$pkg"/RoomAudioPlaybackChecks.java
 java -cp "$out" com.saymuc.spotifymod.client.RoomAudioPlaybackChecks
+
+java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -d "$out" \
+    common/src/main/java/"$pkg"/{RoomAudioSource,RoomAudioResolver,RoomAudioEngine,RoomFfmpeg}.java \
+    src/test/java/"$pkg"/RoomAudioPipelineChecks.java
+if command -v ffmpeg >/dev/null 2>&1; then
+    java -cp "$out" com.saymuc.spotifymod.client.RoomAudioPipelineChecks src/test/resources/room-audio-sine.mp3
+else
+    java -cp "$out" com.saymuc.spotifymod.client.RoomAudioPipelineChecks
+fi
