@@ -50,5 +50,5 @@ abstract class LegacyScreen extends GuiScreen {
     }
     abstract void drawContent(int x,int y,float delta);
     void heading(String s){drawCenteredString(fontRendererObj,s,width/2,8,0xFF65D6A4);}
-    void label(String s,int x,int y,int w,int color){fontRendererObj.drawString(fontRendererObj.trimStringToWidth(s,Math.max(1,w)),x,y,color);}
+    void label(String s,int x,int y,int w,int color){fontRendererObj.drawString(DisplayText.fit(s,Math.max(1,w),fontRendererObj::getStringWidth),x,y,color);}
 }

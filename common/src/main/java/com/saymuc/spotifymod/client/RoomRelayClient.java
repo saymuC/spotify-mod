@@ -22,12 +22,18 @@ final class RoomRelayClient {
     private final Path path=ClientPlatform.get().configDir().resolve("spotify-mod/room-relay.json");
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,
         new ArrayBlockingQueue<>(8),r->{Thread t=new Thread(r,"spotify-room-relay");t.setDaemon(true);return t;});
-    private Config config=load();
     private long generation,backoffUntil;
     private final AtomicBoolean pollPending=new AtomicBoolean();
+    private Config config=load();
     private Config load(){
         try{
-            if(!Files.isRegularFile(path)||Files.size(path)>8192)return null;
+            if(!Files.isRegularFile(path)){
+                String url=System.getenv("SPOTIFY_MOD_ROOM_RELAY_URL"),key=System.getenv("SPOTIFY_MOD_ROOM_RELAY_KEY");
+                if(url==null||url.isBlank()||key==null||key.isBlank())return null;
+                configure(url,key);
+                return config;
+            }
+            if(Files.size(path)>8192)return null;
             Config c=GSON.fromJson(Files.readString(path),Config.class);
             if(c==null||c.seed()==null||!c.seed().matches("[a-f0-9]{64}"))return null;
             if(c.url()!=null&&!c.url().isBlank())RelayWire.endpoint(c.url());

@@ -23,6 +23,7 @@ public final class SpotifyKeys {
         NEXT("next", GLFW.GLFW_KEY_KP_6),
         PREVIOUS("previous", GLFW.GLFW_KEY_KP_4),
         TOGGLE("toggle", GLFW.GLFW_KEY_KP_5),
+        SHUFFLE("shuffle", GLFW.GLFW_KEY_KP_8),
         VOLUME_UP("volume_up", GLFW.GLFW_KEY_KP_ADD),
         VOLUME_DOWN("volume_down", GLFW.GLFW_KEY_KP_SUBTRACT),
         LYRICS("lyrics", GLFW.GLFW_KEY_KP_DECIMAL),
@@ -108,6 +109,7 @@ public final class SpotifyKeys {
             case NEXT -> spotify.next();
             case PREVIOUS -> spotify.previous();
             case TOGGLE -> spotify.togglePlayback();
+            case SHUFFLE -> spotify.toggleShuffle(null);
             case VOLUME_UP -> spotify.adjustVolume(true);
             case VOLUME_DOWN -> spotify.adjustVolume(false);
             case LYRICS -> prefs.update(p -> p.withLyrics(!p.lyricsEnabled()));
@@ -115,7 +117,7 @@ public final class SpotifyKeys {
         }
     }
 
-    private static final Action[] TRANSPORT={Action.NEXT,Action.PREVIOUS,Action.TOGGLE,Action.VOLUME_UP,Action.VOLUME_DOWN,Action.LYRICS};
+    private static final Action[] TRANSPORT={Action.NEXT,Action.PREVIOUS,Action.TOGGLE,Action.SHUFFLE,Action.VOLUME_UP,Action.VOLUME_DOWN,Action.LYRICS};
     /** Screens do not feed vanilla's gameplay click queue. Handle only non-conflicting
      * transport bindings, and never intercept text editing or vanilla inventory controls. */
     static void registerScreenTransport(Minecraft client,Screen screen,SpotifyService spotify,PreferencesStore prefs,BooleanSupplier enabled) {

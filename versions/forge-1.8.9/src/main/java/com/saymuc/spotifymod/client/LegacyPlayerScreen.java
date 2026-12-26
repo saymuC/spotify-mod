@@ -1,6 +1,7 @@
 package com.saymuc.spotifymod.client;
 
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiTextField;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -17,31 +18,55 @@ final class LegacyPlayerScreen extends LegacyScreen {
     private static boolean library;
     private static long request;
     private GuiTextField search;
+    private PlayerScreenLayout layout;
+    private final PlayerScreenRenderer renderer=new PlayerScreenRenderer();
+    private GuiButton previous,play,next,shuffle;
+    private boolean connectedWidgets,premiumWidgets,partyWidgets;
     private final SpotifyService s=ForgeSpotifyMod.service();
     LegacyPlayerScreen(GuiScreen parent){super(parent);}
     static void resetWorld(){request++;rows=List.of();query=playlist=playlistTitle="";offset=0;library=false;}
     @Override void build(){
-        button("X",width-26,4,22,this::back);
-        button("Config.",4,4,72,()->mc.displayGuiScreen(new LegacySettingsScreen(this)));
-        button("Salas de música",80,4,105,()->PartyClient.get().open(this));
-        if(!s.playerMenusAllowed()){
+        layout=PlayerScreenLayout.of(width,height);search=null;
+        previous=play=next=shuffle=null;
+        connectedWidgets=s.playerMenusAllowed();premiumWidgets=s.hasPremium();partyWidgets=PartyClient.get().active();
+        button("X",layout.closeX(),4,22,this::back);
+        button("Configurações",layout.settingsX(),4,layout.settingsW(),()->mc.displayGuiScreen(new LegacySettingsScreen(this)));
+        button("Salas de música",layout.roomsX(),4,layout.roomsW(),()->PartyClient.get().open(this));
+        if(!connectedWidgets){
             button("Conectar ao Spotify",width/2-90,height/2-10,180,()->login(false));return;
         }
-        int left=8,right=Math.max(110,width*2/3),w=right-left-6;
-        search=field(query,left,31,Math.max(40,w-67),128);
-        button(library?"Voltar":"Buscar",left+w-62,31,62,()->{if(library){library=false;playlist="";loadSearch();}else loadSearch();});
-        button("Playlists",left,54,70,()->{library=true;playlist="";load(s::library);});
-        if(!playlist.isEmpty()){
-            button("Voltar",left+73,54,54,()->{playlist="";load(s::library);});
-            button(">",left+130,54,24,()->s.playPlaylist(playlist,false,this::done));
-            button("Shuffle",left+157,54,55,()->s.playPlaylist(playlist,true,this::done));
+        int left=layout.listX(),w=layout.listW();
+        if(!premiumWidgets){library=false;playlist="";rows=List.of();}
+        if(!library){
+            search=field(query,left,PlayerScreenLayout.SEARCH_Y,Math.max(1,w-66),200);
+            button(premiumWidgets?"Buscar":"Enviar",left+w-62,PlayerScreenLayout.SEARCH_Y,62,this::loadSearch);
         }
-        int bottom=height-39,step=Math.max(24,(width-16)/8);
-        button("|<",left,bottom,step-2,s::previous);button("Play / II",left+step,bottom,step-2,s::togglePlayback);
-        button(">|",left+2*step,bottom,step-2,s::next);button("-",left+3*step,bottom,step-2,()->s.adjustVolume(false));
-        button("+",left+4*step,bottom,step-2,()->s.adjustVolume(true));
-        button("Shuffle",left+5*step,bottom,step-2,()->s.setShuffle(!s.isShuffle()));
-        button("HUD",left+6*step,bottom,step-2,()->mc.displayGuiScreen(new LegacyPositionScreen(this)));
+        button(library?"Voltar":"Playlist",left,PlayerScreenLayout.TOOLBAR_Y,layout.tabW(),()->{
+            if(library){if(!playlist.isEmpty()){playlist="";load(s::library);return;}library=false;playlist="";loadSearch();}
+            else{library=true;playlist="";load(s::library);}
+        }).enabled=premiumWidgets;
+        if(!playlist.isEmpty()){
+            button(">",layout.playlistPlayX(),PlayerScreenLayout.TOOLBAR_Y,24,()->s.playPlaylist(playlist,false,this::done)).enabled=!partyWidgets;
+            button("Shuffle",layout.playlistShuffleX(),PlayerScreenLayout.TOOLBAR_Y,layout.playlistShuffleW(),()->s.playPlaylist(playlist,true,this::done)).enabled=!partyWidgets;
+        }
+        previous=transport("|<",0,s::previous);
+        play=transport(">",1,s::togglePlayback);
+        next=transport(">|",2,s::next);
+        shuffle=transport("Shuffle",3,()->s.toggleShuffle(this::done));
+        button("-",layout.playerX(),layout.volumeY(),layout.volumeButtonW(),()->s.adjustVolume(false));
+        button("+",layout.playerX()+layout.playerW()-layout.volumeButtonW(),layout.volumeY(),layout.volumeButtonW(),()->s.adjustVolume(true));
+        syncControls();
+    }
+    private GuiButton transport(String text,int i,Runnable run){
+        return button(text,layout.transportX(i),layout.controlsY(),layout.transportW(i),run);
+    }
+    private void syncControls(){
+        if(play==null)return;
+        boolean host=!PartyClient.get().active()||PartyClient.get().host();
+        previous.enabled=play.enabled=next.enabled=host;
+        shuffle.enabled=s.hasPremium()&&!PartyClient.get().active();
+        play.displayString=s.viewState().playing()?"||":">";
+        shuffle.displayString=s.isShuffle()?"Shuffle ON":"Shuffle";
     }
     void login(boolean reconnect){
         var auth=(java.util.function.Consumer<String>)url->mc.displayGuiScreen(new LegacyLoginScreen(this,url));
@@ -62,16 +87,17 @@ final class LegacyPlayerScreen extends LegacyScreen {
         long current=++request;offset=0;rows=List.of();message="Carregando...";refresh();
         f.accept(result->{if(request!=current)return;rows=result.items();message=result.status()==LookupResult.Status.SUCCESS?"":result.status()==LookupResult.Status.PARTIAL?"Resultados parciais.":"Falha ao carregar.";});
     }
-    private int rowCount(){return Math.max(0,(height-75-48)/26);}
+    private int rowCount(){return layout.listRows();}
     @Override void drawContent(int mx,int my,float delta){
-        if(!playlistTitle.isEmpty()&&!playlist.isEmpty())label(playlistTitle,8,18,Math.max(0,width-20),0xFF65D6A4);
-        if(!s.playerMenusAllowed()){
+        if(!playlistTitle.isEmpty()&&!playlist.isEmpty())label(playlistTitle,layout.listX(),PlayerScreenLayout.SEARCH_Y+6,layout.listW(),0xFF65D6A4);
+        if(!connectedWidgets){
             heading("Spotify Mod");drawCenteredString(fontRendererObj,"Conecte uma conta Premium ou participe de uma sala.",width/2,height/2+16,0xFFFFFFFF);return;
         }
-        int right=Math.max(110,width*2/3),w=right-14;
+        int right=layout.split(),w=layout.listW();
         var state=s.viewState();
+        if(PartyClient.get().active())label("Sala: "+PartyClient.get().room().name(),8,10,Math.max(0,layout.roomsX()-12),0xFF65D6A4);
         for(int i=0;i<rowCount()&&offset+i<rows.size();i++){
-            var item=rows.get(offset+i);int y=76+i*26;
+            var item=rows.get(offset+i);int y=PlayerScreenLayout.LIST_Y+i*PlayerScreenLayout.ROW_H;
             drawRect(8,y,right-5,y+24,0xD923282C);
             if(item.imageUrl()!=null&&!item.imageUrl().isEmpty())ForgeCanvas.INSTANCE.cover(item.imageUrl(),10,y+2,20);
             boolean playing=state.uri().equals(item.uri());
@@ -79,39 +105,31 @@ final class LegacyPlayerScreen extends LegacyScreen {
             label(item.title(),34,y+3,w-26,playing?0xFF65D6A4:0xFFFFFF);
             label(item.subtitle(),34,y+13,w-26,0xBFC8CC);
         }
-        int rw=width-right-6,rx=right+2;
-        int size=Math.max(0,Math.min(74,rw-6));
-        if(size>0)ForgeCanvas.INSTANCE.cover(state.uri(),rx+(rw-size)/2,32,size);
-        int y=37+size;
-        label(state.title(),rx,y,rw,0xFF65D6A4);label(state.artist(),rx,y+11,rw,0xFFFFFFFF);
-        int barY=y+26;drawRect(rx,barY,rx+rw,barY+4,0xFF455259);
-        long pos=s.viewPositionMs();if(state.durationMs()>0)drawRect(rx,barY,rx+(int)(rw*Math.min(1,(double)pos/state.durationMs())),barY+4,0xFF65D6A4);
-        label(MiniText.time(pos)+" / "+MiniText.time(state.durationMs()),rx,barY+7,rw,0xFFFFFFFF);
-        label("Volume "+state.volume()+"%",rx,barY+18,rw,0xFFFFFFFF);
-        var lyrics=s.lyrics();int current=lyrics.indexAt(pos);
-        for(int i=Math.max(0,current-1),ly=barY+32; i<lyrics.lines().size()&&ly+10<height-42&&i<Math.max(0,current-1)+8;i++,ly+=11)
-            label(lyrics.lines().get(i).text(),rx,ly,rw,i==current?0xFF65D6A4:0xFFAAAAAA);
+        String health=PartyClient.get().localGuest()?PartyClient.get().localAudioLabel():s.connectionStatus();
+        renderer.draw(ForgeCanvas.INSTANCE,layout,state,s.lyrics(),s.viewPositionMs(),state.buffering()&&health.isBlank()?"Carregando...":health);
+
+        syncControls();
     }
     @Override protected void mouseClicked(int x,int y,int b)throws IOException{
         super.mouseClicked(x,y,b);
-        int right=Math.max(110,width*2/3);
+        int right=layout.split();
         if(b!=0||!s.playerMenusAllowed())return;
-        if(x>=8&&x<right-5&&y>=76&&y<76+rowCount()*26){
-            int idx=offset+(y-76)/26;if(idx>=rows.size())return;
+        if(x>=8&&x<right-5&&y>=PlayerScreenLayout.LIST_Y&&y<PlayerScreenLayout.LIST_Y+rowCount()*PlayerScreenLayout.ROW_H){
+            int idx=offset+(y-PlayerScreenLayout.LIST_Y)/PlayerScreenLayout.ROW_H;if(idx>=rows.size())return;
             SearchItem item=rows.get(idx);
             if(item.uri().startsWith("spotify:playlist:")){
                 playlist=item.uri();playlistTitle=item.title();library=true;load(cb->s.playlistTracks(item.uri(),cb));refresh();
             }else if(PartyClient.get().active())PartyClient.get().add(item);
             else s.play(item.uri(),this::done);
         }else{
-            int rw=width-right-6,rx=right+2;
-            int barY=37+Math.max(0,Math.min(74,rw-6))+26;
-            if(x>=rx&&x<rx+rw&&y>=barY-4&&y<barY+8)
+            int rw=layout.playerW(),rx=layout.playerX(),barY=layout.progressY();
+            if((!PartyClient.get().active()||PartyClient.get().host())&&x>=rx&&x<rx+rw&&y>=barY-4&&y<barY+8)
                 s.seek((long)((double)(x-rx)/Math.max(1,rw)*s.viewState().durationMs()));
         }
     }
     @Override public void updateScreen(){
         super.updateScreen();
+        if(connectedWidgets!=s.playerMenusAllowed()||premiumWidgets!=s.hasPremium()||partyWidgets!=PartyClient.get().active()){refresh();return;}
         // Submit thumbnails at tick rate and only for visible rows, not at FPS rate.
         for(int i=offset;i<rows.size()&&i<offset+rowCount();i++){
             String url=rows.get(i).imageUrl();

@@ -3,7 +3,6 @@ package com.saymuc.spotifymod.client;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ObjectSelectionList;
@@ -12,33 +11,17 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
-/**
- * The Spotify main screen: now-playing (cover, title, synced lyrics, seekable progress) on top,
- * transport controls, the search/playlist toggle and, in the library, a filter box, above a
- * scrollable list. The "Playlist" side lists the account's playlists and opens one into its
- * tracks. Opened by the
- * keybind or {@code /spotify ui}. When no account is connected it offers a "Conectar" button.
- */
+/** Main split player using the cross-version layout and now-playing renderer. */
 public class SpotifyScreen extends Screen {
-	private static final int MARGIN = 10;
-	private static final int PANEL_TOP = 26;
-	private static final int PANEL_H = 96;
-	private static final int COVER = 58;
-	private static final int ROW_H = 32;
-	/** Between the wrapped rows of one phrase, kept tight so a 3-row phrase stays a compact block. */
-	private static final int LYRIC_ROW_H = 11;
-	/** Breathing room between one phrase and the next, on top of their own wrapped height. */
-	private static final int LYRIC_GAP = 6;
+    private static final int ROW_H=PlayerScreenLayout.ROW_H;
 
-	/** Which content the lower half shows: the search results, the playlists, or one opened playlist. */
-	private enum Mode { SEARCH, LIBRARY, PLAYLIST }
+    private enum Mode { SEARCH, LIBRARY, PLAYLIST }
 
 	private boolean partyWidgets;
     private Button previousButton,nextButton;
@@ -47,12 +30,13 @@ public class SpotifyScreen extends Screen {
 	private EditBox searchBox;
 	private EditBox filterBox;
 	private ResultList list;
-	private SeekSlider seekSlider;
+	private PlayerScreenLayout layout;
+    private final PlayerScreenRenderer playerRenderer=new PlayerScreenRenderer();
 	private Button playPauseButton;
 	private Button shuffleButton;
 	private Button playlistPlay,playlistShuffle;
 	private boolean playlistStarting;
-	private VolumeSlider volumeSlider;
+
 	private double preservedScroll;
 	private boolean refreshOnReopen;
 	private static SpotifyScreen worldScreen;
@@ -81,19 +65,8 @@ public class SpotifyScreen extends Screen {
 
 	private int left;
 	private int right;
-	private int controlsY;
-	private int searchY;
+		private int searchY;
 	private int listTop;
-	private int lyricsX;
-	private int lyricsTop;
-	private int lyricsBottom;
-	/** How wide the lyrics column is; long phrases need room, so it takes most of the right half. */
-	private int lyricsW;
-	/** The lyrics the cached line layout belongs to, and the column width it was measured at. */
-	private Lyrics laidOut;
-	private int laidOutWidth;
-	private double[] centresCache = new double[0];
-
 	public SpotifyScreen() {
 		super(Component.literal("Spotify"));
 	}
@@ -131,18 +104,10 @@ public class SpotifyScreen extends Screen {
         premiumWidgets=nextPremium;
         if(partyWidgets&&!spotify.hasPremium()&&mode!=Mode.SEARCH){mode=Mode.SEARCH;results=List.of();searchText="";}
 		if (list != null) preservedScroll = list.scrollAmount();
-		left = MARGIN;
-		right = this.width - MARGIN;
-		controlsY = PANEL_TOP + PANEL_H + 6;
-		searchY = controlsY + 24;
-		listTop = searchY + 24;
-		// The lyrics take most of the right half; the cap only keeps the title column usable.
-		lyricsW = Math.min(Mth.clamp((right - left) * 60 / 100, 160, 700), Math.max(160, right - left - 150));
-		lyricsX = right - 8 - lyricsW;
-		lyricsTop = PANEL_TOP + 8;
-		lyricsBottom = PANEL_TOP + PANEL_H - 26;
-
-		boolean connected = spotify.playerMenusAllowed();
+		layout=PlayerScreenLayout.of(width,height);
+        left=layout.listX();right=left+layout.listW();
+        searchY=PlayerScreenLayout.SEARCH_Y;listTop=PlayerScreenLayout.LIST_Y;
+        boolean connected = spotify.playerMenusAllowed();
 		if (connectedWidgets != connected) {
 			// Also reset when an asynchronous connection transition coincides with a resize.
 			request++;
@@ -158,52 +123,38 @@ public class SpotifyScreen extends Screen {
 		searchBox = null;
 		filterBox = null;
 		list = null;
-		seekSlider = null;
+
 		playPauseButton = null;
 		shuffleButton = null;
 		playlistPlay=playlistShuffle=null;
-		volumeSlider = null;
+
 		var roomsButton=addRenderableWidget(Button.builder(Component.literal("Salas de música"), b->PartyClient.get().open(this))
-                .bounds(Math.max(left,right-227),4,106,20).build());
+                .bounds(layout.roomsX(),4,layout.roomsW(),20).build());
         roomsButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Salas de música")));
         this.addRenderableWidget(Button.builder(Component.literal("Configurações"),
 						b -> this.minecraft.setScreen(new SpotifySettingsScreen(this)))
-				.bounds(Math.max(left, right - 118), 4, 94, 20).build());
+				.bounds(layout.settingsX(),4,layout.settingsW(),20).build());
 		this.addRenderableWidget(Button.builder(Component.literal("X").withStyle(ChatFormatting.RED), b -> onClose())
-				.bounds(right - 20, 4, 20, 20).build());
+				.bounds(layout.closeX(),4,22,20).build());
 		if (!connectedWidgets) {
 			this.addRenderableWidget(Button.builder(Component.literal("Conectar ao Spotify"),
 							b -> SpotifyModClient.connectFromUi())
-					.bounds(this.width / 2 - 100, PANEL_TOP + PANEL_H / 2 + 20, 200, 20).build());
+					.bounds(this.width / 2 - 90, height / 2 - 10, 180, 20).build());
 			return;
 		}
 
-		seekSlider = new SeekSlider();
-		this.addRenderableWidget(seekSlider);
+		previousButton=transport("|<",0,spotify::previous);
+        playPauseButton=transport(">",1,this::togglePlay);
+        nextButton=transport(">|",2,spotify::next);
+        shuffleButton=transport(shuffleLabel().getString(),3,this::toggleShuffle);
+        addRenderableWidget(Button.builder(Component.literal("-"),b->spotify.adjustVolume(false))
+                .bounds(layout.playerX(),layout.volumeY(),layout.volumeButtonW(),20).build());
+        addRenderableWidget(Button.builder(Component.literal("+"),b->spotify.adjustVolume(true))
+                .bounds(layout.playerX()+layout.playerW()-layout.volumeButtonW(),layout.volumeY(),layout.volumeButtonW(),20).build());
+        this.addRenderableWidget(tab()).active=!(PartyClient.get().active()&&!spotify.hasPremium());
 
-		int cy = controlsY;
-		previousButton=this.addRenderableWidget(Button.builder(Component.literal("⏮"), b -> spotify.previous())
-				.bounds(left, cy, 20, 20).build());
-		playPauseButton = Button.builder(Component.literal("▶"), b -> togglePlay())
-				.bounds(left + 24, cy, 20, 20).build();
-		this.addRenderableWidget(playPauseButton);
-		nextButton=this.addRenderableWidget(Button.builder(Component.literal("⏭"), b -> spotify.next())
-				.bounds(left + 48, cy, 20, 20).build());
-		int available = Math.max(56, right - left - 76 - 92 - 76 - 8);
-		int volumeW = Math.min(120, available);
-		volumeSlider = new VolumeSlider(left + 76, cy, volumeW, 20);
-		this.addRenderableWidget(volumeSlider);
-		shuffleButton = Button.builder(shuffleLabel(), b -> toggleShuffle())
-				.bounds(left + 80 + volumeW, cy, 72, 20).build();
-		this.addRenderableWidget(shuffleButton);
-        shuffleButton.active=!PartyClient.get().active();
-
-		// A single button to the right of the controls toggles search <-> playlists: one control, so
-		// it cannot end up sitting on top of the shuffle button, and it costs no vertical space.
-		this.addRenderableWidget(tab()).active=!(PartyClient.get().active()&&!spotify.hasPremium());
-
-		if (mode == Mode.SEARCH) {
-			searchBox = new EditBox(this.font, left, searchY, right - left - 64, 20, Component.literal("Buscar"));
+        if (mode == Mode.SEARCH) {
+			searchBox = new EditBox(this.font, left, searchY, Math.max(1,right - left - 64), 20, Component.literal("Buscar"));
 			searchBox.setMaxLength(200);
 			searchBox.setHint(Component.literal(PartyClient.get().active()&&!spotify.hasPremium()?"Cole o link de uma faixa Spotify...":"Busque uma música, álbum ou playlist...").withStyle(ChatFormatting.DARK_GRAY));
 			searchBox.setValue(searchText);
@@ -212,10 +163,10 @@ public class SpotifyScreen extends Screen {
 			this.addRenderableWidget(Button.builder(Component.literal(PartyClient.get().active()&&!spotify.hasPremium()?"Enviar":"Buscar"), b -> doSearch())
 					.bounds(right - 60, searchY, 60, 20).build());
 		} else if (mode == Mode.PLAYLIST) {
-			playlistPlay=addRenderableWidget(Button.builder(Component.literal("▶"), b -> playOpenPlaylist(false))
-					.bounds(right-46,searchY,20,20).build());
+			playlistPlay=addRenderableWidget(Button.builder(Component.literal(">"), b -> playOpenPlaylist(false))
+					.bounds(layout.playlistPlayX(),PlayerScreenLayout.TOOLBAR_Y,24,20).build());
 			playlistShuffle=addRenderableWidget(Button.builder(playlistShuffleLabel(), b -> playOpenPlaylist(!spotify.isShuffle()))
-					.bounds(right-22,searchY,22,20).build());
+					.bounds(layout.playlistShuffleX(),PlayerScreenLayout.TOOLBAR_Y,layout.playlistShuffleW(),20).build());
 			playlistPlay.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Tocar playlist em ordem")));
 			playlistShuffle.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Alternar reprodução aleatória da playlist")));
 			setPlaylistStarting(playlistStarting);
@@ -233,10 +184,10 @@ public class SpotifyScreen extends Screen {
 			this.addRenderableWidget(filterBox);
 		}
 
-		list = new ResultList(this.minecraft, right - left, this.height - listTop - 8, listTop);
-		list.updateSizeAndPosition(right - left, this.height - listTop - 8, left, listTop);
+		list = new ResultList(this.minecraft, layout.listW(), layout.listHeight(), listTop);
+		list.updateSizeAndPosition(layout.listW(),layout.listHeight(),left,listTop);
 		list.onPick = this::pick;
-		list.glyph = mode == Mode.LIBRARY ? "›" : PartyClient.get().active()?"+":"▶";
+		list.glyph = mode == Mode.LIBRARY ? ">" : PartyClient.get().active()?"+":">";
 		// Rows ask for their cover as they scroll into view; see Entry.renderContent.
 		list.loadImage = spotify::loadImage;
 		list.playback=spotify::state;
@@ -248,6 +199,11 @@ public class SpotifyScreen extends Screen {
             if(mode==Mode.LIBRARY)loadLibrary();
             else if(mode==Mode.PLAYLIST&&!openUri.isEmpty())loadPlaylistTracks(openUri);
         }
+    }
+
+    private Button transport(String text,int i,Runnable run){
+        return addRenderableWidget(Button.builder(Component.literal(text),b->run.run())
+                .bounds(layout.transportX(i),layout.controlsY(),layout.transportW(i),20).build());
     }
 
 	private void togglePlay() {
@@ -267,7 +223,7 @@ public class SpotifyScreen extends Screen {
 	}
 
 	private Component shuffleLabel() {
-		return Component.literal("Shuffle: " + (spotify.isShuffle() ? "ON" : "OFF"));
+		return Component.literal(spotify.isShuffle() ? "Shuffle ON" : "Shuffle");
 	}
 
 	/** Enter in the search box searches, instead of requiring a click on the button. */
@@ -288,7 +244,12 @@ public class SpotifyScreen extends Screen {
 		if (SpotifyKeys.Action.OPEN.mapping.matchesMouse(event) && event.button() != GLFW.GLFW_MOUSE_BUTTON_LEFT) {
 			onClose(); return true;
 		}
-		return super.mouseClicked(event,doubleClick);
+		if(event.button()==GLFW.GLFW_MOUSE_BUTTON_LEFT&&connectedWidgets&&layout!=null&&
+                (!PartyClient.get().active()||PartyClient.get().host())&&event.x()>=layout.playerX()&&event.x()<layout.playerX()+layout.playerW()&&
+                event.y()>=layout.progressY()-4&&event.y()<layout.progressY()+8){
+            spotify.seek((long)((event.x()-layout.playerX())/layout.playerW()*spotify.viewState().durationMs()));return true;
+        }
+        return super.mouseClicked(event,doubleClick);
 	}
 
 	private void doSearch() {
@@ -347,7 +308,7 @@ public class SpotifyScreen extends Screen {
 		boolean inLibrary = mode != Mode.SEARCH;
 		return Button.builder(Component.literal(inLibrary ? "Voltar" : "Playlist"),
 						b -> {if(mode==Mode.PLAYLIST)backFromPlaylist();else setMode(inLibrary ? Mode.SEARCH : Mode.LIBRARY);})
-				.bounds(right - 92, controlsY, 92, 20).build();
+				.bounds(left,PlayerScreenLayout.TOOLBAR_Y,layout.tabW(),20).build();
 	}
 
 	private void loadLibrary() {
@@ -434,7 +395,7 @@ public class SpotifyScreen extends Screen {
 	}
 
 	private Component playlistShuffleLabel() {
-		return Component.literal("⇄").withStyle(spotify.isShuffle()&&openUri.equals(spotify.playingPlaylist())
+		return Component.literal("Shuffle").withStyle(spotify.isShuffle()&&openUri.equals(spotify.playingPlaylist())
 				?ChatFormatting.GREEN:ChatFormatting.WHITE);
 	}
 
@@ -479,7 +440,7 @@ public class SpotifyScreen extends Screen {
 				graphics.blit(cover, x, searchY + 1, x + 18, searchY + 19, 0f, 1f, 0f, 1f);
 				x += 24;
 			}
-			graphics.drawString(this.font, Component.literal(trim(openName, Math.max(0,right - 50 - x))), x, searchY + 6, 0xFFFFFFFF);
+			graphics.drawString(this.font, Component.literal(trim(openName, Math.max(0,right-x))), x, searchY + 6, 0xFFFFFFFF);
 		}
 	}
 
@@ -488,27 +449,25 @@ public class SpotifyScreen extends Screen {
 		// Login/disconnect can finish while this screen is open.
 		if (connectedWidgets != (spotify.playerMenusAllowed())||partyWidgets!=PartyClient.get().active()||premiumWidgets!=spotify.hasPremium()) rebuildWidgets();
 		if (!connectedWidgets) {
-			graphics.fill(left, PANEL_TOP, right, PANEL_TOP + PANEL_H, 0x90000000);
+
 
 			graphics.drawCenteredString(this.font,
 					Component.literal("Conecte Spotify Premium para ouvir, ou entre em uma sala.").withStyle(ChatFormatting.GRAY),
-					this.width / 2, PANEL_TOP + 18, 0xFFA0A0A0);
+					this.width / 2, height / 2 + 16, 0xFFA0A0A0);
 			super.render(graphics, mouseX, mouseY, partialTick);
 			return;
 		}
 
 		PlaybackState state = spotify.viewState();
-        if(PartyClient.get().active())graphics.drawString(font,trim("Sala: "+PartyClient.get().room().name()+(spotify.hasPremium()?" · + fila":" · convidado"),Math.max(0,right-left-229)),left,6,0xFF65D6A4);
+        if(PartyClient.get().active())graphics.drawString(font,trim("Sala: "+PartyClient.get().room().name()+(spotify.hasPremium()?" · + fila":" · convidado"),Math.max(0,layout.roomsX()-left-4)),left,6,0xFF65D6A4);
 		renderNowPlaying(graphics, state);
 		boolean globalAllowed=!PartyClient.get().active()||PartyClient.get().host();
         if(previousButton!=null)previousButton.active=globalAllowed;
         if(nextButton!=null)nextButton.active=globalAllowed;
         if(playPauseButton!=null)playPauseButton.active=globalAllowed;
-        if (seekSlider != null){seekSlider.active=globalAllowed;seekSlider.sync();}
-		if (volumeSlider != null) {volumeSlider.active=true;volumeSlider.sync();}
-		if (playPauseButton != null) playPauseButton.setMessage(Component.literal(state.playing() ? "⏸" : "▶"));
-		if (shuffleButton != null) shuffleButton.setMessage(shuffleLabel());
-		if(playlistPlay!=null) {
+        if (playPauseButton != null) playPauseButton.setMessage(Component.literal(state.playing() ? "||" : ">"));
+        if (shuffleButton != null){shuffleButton.active=spotify.hasPremium()&&!PartyClient.get().active();shuffleButton.setMessage(shuffleLabel());}
+        if(playlistPlay!=null) {
 			playlistPlay.active=!playlistStarting&&!PartyClient.get().active();playlistShuffle.active=!playlistStarting&&!PartyClient.get().active();
 			playlistShuffle.setMessage(playlistShuffleLabel());
 		}
@@ -518,192 +477,22 @@ public class SpotifyScreen extends Screen {
 		renderContentHeader(graphics);
 		if ((list == null || !list.hasResults()) && !status.isEmpty())
 			graphics.drawCenteredString(this.font, Component.literal(status),
-					this.width / 2, listTop + 24, 0xFFA0A0A0);
+					(left+right)/2, listTop + 24, 0xFFA0A0A0);
 	}
 
-	private void renderNowPlaying(GuiGraphics graphics, PlaybackState state) {
-		graphics.fill(left, PANEL_TOP, right, PANEL_TOP + PANEL_H, 0x90000000);
+	private void renderNowPlaying(GuiGraphics graphics,PlaybackState state){
+        String health=PartyClient.get().localGuest()?PartyClient.get().localAudioLabel():spotify.connectionStatus();
+        playerRenderer.draw(new MiniPlayerPanel.Canvas(graphics,font),layout,state,spotify.lyrics(),spotify.viewPositionMs(),
+                state.buffering()&&health.isBlank()?"Carregando...":health);
+    }
 
-		int cx = left + 6;
-		int cy = PANEL_TOP + (PANEL_H - COVER) / 2;
-		Identifier cover = state.uri().isEmpty() ? null : CoverTextures.get(state.uri());
-
-		if (cover != null) {
-			graphics.blit(cover, cx, cy, cx + COVER, cy + COVER, 0f, 1f, 0f, 1f);
-		} else {
-			graphics.fill(cx, cy, cx + COVER, cy + COVER, 0xFF202020);
-		}
-
-		int tx = cx + COVER + 8;
-		int maxW = lyricsX - 8 - tx;
-		if (state.uri().isEmpty()) {
-			graphics.drawString(this.font, Component.literal("Nada tocando"), tx, cy + 16, 0xFFA0A0A0);
-			return;
-		}
-		graphics.drawString(this.font, Component.literal(trim(state.title(), maxW)), tx, cy + 12, 0xFFFFFFFF);
-		graphics.drawString(this.font, Component.literal(trim(state.artist(), maxW)), tx, cy + 24, 0xFFA0A0A0);
-		String health=PartyClient.get().active()&&!spotify.hasPremium()?PartyClient.get().localAudioLabel():spotify.connectionStatus();
-        if(!health.isBlank()||state.buffering())
-            graphics.drawString(this.font, Component.literal(trim(health.isBlank()?"Carregando...":health,Math.max(0,maxW))), tx, cy + 36, 0xFFFFC04D);
-		renderLyrics(graphics, state);
-	}
-
-	/**
-	 * Draws the synced lyrics beside the track name: the line being sung sits in the middle, bright,
-	 * while the neighbouring ones slide past it and fade out. A line too long for the column is
-	 * wrapped at word boundaries (never inside a word) and drawn centred, as a block.
-	 */
-	private void renderLyrics(GuiGraphics graphics, PlaybackState state) {
-		Lyrics lyrics = spotify.lyrics();
-		if (lyrics == null || !lyrics.uri().equals(state.uri())) return;
-
-		int middle = (lyricsTop + lyricsBottom) / 2;
-		if (lyrics.lines().isEmpty()) {
-			if (!lyrics.searching())
-				graphics.drawCenteredString(this.font, Component.literal(lyrics.failed() ? "Falha ao buscar letra" : "Sem letra"),
-						lyricsX + lyricsW / 2, middle - 4, 0x66A0A0A0);
-			return;
-		}
-
-		graphics.enableScissor(lyricsX, lyricsTop, lyricsX + lyricsW, lyricsBottom);
-		double[] centres = lineCentres(lyrics);
-		// Per-frame position, not the tick-sampled one: the rise eases on every frame instead of
-		// stepping 20 times a second, which is what read as stutter.
-		double cursor = lyrics.cursorAt(spotify.viewPositionMs());
-		int anchor = Mth.clamp((int) Math.floor(cursor), 0, centres.length - 1);
-		// The cursor is a fractional line index; its height is the matching point in the layout.
-		double cursorY = centres[anchor] + (cursor - anchor)
-				* (anchor + 1 < centres.length ? centres[anchor + 1] - centres[anchor] : 0);
-		for (int i = anchor - 2; i <= anchor + 2; i++) {
-			if (i < 0 || i >= lyrics.lines().size()) continue;
-			double distance = i - cursor;
-			double away = Math.abs(distance);
-			if (away > 2.2) continue;
-
-			// Slides away and shrinks as it leaves the middle; fades out with the same distance.
-			float scale = 1f - 0.25f * (float) Math.min(1, away / 1.2);
-			int alpha = (int) Math.round(255 * Math.max(0, Math.min(1, 1 - (away - 0.5) / 1.7)));
-			int color = (alpha << 24) | (away < 0.5 ? 0xFFFFFF : 0xBFC6D0);
-			List<String> rows = TextWrap.wrap(lyrics.lines().get(i).text(),
-					(int) ((lyricsW - 12) / scale), this.font::width);
-
-			// The wrapped rows travel together, centred on the slot this line occupies.
-			float top = middle + (float) (centres[i] - cursorY)
-					- (rows.size() - 1) * LYRIC_ROW_H / 2f - this.font.lineHeight / 2f * scale;
-			graphics.pose().pushMatrix();
-			graphics.pose().translate(lyricsX + lyricsW / 2f, top);
-			graphics.pose().scale(scale);
-			for (int r = 0; r < rows.size(); r++)
-				graphics.drawString(this.font, rows.get(r), -this.font.width(rows.get(r)) / 2,
-						(int) (r * LYRIC_ROW_H / scale), color, false);
-			graphics.pose().popMatrix();
-		}
-		graphics.disableScissor();
-	}
-
-	/**
-	 * Where each lyric line sits vertically, measured from the first line. Every line gets as much
-	 * room as it needs once wrapped, so a long phrase is never glued to the lines above and below
-	 * it. It only changes when the lyrics or the column width do, so it is cached with the wrap
-	 * already done rather than re-measured for every line on every frame.
-	 */
-	private double[] lineCentres(Lyrics lyrics) {
-		if (lyrics == laidOut && lyricsW == laidOutWidth) return centresCache;
-		int count = lyrics.lines().size();
-		double[] centres = new double[count];
-		double previous = 0;
-		for (int i = 0; i < count; i++) {
-			double height = TextWrap.wrap(lyrics.lines().get(i).text(), lyricsW - 12, this.font::width).size()
-					* LYRIC_ROW_H;
-			if (i > 0) centres[i] = centres[i - 1] + previous / 2 + LYRIC_GAP + height / 2;
-			previous = height;
-		}
-		laidOut = lyrics;
-		laidOutWidth = lyricsW;
-		centresCache = centres;
-		return centres;
-	}
-
-	@Override
+    @Override
 	public boolean isPauseScreen() {
 		return false;
 	}
 
 	private static String trim(String text, int maxWidth) {
-		return Minecraft.getInstance().font.plainSubstrByWidth(text, maxWidth);
-	}
-
-	private static String time(long ms) {
-		long total = ms / 1000;
-		return String.format("%d:%02d", total / 60, total % 60);
-	}
-
-	/**
-	 * The clickable progress bar. Seeking happens on release, not in {@link #applyValue()}: the
-	 * parent calls that on every {@code setValue}, including our own per-frame sync, which would
-	 * mark the bar as being dragged by the user and freeze it forever.
-	 */
-	private final class SeekSlider extends AbstractSliderButton {
-		private boolean userSeeking;
-
-		private SeekSlider() {
-			super(left + 6, PANEL_TOP + PANEL_H - 18, (right - left) - 12, 16, Component.empty(), 0);
-			updateMessage();
-		}
-
-		@Override
-		protected void applyValue() {
-		}
-
-		@Override
-		public void onClick(MouseButtonEvent event, boolean doubleClick) {
-			userSeeking = true;
-			super.onClick(event, doubleClick);
-		}
-
-		@Override
-		public void onRelease(MouseButtonEvent event) {
-			userSeeking = false;
-			long duration = spotify.viewState().durationMs();
-			if (duration > 0) spotify.seek((long) (this.value * duration));
-			super.onRelease(event);
-		}
-
-		@Override
-		protected void updateMessage() {
-			long duration = spotify.viewState().durationMs();
-			setMessage(Component.literal(time((long) (this.value * duration)) + " / " + time(duration)));
-		}
-
-		private void sync() {
-			if (userSeeking) return;
-			long duration = spotify.viewState().durationMs();
-			setValue(duration > 0 ? (double) (spotify.viewPositionMs()) / duration : 0);
-		}
-	}
-
-	private final class VolumeSlider extends AbstractSliderButton {
-		private boolean dragging;
-		private VolumeSlider(int x, int y, int width, int height) {
-			super(x, y, width, height, Component.empty(), spotify.viewState().volume() / 100.0);
-			updateMessage();
-		}
-
-		@Override public void onClick(MouseButtonEvent event, boolean doubleClick) { dragging = true; super.onClick(event,doubleClick); }
-		@Override public void onRelease(MouseButtonEvent event) { dragging = false; super.onRelease(event); }
-		void sync() {
-			double current = spotify.viewState().volume()/100.0;
-			if (!dragging && this.value != current) { this.value = current; updateMessage(); }
-		}
-		@Override
-		protected void applyValue() {
-			spotify.setVolume((int) Math.round(this.value * 100));
-		}
-
-		@Override
-		protected void updateMessage() {
-			setMessage(Component.literal("Volume: " + (int) Math.round(this.value * 100) + "%"));
-		}
+		return DisplayText.fit(text,maxWidth,Minecraft.getInstance().font::width);
 	}
 
 	/** Scrollable list of search results: thumbnail, title, subtitle. A click loads the URI. */
@@ -711,7 +500,7 @@ public class SpotifyScreen extends Screen {
 		/** What a row click does; the screen sets it, since a playlist opens while a track plays. */
 		private Consumer<SearchItem> onPick;
 		/** The affordance drawn on every row: "›" enters a library entry, "▶" plays it. */
-		private String glyph = "▶";
+		private String glyph = ">";
 		/** Queues one cover download; called from a row the moment it becomes visible. */
 		private Consumer<String> loadImage;
 		private java.util.function.Supplier<PlaybackState> playback;
@@ -723,7 +512,7 @@ public class SpotifyScreen extends Screen {
 		@Override
 		public int getRowWidth() {
 			// Keep the rows clear of the scrollbar, drawn over the right edge of the list.
-			return getWidth() - 28;
+			return Math.max(1,getWidth() - 12);
 		}
 
 		@Override

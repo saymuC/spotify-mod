@@ -13,22 +13,35 @@ final class LegacyRoomsScreen extends LegacyScreen {
     private int index,tab;
     private java.util.UUID lastRoom;
     private java.util.UUID banTarget,closeTarget;
-    private boolean lastHost;
+    private boolean lastHost,lastEligible;
+    private int directoryY;
     LegacyRoomsScreen(GuiScreen parent){super(parent);}
     void build(){
         button("Voltar",width-69,4,65,this::back);
-        button("Relay",4,4,60,()->mc.displayGuiScreen(new Relay(this)));
+        button("Conexão",4,4,60,()->mc.displayGuiScreen(new Relay(this)));
         button("Pessoas",68,4,60,()->mc.displayGuiScreen(new People(this)));
         if(!party.available())return;
         int x=width/2-110,y=25;
         Room r=party.room();
         if(r==null){
-            text=field("",x,y,220,64);cap=field("8",x,y+24,60,2);pin=field("",x+64,y+24,156,32);
-            button("Permitir fila: "+permission,x,y+48,220,()->{permission=Permission.values()[(permission.ordinal()+1)%3];for(var b:buttonList)if(b.displayString.startsWith("Permitir fila:"))b.displayString="Permitir fila: "+permission;});
-            button("Criar sala",x,y+72,107,()->{try{party.send(Command.of(Action.CREATE).settings(text.getText(),Integer.parseInt(cap.getText()),permission,pin.getText()));}catch(RuntimeException e){message="Configuração inválida.";}}).enabled=ForgeSpotifyMod.service().hasPremium();
-            button("Entrar",x+111,y+72,109,()->{var dirs=directories();if(index<dirs.size())party.send(Command.of(Action.JOIN).target(dirs.get(index).id()).settings(null,0,null,pin.getText()));});
-            button("<",x,y+96,32,()->{index=Math.max(0,index-1);});button(">",x+188,y+96,32,()->{index=Math.min(Math.max(0,directories().size()-1),index+1);});
-            button("Convites",x+60,y+121,100,()->mc.displayGuiScreen(new Invites(this)));
+            if(party.canCreate()){
+                text=field("Sala de "+mc.thePlayer.getName(),x,y,220,40);
+                cap=field("8",x,y+24,60,2);pin=field("",x+64,y+24,156,6);
+                button("Permitir fila: "+permission,x,y+48,220,()->{permission=Permission.values()[(permission.ordinal()+1)%3];for(var b:buttonList)if(b.displayString.startsWith("Permitir fila:"))b.displayString="Permitir fila: "+permission;});
+                button("Criar sala",x,y+72,107,()->{
+                    if(!party.canCreate())return;
+                    try{party.send(Command.of(Action.CREATE).settings(text.getText(),Integer.parseInt(cap.getText()),permission,pin.getText()));}catch(RuntimeException e){message="Configuração inválida.";}
+                });
+                button("Entrar",x+111,y+72,109,this::joinSelected);
+                directoryY=y+102;
+            }else{
+                pin=field("",x,y+24,220,6);
+                button("Entrar na sala",x,y+48,220,this::joinSelected);
+                directoryY=y+78;
+            }
+            button("<",x,directoryY-5,32,()->{index=Math.max(0,index-1);});
+            button(">",x+188,directoryY-5,32,()->{index=Math.min(Math.max(0,directories().size()-1),index+1);});
+            button("Convites",x+60,directoryY+20,100,()->mc.displayGuiScreen(new Invites(this)));
             return;
         }
         text=field("",x,y,220,2048);
@@ -53,6 +66,7 @@ final class LegacyRoomsScreen extends LegacyScreen {
                 else{closeTarget=target;banTarget=null;message="Clique novamente para encerrar a sala."; }});
         }else if(tab==0)button("Remover minha faixa",x,bottom+22,220,()->{if(index<count()&&party.room().queue().get(index).addedBy().equals(party.self()))perform(Action.REMOVE);});
     }
+    private void joinSelected(){var dirs=directories();if(index<dirs.size())party.send(Command.of(Action.JOIN).target(dirs.get(index).id()).settings(null,0,null,pin.getText()));}
     private List<Directory> directories(){return party.snapshot()==null?List.of():party.snapshot().rooms();}
     private int count(){Room r=party.room();return r==null?directories().size():tab==1?r.members().size():tab==2?r.requests().size():r.queue().size();}
     private void perform(Action action){
@@ -66,14 +80,15 @@ final class LegacyRoomsScreen extends LegacyScreen {
     }
     @Override public void updateScreen(){
         super.updateScreen();Room room=party.room();java.util.UUID id=room==null?null:room.id();
-        if(!java.util.Objects.equals(id,lastRoom)||lastHost!=party.host()){lastRoom=id;lastHost=party.host();index=tab=0;banTarget=closeTarget=null;refresh();}
+        if(!java.util.Objects.equals(id,lastRoom)||lastHost!=party.host()||lastEligible!=party.canCreate()){lastRoom=id;lastHost=party.host();lastEligible=party.canCreate();index=tab=0;banTarget=closeTarget=null;refresh();}
     }
     void drawContent(int mx,int my,float d){
-        Room r=party.room();heading(r==null?"Salas de música":r.name());
-        if(!party.available()){drawCenteredString(fontRendererObj,"Configure o relay para entrar em salas.",width/2,height/2,0xFFFFFFFF);return;}
+        Room r=party.room();
+        if(!party.available()){drawCenteredString(fontRendererObj,"Serviço de salas indisponível neste servidor.",width/2,height/2,0xFFFFFFFF);return;}
         if(r==null){
-            var dirs=directories();if(index<dirs.size()){var a=dirs.get(index);drawCenteredString(fontRendererObj,fontRendererObj.trimStringToWidth(a.name()+" ("+a.count()+"/"+a.capacity()+")",154),width/2,126,0xFFFFFFFF);}
-            else drawCenteredString(fontRendererObj,"Nenhuma sala",width/2,126,0xFFFFFFFF);
+            if(!party.canCreate())label("Premium apenas para criar salas. PIN opcional:",width/2-110,34,220,0xFFBFC8CC);
+            var dirs=directories();if(index<dirs.size()){var a=dirs.get(index);drawCenteredString(fontRendererObj,fontRendererObj.trimStringToWidth(a.name()+" ("+a.count()+"/"+a.capacity()+")",154),width/2,directoryY,0xFFFFFFFF);}
+            else drawCenteredString(fontRendererObj,"Nenhuma sala",width/2,directoryY,0xFFFFFFFF);
         }else{
             int y=122;String row="";
             if(index<count())row=tab==1?r.members().get(index).name()+" · "+r.members().get(index).status():(tab==2?r.requests():r.queue()).get(index).track().title();

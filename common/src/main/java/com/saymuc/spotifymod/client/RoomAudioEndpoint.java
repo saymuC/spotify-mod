@@ -20,9 +20,15 @@ final class RoomAudioEndpoint {
         try{
             String value=System.getenv("SPOTIFY_MOD_ROOM_AUDIO_ENDPOINT");
             if(value==null||value.isBlank()){
-                if(!Files.isRegularFile(config)||Files.size(config)>8192)return new RoomAudioEndpoint(null);
-                JsonObject doc=JsonParser.parseString(Files.readString(config)).getAsJsonObject();
-                value=doc.has("endpoint")?doc.get("endpoint").getAsString():"";
+                if(Files.isRegularFile(config)){
+                    if(Files.size(config)>8192)return new RoomAudioEndpoint(null);
+                    JsonObject doc=JsonParser.parseString(Files.readString(config)).getAsJsonObject();
+                    value=doc.has("endpoint")?doc.get("endpoint").getAsString():"";
+                }else{
+                    // A managed build can choose its authorized public source once for all clients.
+                    // An explicit local file (even empty) overrides the packaged default.
+                    value=RoomDeployment.defaultAudioEndpoint();
+                }
             }
             return new RoomAudioEndpoint(value.isBlank()?null:URI.create(value.strip()));
         }catch(IOException|RuntimeException e){return new RoomAudioEndpoint(null);}

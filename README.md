@@ -180,7 +180,7 @@ nos Controles do Minecraft). O protocolo de salas v3 exige versões compatíveis
   desde que os jogadores instalem o mod e conectem ao mesmo relay. Não precisa
   instalar o mod no servidor Minecraft. O relay é um serviço separado que precisa
   estar em execução, não um serviço público já oferecido pelo projeto.
-  Em Salas de música, selecione **Configurar relay** ou **Relay...**, informe o
+  Em Salas de música, selecione **Configurar conexão** ou **Conexão**, informe o
   endereço HTTPS e a chave de acesso. Desative o relay para voltar ao modo nativo.
 
 O relay usa o mesmo modelo de salas, moderação e fila, com mensagens HTTP JSON
@@ -251,8 +251,16 @@ Não há resolvedor/extrator do YouTube nem acesso a conteúdo restrito. Sem uma
 fonte configurada ou se uma faixa não estiver disponível, o convidado acompanha
 a sala sem áudio. Não se promete cobertura do catálogo Spotify.
 
-Configure uma vez em cada cliente convidado (ou distribua a configuração com
-o modpack, após os jogadores concordarem com a origem) no arquivo
+Para uma distribuição gerenciada sem configuração manual dos convidados, o
+administrador pode montar os dois JARs com
+`-ProomAudioEndpoint=https://audio.example.org/stream` (substitua pela origem
+autorizada real). Nenhuma credencial deve ser incluída no JAR. O launcher
+gerenciado também pode provisionar `SPOTIFY_MOD_ROOM_RELAY_URL` e
+`SPOTIFY_MOD_ROOM_RELAY_KEY` no processo do jogo; a identidade individual é
+gerada e persistida na primeira execução. A chave não deve ser publicada.
+
+Alternativamente, configure uma vez em cada cliente convidado (ou distribua a
+configuração com o modpack, após os jogadores concordarem com a origem) no arquivo
 `config/spotify-mod/room-audio.json`:
 
 ```json
