@@ -11,7 +11,21 @@ import java.net.URI;
 public final class RelayWire {
     private RelayWire(){}
     public static final int MAX_REQUEST=8192;
-    public record Request(String name, RoomProtocol.Command command,boolean premium){}
+    public record Request(String name, RoomProtocol.Command command,boolean premium,String scope){
+        public Request(String name,RoomProtocol.Command command,boolean premium){this(name,command,premium,"");}
+        public Request {scope=scope!=null&&scope.matches("[a-f0-9]{64}")?scope:"";}
+    }
+    public static String multiplayerScope(String address){
+        if(address==null||address.isBlank())return "";
+        String a=address.strip().toLowerCase(java.util.Locale.ROOT);
+        if(a.startsWith("[")){int end=a.indexOf(']');if(end<0)return "";if(end==a.length()-1)a+=":25565";}
+        else if(a.indexOf(':')<0)a+=":25565";
+        else if(a.indexOf(':')!=a.lastIndexOf(':'))a="["+a+"]:25565";
+        return scope("server:"+a);
+    }
+    public static String scope(String server){
+        return server==null||server.isBlank()?"":HexFormat.of().formatHex(digest("minecraft-room-scope-v1\n"+server));
+    }
     public record Response(UUID epoch,RoomProtocol.Snapshot snapshot){}
     public static URI endpoint(String input){
         URI u=URI.create(input.strip());
@@ -33,3 +47,4 @@ public final class RelayWire {
         return new UUID(bytes.getLong(),bytes.getLong());
     }
 }
+

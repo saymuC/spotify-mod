@@ -25,8 +25,9 @@ final class LegacyHudScreen extends LegacyScreen {
         int pages=(elements.length+pageSize-1)/pageSize;elementPage=Math.min(elementPage,pages-1);
         for(int i=elementPage*pageSize;i<Math.min(elements.length,(elementPage+1)*pageSize);i++){
             var e=elements[i];
-            button((PanelLayout.template(profile()).visible(e)?"[x] ":"[ ] ")+e.label,3,y,side-5,()->{
+            button(PanelLayout.template(profile()).visible(e)?"[x]":"[ ]",3,y,22,()->{
                 selected=e;background=false;popup=false;edit(p->p.withBox(e,PanelLayout.template(p).visible(e)?PanelLayout.template(p).box(e).shown(false):PanelLayout.showBox(p,e)));refresh();});
+            button(e.label,27,y,Math.max(1,side-29),()->{selected=e;background=false;popup=false;refresh();});
             y+=22;
         }
         button((elementPage+1)+"/"+pages+" >",3,y,side-5,()->{elementPage=(elementPage+1)%pages;refresh();});
@@ -43,7 +44,9 @@ final class LegacyHudScreen extends LegacyScreen {
         if(selected!=null&&selected.hasText()){
             var minus=button("- Texto",cx,height-82,Math.min(75,available/2),()->{edit(p->PanelLayout.resizeText(p,selected,-.1));refresh();});
             var plus=button("+ Texto",cx+Math.min(79,available/2+2),height-82,Math.min(75,available/2-2),()->{edit(p->PanelLayout.resizeText(p,selected,.1));refresh();});
-            var scale=PanelLayout.template(profile()).box(selected).textScale();
+            var box=PanelLayout.template(profile()).box(selected);
+            button("Alinhar: "+box.alignment().label,cx,height-104,Math.max(1,Math.min(140,available)),()->{edit(p->p.withBox(selected,PanelLayout.template(p).box(selected).withAlignment(PanelLayout.template(p).box(selected).alignment().next())));refresh();});
+            var scale=box.textScale();
             minus.enabled=scale>HudProfile.Box.MIN_TEXT_SCALE+.001;plus.enabled=scale<HudProfile.Box.MAX_TEXT_SCALE-.001;
         }
         if(profile().format()==PlayerPreferences.Format.CUSTOM){
@@ -55,9 +58,9 @@ final class LegacyHudScreen extends LegacyScreen {
     }
     private PanelLayout.Placement placement(){
         var t=PanelLayout.template(profile());int side=Math.min(105,width/3);
-        double scale=Math.max(.2,Math.min(1.3,Math.min((width-side-12)/(double)t.width(),(height-137)/(double)t.height())));
+        double scale=Math.max(.2,Math.min(1.3,Math.min((width-side-12)/(double)t.width(),(height-180)/(double)t.height())));
         // Center within the editor workspace (not changing the saved gameplay anchor).
-        return new PanelLayout.Placement(t,side+(width-side-t.width()*scale)/2.0,Math.max(72,(height-30-t.height()*scale)/2),scale,0,0,0,0);
+        return new PanelLayout.Placement(t,side+(width-side-t.width()*scale)/2.0,Math.max(64,(height-104-t.height()*scale)/2),scale,0,0,0,0);
     }
     @Override void drawContent(int mx,int my,float delta){
         heading(selected==null?"Editor HUD — painel":("Editor HUD — "+selected.label));

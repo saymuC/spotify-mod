@@ -185,7 +185,7 @@ nos Controles do Minecraft). O protocolo de salas v6 exige versões compatíveis
   fila, metadados e comandos. Nunca recebe áudio nem tokens Spotify. A identidade é
   gerada e persistida automaticamente em `config/spotify-mod/room-identity.txt`.
   O nome Minecraft e o indicador Premium não são provas de identidade/assinatura.
-- Salas são globais entre clientes que utilizam o mesmo coordenador e são
+- Salas são listadas por servidor/mundo; a aba Amigos também inclui salas com amigos em outros servidores. São
   temporárias. Os limites são 256 participantes simultâneos, polling de 1 s
   durante a sala, 2 s no diretório e timeout de 15 s.
 
@@ -345,3 +345,7 @@ The Forge 1.8.9 port is a compatibility preview, not a published or parity-certi
 Distribution automation is deliberately disabled; the future target matrix is in
 [`distribution/targets.json`](distribution/targets.json).
 
+
+### Animação e alinhamento do HUD
+
+A letra sincronizada utiliza a mesma transição temporal do player completo, com texto contido na caixa; cada elemento com texto permite alinhamento padrão, esquerda, centro ou direita, preservado em cada perfil/formato. Ambas as versões usam a mesma geometria e renderizador.

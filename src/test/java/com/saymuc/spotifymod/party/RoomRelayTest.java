@@ -47,6 +47,25 @@ class RoomRelayTest {
             assertEquals(401,request(server.port(),"bad","",list).statusCode());
         }
     }
+    @Test void serverDirectoryAndCrossServerFriends()throws Exception{
+        assertEquals(RelayWire.multiplayerScope("EXAMPLE.COM"),RelayWire.multiplayerScope("example.com:25565"));
+        assertNotEquals(RelayWire.multiplayerScope("example.com:25566"),RelayWire.multiplayerScope("example.com"));
+        AtomicLong clock=new AtomicLong(1000);
+        try(var relay=new RoomRelay(new InetSocketAddress("127.0.0.1",0),"",dir.resolve("scope-bans.txt"),clock::get,true)){
+            relay.start();
+            var a=RelayWire.multiplayerScope("server-a.example");var b=RelayWire.multiplayerScope("server-b.example");
+            var host=scopeSend(relay,A,true,a,Command.of(Action.CREATE).settings("Sala A",8,Permission.ALLOW,""));
+            assertTrue(host.rooms().get(0).sameServer());
+            assertTrue(scopeSend(relay,B,false,b,Command.of(Action.LIST)).rooms().isEmpty());
+            assertTrue(scopeSend(relay,B,false,a,Command.of(Action.LIST)).rooms().get(0).sameServer());
+            var friend=scopeSend(relay,B,false,b,Command.of(Action.FRIEND).target(RelayWire.identity(A)));
+            assertEquals(1,friend.rooms().size());assertTrue(friend.rooms().get(0).friend());assertFalse(friend.rooms().get(0).sameServer());
+        }
+    }
+    private Snapshot scopeSend(RoomRelay relay,String token,boolean premium,String scope,Command command)throws Exception{
+        var response=request(relay.port(),token,"",GSON.toJson(new RelayWire.Request("Fixture",command,premium,scope)));
+        assertEquals(200,response.statusCode());return GSON.fromJson(response.body(),RelayWire.Response.class).snapshot();
+    }
     @Test void actualHttpWithoutMinecraft()throws Exception{
         AtomicLong clock=new AtomicLong(1000);
         try(var relay=new RoomRelay(new InetSocketAddress("127.0.0.1",0),KEY,dir.resolve("bans.txt"),clock::get)){

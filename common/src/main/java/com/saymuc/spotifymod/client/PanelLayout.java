@@ -97,7 +97,7 @@ final class PanelLayout {
         if(Math.abs(next-old.textScale())<.000001)return profile;
         double ratio=next/old.textScale();
         double w=Math.max(.06,Math.min(1,old.w()*ratio)),h=Math.max(.045,Math.min(1,old.h()*ratio));
-        var box=new HudProfile.Box(old.x(),old.y(),w,h,old.visible(),next);
+        var box=new HudProfile.Box(old.x(),old.y(),w,h,old.visible(),next,old.alignment());
         return profile.withBox(element,fitBox(profile,element,box));
     }
     /** New elements seek the nearest free slot; existing hidden elements retain saved coordinates. */

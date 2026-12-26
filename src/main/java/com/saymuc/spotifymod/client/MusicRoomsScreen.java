@@ -33,7 +33,7 @@ final class MusicRoomsScreen extends Screen {
     private final List<Entry> visibleEntries=new ArrayList<>();
     private final List<Member> visibleMembers=new ArrayList<>();
     private final List<Member> visiblePeople=new ArrayList<>();
-    MusicRoomsScreen(Screen parent){super(Component.literal("Salas de música"));this.parent=parent;page=party.active()?Page.ROOM:Page.BROWSE;knownRoom=party.active()?party.room().id():null;}
+    MusicRoomsScreen(Screen parent){super(Component.literal("Salas de música"));this.parent=parent;page=Page.BROWSE;knownRoom=party.active()?party.room().id():null;}
     private String tr(String s,int max){return font.plainSubstrByWidth(s==null?"":s,Math.max(0,max));}
     private Button button(String label,int bx,int by,int bw,int bh,Runnable run){
         return addRenderableWidget(Button.builder(Component.literal(label),b->run.run()).bounds(bx,by,Math.max(1,bw),bh).build());
@@ -78,7 +78,7 @@ final class MusicRoomsScreen extends Screen {
         }
     }
     private void browser(){
-        button(party.viaRelay()?"Global":"Servidor",x+7,y+26,69,18,()->{friendsOnly=false;offset=0;rebuildWidgets();}).active=friendsOnly;
+        button("Servidor",x+7,y+26,69,18,()->{friendsOnly=false;offset=0;rebuildWidgets();}).active=friendsOnly;
         button("Amigos",x+79,y+26,62,18,()->{friendsOnly=true;offset=0;rebuildWidgets();}).active=!friendsOnly;
         button("Jogadores",x+w-82,y+26,75,18,()->page(Page.PEOPLE));
         int sw=Math.max(48,w-20);
@@ -108,7 +108,7 @@ final class MusicRoomsScreen extends Screen {
     private void fillDirectory(){
         var snap=party.snapshot();if(snap==null)return;
         String f=filter.toLowerCase(Locale.ROOT);
-        var all=snap.rooms().stream().filter(r->!friendsOnly||r.friend()).filter(r->r.name().toLowerCase(Locale.ROOT).contains(f)||r.hostName().toLowerCase(Locale.ROOT).contains(f)).toList();
+        var all=snap.rooms().stream().filter(r->friendsOnly?r.friend():r.sameServer()).filter(r->r.name().toLowerCase(Locale.ROOT).contains(f)||r.hostName().toLowerCase(Locale.ROOT).contains(f)).toList();
         int rows=Math.max(1,(listBottom-listTop)/34);offset=Math.max(0,Math.min(offset,Math.max(0,all.size()-rows)));
         for(int i=offset;i<Math.min(all.size(),offset+rows);i++){
             var r=all.get(i);visibleRooms.add(r);int ry=listTop+(i-offset)*34;

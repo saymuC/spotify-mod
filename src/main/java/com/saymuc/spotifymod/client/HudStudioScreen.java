@@ -34,7 +34,7 @@ final class HudStudioScreen extends Screen {
     private boolean movingParent;
     private boolean dirty;
     private long lastSave;
-    private Button paletteButton,shortcutToggle,textMinus,textPlus;
+    private Button paletteButton,shortcutToggle,textMinus,textPlus,alignmentButton;
     private int side,canvasX,canvasY,canvasW,canvasH;
 
     HudStudioScreen(Screen parent) { super(Component.literal("Editor do miniplayer")); this.parent=parent; }
@@ -42,7 +42,7 @@ final class HudStudioScreen extends Screen {
         flush();popup=null;
         draft=store.get().profile();
         side=Math.min(132,Math.max(92,width/4));
-        canvasX=side+12;canvasY=37;canvasW=Math.max(1,width-canvasX-8);canvasH=Math.max(1,height-151);
+        canvasX=side+12;canvasY=37;canvasW=Math.max(1,width-canvasX-8);canvasH=Math.max(1,height-170);
         inspectorY=canvasY+canvasH+15;
         int row=Math.min(17,Math.max(9,(height-66)/Element.values().length));
         for(var e:Element.values()) {
@@ -79,6 +79,11 @@ final class HudStudioScreen extends Screen {
                 .bounds(canvasX,inspectorY+63,Math.min(68,canvasW/2),15).build());
         textPlus=addRenderableWidget(Button.builder(Component.literal("+ Texto"),b->changeText(.1))
                 .bounds(canvasX+Math.min(72,canvasW/2),inspectorY+63,Math.min(68,canvasW/2),15).build());
+        alignmentButton=addRenderableWidget(Button.builder(Component.empty(),b->{
+            if(selected==null||!selected.hasText())return;
+            var box=PanelLayout.template(draft).box(selected);
+            draft=draft.withBox(selected,box.withAlignment(box.alignment().next()));changed(true);refresh();
+        }).bounds(canvasX,inspectorY+81,Math.max(1,Math.min(140,canvasW)),17).build());
         if(draft.format()==PlayerPreferences.Format.CUSTOM){
             EditBox name=new EditBox(font,width/2-65,1,130,15,Component.literal("Nome do formato"));
             name.setMaxLength(40);name.setValue(draft.name());
@@ -160,7 +165,9 @@ final class HudStudioScreen extends Screen {
         shortcutToggle.setMessage(Component.literal((selected==null?"Rótulos globais: ":"Rótulo da tecla: ")+(enabled?"Sim":"Não")));
         shortcutToggle.setTooltip(Tooltip.create(Component.literal(selected==null?"Oculta ou mostra todos os rótulos":"Apenas este botão; a preferência global tem prioridade.")));
         boolean text=selected!=null&&selected.hasText();
-        textMinus.visible=textPlus.visible=text;
+        textMinus.visible=textPlus.visible=alignmentButton.visible=text;
+        alignmentButton.active=text;
+        if(text)alignmentButton.setMessage(Component.literal("Alinhar: "+t.box(selected).alignment().label));
         textMinus.active=text&&t.box(selected).textScale()>HudProfile.Box.MIN_TEXT_SCALE+.001;
         textPlus.active=text&&t.box(selected).textScale()<HudProfile.Box.MAX_TEXT_SCALE-.001;
         if(text){

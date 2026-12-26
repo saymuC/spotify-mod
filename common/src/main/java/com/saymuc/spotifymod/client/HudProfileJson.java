@@ -71,7 +71,7 @@ final class HudProfileJson {
     }
     private static java.util.Map<HudProfile.Element,HudProfile.Box> boxes(java.util.Map<HudProfile.Element,HudProfile.Box> source){
         var result=new java.util.EnumMap<HudProfile.Element,HudProfile.Box>(HudProfile.Element.class);
-        if(source!=null)source.forEach((e,b)->{if(e!=null&&b!=null)result.put(e,new HudProfile.Box(b.x(),b.y(),b.w(),b.h(),b.visible(),b.textScale()));});
+        if(source!=null)source.forEach((e,b)->{if(e!=null&&b!=null)result.put(e,new HudProfile.Box(b.x(),b.y(),b.w(),b.h(),b.visible(),b.textScale(),b.alignment()));});
         return result;
     }
     private static HudProfile.Colors colors(HudProfile.Colors c){
@@ -88,6 +88,7 @@ final class HudProfileJson {
                 var v=box.get(f); if(v==null || !v.isJsonPrimitive() || !v.getAsJsonPrimitive().isNumber() || !Double.isFinite(v.getAsDouble()))
                     throw new IllegalArgumentException(f);
             }
+            if(box.has("alignment")&&!box.get("alignment").isJsonNull())HudProfile.Alignment.valueOf(box.get("alignment").getAsString());
             if(box.has("textScale")){
                 var v=box.get("textScale");
                 if(!v.isJsonPrimitive()||!v.getAsJsonPrimitive().isNumber()||!Double.isFinite(v.getAsDouble())||v.getAsDouble()<=0)
