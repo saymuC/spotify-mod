@@ -77,20 +77,25 @@ public final class LegacyRuntimeProbe {
         PlaybackState state=new PlaybackState("spotify:track:fixture","Fixture — título muito longo","Artist","",180000,30000,true,50,false,"");
         HudRenderer.View view=new HudRenderer.View(state,new Lyrics(state.uri(),false,Collections.singletonList(new Lyrics.Line(0,"Fixture line")),false),30000,true);
         PanelLayout.Placement placement=PanelLayout.place(profile,prefs.hudPosition(),320,180);
+        canvas.playBounds=placement.template().rect(HudProfile.Element.PLAY);
         long renderStart=System.nanoTime();
         for(int i=0;i<10000;i++)renderer.draw(canvas,placement,view,prefs.withProfile(profile),true,false,false,-1,-1);
         require(canvas.depth==0&&canvas.playIcon,"downgraded HUD draws transparent button");
+        require(!canvas.playBackground,"transparent button must not paint its background");
         require(System.nanoTime()-renderStart<5_000_000_000L,"recording HUD CPU regression");
         System.out.println("PASS: JVM "+System.getProperty("java.version")+" core smoke, JSON, config, rooms, lyrics, playback; 120k layouts in "+((System.nanoTime()-start)/1000000)+"ms");
     }
     private static final class FixtureCanvas implements HudCanvas {
         int depth;
-        boolean playIcon;
+        boolean playIcon,playBackground;
+        PanelLayout.Rect playBounds;
         public void push(){depth++;}public void pop(){if(--depth<0)throw new IllegalStateException("transform stack");}
         public void translate(float x,float y){}public void scale(float s){}
-        public void fill(int x,int y,int r,int b,int color){}
-        public void text(String s,int x,int y,int c){}
-        public void centered(String s,int x,int y,int c){if(s.equals("||"))playIcon=true;}
+        public void fill(int x,int y,int r,int b,int color){
+            if(playBounds!=null&&x==playBounds.x()&&y==playBounds.y()&&r==x+playBounds.w()&&b==y+playBounds.h())playBackground=true;
+        }
+        public void text(String s,int x,int y,int c){if(s.equals("||")&&(c>>>24)>0)playIcon=true;}
+        public void centered(String s,int x,int y,int c){text(s,x,y,c);}
         public int width(String s){return s.length()*6;}public int lineHeight(){return 9;}
         public Object fontIdentity(){return this;}
         public boolean cover(String uri,int x,int y,int size){return false;}

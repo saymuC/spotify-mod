@@ -568,6 +568,9 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             try(var relay=new com.saymuc.spotifymod.party.RoomRelay(new java.net.InetSocketAddress("127.0.0.1",0),key,dir.resolve("bans.txt"))){
                 relay.start();
                 String endpoint="http://127.0.0.1:"+relay.port();
+                // The external host must advertise the same Minecraft world as the test client.
+                String scope=context.computeOnClient(client->ClientPlatform.get().roomScope());
+                check(!scope.isBlank(),"Client world scope missing");
                 var track=new com.saymuc.spotifymod.party.RoomProtocol.Track(uri,"Relay fixture","Offline artist",art,180000);
                 var nextTrack=new com.saymuc.spotifymod.party.RoomProtocol.Track(nextUri,"Next fixture","Next artist","",180000);
                 var command=com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.CREATE)
@@ -575,7 +578,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 var gson=new com.google.gson.Gson();
                 var req=java.net.http.HttpRequest.newBuilder(java.net.URI.create(endpoint+"/v1/room"))
                     .header("Authorization","Bearer "+token).header("X-Room-Key",key)
-                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(gson.toJson(new com.saymuc.spotifymod.party.RelayWire.Request("External host",command,true)))).build();
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(gson.toJson(new com.saymuc.spotifymod.party.RelayWire.Request("External host",command,true,scope)))).build();
                 var reply=java.net.http.HttpClient.newHttpClient().send(req,java.net.http.HttpResponse.BodyHandlers.ofString());
                 check(reply.statusCode()==200,"Relay fixture host failed");
                 var room=gson.fromJson(reply.body(),com.saymuc.spotifymod.party.RelayWire.Response.class).snapshot().room();
@@ -583,7 +586,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 var enqueue=com.saymuc.spotifymod.party.RoomProtocol.Command.of(com.saymuc.spotifymod.party.RoomProtocol.Action.ADD).track(nextTrack);
                 var enqueueRequest=java.net.http.HttpRequest.newBuilder(java.net.URI.create(endpoint+"/v1/room"))
                     .header("Authorization","Bearer "+token).header("X-Room-Key",key)
-                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(gson.toJson(new com.saymuc.spotifymod.party.RelayWire.Request("External host",enqueue,true)))).build();
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(gson.toJson(new com.saymuc.spotifymod.party.RelayWire.Request("External host",enqueue,true,scope)))).build();
                 var enqueueResponse=java.net.http.HttpClient.newHttpClient().send(enqueueRequest,java.net.http.HttpResponse.BodyHandlers.ofString());
                 check(enqueueResponse.statusCode()==200&&gson.fromJson(enqueueResponse.body(),com.saymuc.spotifymod.party.RelayWire.Response.class).snapshot().room().queue().size()==1,"Next-track fixture not queued");
                 byte[] sample;
@@ -644,9 +647,15 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                     catch(java.io.IOException|ReflectiveOperationException e){throw new AssertionError(e);}
                 });
                 context.waitForScreen(MusicRoomsScreen.class);
-                context.waitFor(client->PartyClient.get().snapshot()!=null&&PartyClient.get().viaRelay()&&PartyClient.get().snapshot().rooms().stream().anyMatch(r->r.id().equals(room.id())),200);
-                context.runOnClient(client->PartyClient.get().send(com.saymuc.spotifymod.party.RoomProtocol.Command.of(
-                    com.saymuc.spotifymod.party.RoomProtocol.Action.JOIN).target(room.id()).settings(null,0,null,"")));
+                context.waitFor(client->PartyClient.get().snapshot()!=null&&PartyClient.get().viaRelay()&&PartyClient.get().snapshot().rooms().stream().anyMatch(r->r.id().equals(room.id())&&r.sameServer()),200);
+                // Exercise the actual directory widgets, including both filters.
+                context.waitFor(client->client.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                    .anyMatch(b->b.getMessage().getString().equals("Entrar")&&b.active),120);
+                clickButton(context,"Amigos");
+                context.runOnClient(client->check(client.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                    .noneMatch(b->b.getMessage().getString().equals("Entrar")),"Non-friend appeared in friends directory"));
+                clickButton(context,"Servidor");
+                clickButton(context,"Entrar");
                 context.waitFor(client->PartyClient.get().active(),200);
                 context.runOnClient(client->{
                     check(PartyClient.get().room().current().track().uri().equals(uri),"Relay track missing");
