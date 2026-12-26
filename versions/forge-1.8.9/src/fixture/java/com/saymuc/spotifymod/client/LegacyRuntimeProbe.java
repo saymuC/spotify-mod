@@ -47,6 +47,16 @@ public final class LegacyRuntimeProbe {
         require(PlaybackState.EMPTY.withPlaying(true).playing(),"playback record");
         require(new Playhead().update(100,true,0)==100,"playhead");
         if(args.length>0){
+            String extractor=RoomYtDlpBinary.command();
+            require(java.nio.file.Paths.get(extractor).isAbsolute(),"bundled extractor selected");
+            Process version=new ProcessBuilder(extractor,"--ignore-config","--version").redirectErrorStream(true).start();
+            try{require(version.waitFor(30,java.util.concurrent.TimeUnit.SECONDS)&&version.exitValue()==0,"extractor on Java 8");}
+            finally{version.destroyForcibly();}
+            try(RoomAudioPlayback.Decoder decoder=RoomLavaMp3.decode(Files.newInputStream(java.nio.file.Paths.get(args[0])))){
+                double duration=0;RoomAudioPlayback.Frame frame;
+                while((frame=decoder.next())!=null)duration+=frame.duration();
+                require(duration>1700&&duration<2500,"LavaPlayer JNI PCM on Java 8");
+            }
             String executable=RoomFfmpegBinary.command();
             require(java.nio.file.Paths.get(executable).isAbsolute(),"bundled native decoder selected");
             try(RoomAudioPlayback.Decoder decoder=RoomFfmpeg.decode(Files.newInputStream(java.nio.file.Paths.get(args[0])))){
@@ -88,3 +98,4 @@ public final class LegacyRuntimeProbe {
     }
     private static void require(boolean v,String label){if(!v)throw new AssertionError(label);}
 }
+

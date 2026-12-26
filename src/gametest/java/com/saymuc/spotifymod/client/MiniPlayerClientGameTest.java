@@ -474,6 +474,15 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
     /** Real Fabric client/server payload round trips in the integrated Minecraft world.
      * Spotify audio is intentionally not used; the track data is synthetic. */
     private static void testRoomNetwork(ClientGameTestContext context){
+        // This test deliberately creates an offline host without real Spotify capability.
+        // Prevent automatic external metadata discovery for its fabricated track IDs.
+        var previous=context.computeOnClient(client->{
+            try{var field=PartyClient.class.getDeclaredField("guestResolver");field.setAccessible(true);
+                var old=(RoomAudioResolver)field.get(PartyClient.get());
+                field.set(PartyClient.get(),new RoomAudioResolver(java.util.List.of()));return old;
+            }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+        });
+        try{
         context.waitFor(client->PartyClient.get().available(),120);
         context.runOnClient(client->PartyClient.get().refresh());
         context.waitFor(client->PartyClient.get().snapshot()!=null,120);
@@ -534,6 +543,10 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitForScreen(null);
+        }finally{context.runOnClient(client->{
+            try{var field=PartyClient.class.getDeclaredField("guestResolver");field.setAccessible(true);field.set(PartyClient.get(),previous);}
+            catch(ReflectiveOperationException e){throw new AssertionError(e);}
+        });}
     }
 
     /** Real HTTP room transport from a running Minecraft client, independent of Fabric packets.
@@ -545,7 +558,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         java.nio.file.Path dir=null;
         com.sun.net.httpserver.HttpServer media=null;
         RoomAudioPlayback originalAudio=null;
-        RoomAudioEndpoint originalEndpoint=null;
+        RoomAudioResolver originalEndpoint=null;
         SpotifyService.LyricsFetcher originalLyricFetcher=null;
         java.util.function.Function<String,byte[]> originalCoverFetcher=null;
         try{
@@ -589,7 +602,8 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 var authorized=new RoomAudioEndpoint(java.net.URI.create("http://127.0.0.1:"+media.getAddress().getPort()+"/stream"));
                 var heard=new java.util.concurrent.atomic.AtomicInteger();
                 var released=new java.util.concurrent.atomic.AtomicInteger();
-                var fixturePlayback=new RoomAudioPlayback((t,p)->RoomMp3.open(authorized,t,p),f->new RoomAudioPlayback.Output(){
+                var fixtureEngine=new RoomAudioEngine(authorized,RoomLavaMp3::decode,RoomFfmpeg::decode);
+                var fixturePlayback=new RoomAudioPlayback(fixtureEngine::open,f->new RoomAudioPlayback.Output(){
                     public void write(RoomAudioPlayback.Frame frame,int volume)throws Exception{
                         for(int i=0;i<frame.count();i++)if(Math.abs((int)frame.samples()[i])>500){heard.incrementAndGet();break;}
                         Thread.sleep(Math.max(1,(long)frame.duration()));
@@ -598,8 +612,8 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                     public void close(){released.incrementAndGet();}
                 });
                 var audioField=PartyClient.class.getDeclaredField("guestAudio");audioField.setAccessible(true);
-                var endpointField=PartyClient.class.getDeclaredField("guestEndpoint");endpointField.setAccessible(true);
-                originalAudio=(RoomAudioPlayback)audioField.get(PartyClient.get());originalEndpoint=(RoomAudioEndpoint)endpointField.get(PartyClient.get());
+                var endpointField=PartyClient.class.getDeclaredField("guestResolver");endpointField.setAccessible(true);
+                originalAudio=(RoomAudioPlayback)audioField.get(PartyClient.get());originalEndpoint=(RoomAudioResolver)endpointField.get(PartyClient.get());
                 var lyricField=SpotifyService.class.getDeclaredField("lyricFetcher");lyricField.setAccessible(true);
                 var coverField=SpotifyService.class.getDeclaredField("coverFetcher");coverField.setAccessible(true);
                 originalLyricFetcher=(SpotifyService.LyricsFetcher)lyricField.get(SpotifyModClient.spotify());
@@ -622,7 +636,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                         lyricField.set(SpotifyModClient.spotify(),fixtureLyrics);
                         coverField.set(SpotifyModClient.spotify(),fixtureCover);
                         SpotifyModClient.preferences().update(p->p.withLyrics(true));
-                        audioField.set(PartyClient.get(),fixturePlayback);endpointField.set(PartyClient.get(),authorized);
+                        audioField.set(PartyClient.get(),fixturePlayback);endpointField.set(PartyClient.get(),new RoomAudioResolver(java.util.List.of(authorized)));
                         PartyClient.get().configureRelay(endpoint,key);PartyClient.get().open(null);
                     }
                     catch(java.io.IOException|ReflectiveOperationException e){throw new AssertionError(e);}
@@ -678,7 +692,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             if(restoreAudio!=null&&restoreEndpoint!=null)context.runOnClient(client->{
                 try{
                     var a=PartyClient.class.getDeclaredField("guestAudio");a.setAccessible(true);
-                    var e=PartyClient.class.getDeclaredField("guestEndpoint");e.setAccessible(true);
+                    var e=PartyClient.class.getDeclaredField("guestResolver");e.setAccessible(true);
                     ((RoomAudioPlayback)a.get(PartyClient.get())).shutdown();a.set(PartyClient.get(),restoreAudio);e.set(PartyClient.get(),restoreEndpoint);
                     if(restoreLyrics!=null){var l=SpotifyService.class.getDeclaredField("lyricFetcher");l.setAccessible(true);l.set(SpotifyModClient.spotify(),restoreLyrics);}
                     if(restoreCover!=null){var c=SpotifyService.class.getDeclaredField("coverFetcher");c.setAccessible(true);c.set(SpotifyModClient.spotify(),restoreCover);}
@@ -1036,3 +1050,4 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         if (!condition) throw new AssertionError(message);
     }
 }
+

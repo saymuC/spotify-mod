@@ -58,6 +58,9 @@ final class RoomFfmpegBinary {
         }
     }
     static void extract(InputStream binary,Path output,byte[] expected)throws IOException{
+        extract(binary,output,expected,MAX_BYTES);
+    }
+    static void extract(InputStream binary,Path output,byte[] expected,int maximum)throws IOException{
         final MessageDigest digest;
         try{digest=MessageDigest.getInstance("SHA-256");}
         catch(NoSuchAlgorithmException e){throw new IOException("SHA-256 unavailable",e);}
@@ -65,7 +68,7 @@ final class RoomFfmpegBinary {
             byte[] buffer=new byte[16384];int n,total=0;
             while((n=binary.read(buffer))!=-1){
                 if(n==0)continue;
-                if(n>MAX_BYTES-total)throw new IOException("Bundled decoder exceeds size limit");
+                if(n>maximum-total)throw new IOException("Bundled decoder exceeds size limit");
                 total+=n;digest.update(buffer,0,n);out.write(buffer,0,n);
             }
             if(total==0||!MessageDigest.isEqual(expected,digest.digest()))
@@ -73,3 +76,4 @@ final class RoomFfmpegBinary {
         }
     }
 }
+
