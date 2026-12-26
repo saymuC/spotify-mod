@@ -12,7 +12,8 @@ final class PartyClient {
     static PartyClient get(){return INSTANCE;}
     private final RoomRelayClient relay=new RoomRelayClient();
     private final RoomAudioEndpoint guestEndpoint=RoomAudioEndpoint.load(ClientPlatform.get().configDir().resolve("spotify-mod/room-audio.json"));
-    private final RoomAudioResolver guestResolver=new RoomAudioResolver(java.util.List.of(guestEndpoint));
+    private final RoomAuthorizedCatalog guestCatalog=RoomAuthorizedCatalog.load(ClientPlatform.get().configDir().resolve("spotify-mod"));
+    private final RoomAudioResolver guestResolver=new RoomAudioResolver(java.util.List.of(guestCatalog,guestEndpoint));
     private final RoomAudioEngine guestEngine=new RoomAudioEngine(guestResolver,RoomMp3::decode,RoomFfmpeg::decode);
     private final RoomAudioPlayback guestAudio=new RoomAudioPlayback(guestEngine::open,RoomMp3::output);
     private boolean guestMode;
@@ -73,18 +74,18 @@ final class PartyClient {
     boolean localGuest(){return RoomSearchAccess.of(ClientPlatform.get().spotify().hasPremium(),active())==RoomSearchAccess.SUGGESTION;}
     int localVolume(){return localVolume;}
     void localVolume(int value){localVolume=VolumeSteps.clamp(value);localCheck=0;}
-    boolean guestAudioConfigured(){return guestEndpoint.configured();}
+    boolean guestAudioConfigured(){return guestResolver.configured();}
     private String guestTrackUri(){
         Room r=room();
         return localGuest()&&r!=null&&r.current()!=null?r.current().track().uri():null;
     }
     boolean guestTrackAvailable(){return SpotifyUri.isCanonicalTrack(guestTrackUri());}
     java.net.URI guestTrackUrl(){return SpotifyUri.officialTrackUri(guestTrackUri());}
-    boolean guestAudioUnavailable(){return localGuest()&&guestEndpoint.configured()&&guestAudio.state()==RoomAudioPlayback.State.UNAVAILABLE;}
+    boolean guestAudioUnavailable(){return localGuest()&&guestResolver.configured()&&guestAudio.state()==RoomAudioPlayback.State.UNAVAILABLE;}
     void retryGuestAudio(){if(guestAudioUnavailable())guestAudio.retry();}
     String localAudioLabel(){
         if(!localGuest()||room().current()==null)return "Sem música";
-        if(!guestEndpoint.configured())return "Sem áudio integrado";
+        if(!guestResolver.configured())return "Sem áudio integrado";
         if(localVolume==0)return "Silenciado";
         if(!room().playing())return "Em pausa";
         return switch(guestAudio.state()){
@@ -97,7 +98,7 @@ final class PartyClient {
         Room r=room();
         if(r==null||ClientPlatform.get().spotify().hasPremium())return local;
         return RoomPlaybackView.guest(r,position(),localVolume,
-            guestEndpoint.configured()&&r.playing()&&(guestAudio.state()==RoomAudioPlayback.State.BUFFERING||guestAudio.state()==RoomAudioPlayback.State.RETRYING));
+            guestResolver.configured()&&r.playing()&&(guestAudio.state()==RoomAudioPlayback.State.BUFFERING||guestAudio.state()==RoomAudioPlayback.State.RETRYING));
     }
     boolean send(Command c){
         if(!available()){notice("Serviço de salas indisponível neste servidor.");return false;}
@@ -161,12 +162,12 @@ final class PartyClient {
         if(!s.hasPremium()){
             if(!guestMode){guestMode=true;desired="";generation++;busy=false;lastSequence=-1;s.partyStop();}
             if(r.current()==null){guestAudio.stop();localSequence=-1;report(Status.GUEST);return;}
-            if(guestEndpoint.configured()&&(r.sequence()!=localSequence||n-localCheck>=250)){
+            if(guestResolver.configured()&&(r.sequence()!=localSequence||n-localCheck>=250)){
                 localSequence=r.sequence();localCheck=n;
                 Entry entry=r.current();
                 guestAudio.sync(new RoomAudioPlayback.Target(entry.id(),entry.track(),position(),r.playing(),r.sequence(),n,localVolume));
             }
-            Status status=!guestEndpoint.configured()?Status.UNAVAILABLE:!r.playing()?Status.GUEST:localVolume==0?Status.MUTED:switch(guestAudio.state()){
+            Status status=!guestResolver.configured()?Status.UNAVAILABLE:!r.playing()?Status.GUEST:localVolume==0?Status.MUTED:switch(guestAudio.state()){
                 case READY->Status.STREAMING;case BUFFERING,IDLE,RETRYING->Status.BUFFERING;case UNAVAILABLE->Status.UNAVAILABLE;
             };
             report(status);return;
@@ -237,3 +238,4 @@ final class PartyClient {
         }catch(IllegalArgumentException ex){notice("Cole um link ou URI de uma faixa do Spotify.");return false;}
     }
 }
+

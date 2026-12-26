@@ -31,14 +31,31 @@ final class RoomAudioEngine {
         }
         catch(IOException|RuntimeException e){try{media.close();}catch(IOException close){e.addSuppressed(close);}throw e;}
     }
+    private Session reopen(RoomAudioPlayback.Target target,long position,long start)throws IOException{
+        var retry=source.open(target.track(),position);
+        if(retry.startMs()!=start){
+            try{retry.close();}catch(IOException ignored){}
+            throw new RoomAudioPlayback.Unavailable("Posição de fallback incompatível");
+        }
+        return session(retry,fallback);
+    }
     RoomAudioPlayback.Opened open(RoomAudioPlayback.Target target,long position)throws IOException{
         var initial=source.open(target.track(),position);
         long start=initial.startMs();
-        Session decoder=session(initial,primary);
+        Session decoder;
+        boolean alreadySwitched=false;
+        try{decoder=session(initial,primary);}
+        catch(IOException|RuntimeException failure){
+            if(fallback==null||failure instanceof RoomAudioPlayback.Unavailable)throw failure;
+            try{decoder=reopen(target,position,start);alreadySwitched=true;}
+            catch(IOException|RuntimeException retry){failure.addSuppressed(retry);throw failure;}
+        }
+        final Session initialDecoder=decoder;
+        final boolean initialFallback=alreadySwitched;
         return new RoomAudioPlayback.Opened(new RoomAudioPlayback.Decoder(){
-            final AtomicReference<Session> active=new AtomicReference<>(decoder);
+            final AtomicReference<Session> active=new AtomicReference<>(initialDecoder);
             final AtomicBoolean closed=new AtomicBoolean();
-            boolean emitted,switched;
+            boolean emitted,switched=initialFallback;
             @Override public RoomAudioPlayback.Frame next()throws Exception{
                 if(closed.get())return null;
                 var current=active.get();if(current==null)return null;
@@ -56,12 +73,7 @@ final class RoomAudioEngine {
                 if(closed.get())return null;
                 Session next;
                 try{
-                    var retry=source.open(target.track(),position);
-                    if(retry.startMs()!=start){
-                        try{retry.close();}catch(IOException ignored){}
-                        throw new RoomAudioPlayback.Unavailable("Posição de fallback incompatível");
-                    }
-                    next=session(retry,fallback);
+                    next=reopen(target,position,start);
                 }catch(Exception failure){original.addSuppressed(failure);throw original;}
                 active.set(next);
                 if(closed.get()){var pending=active.getAndSet(null);if(pending!=null)pending.close();return null;}
@@ -75,3 +87,4 @@ final class RoomAudioEngine {
         },start);
     }
 }
+
