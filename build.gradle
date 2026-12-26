@@ -107,3 +107,5 @@ tasks.register('relayJar', Jar) {
     exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'module-info.class', 'META-INF/versions/**/module-info.class'
 }
 tasks.named('build') { dependsOn tasks.named('relayJar') }
+
+apply from: 'gradle/room-ffmpeg.gradle'

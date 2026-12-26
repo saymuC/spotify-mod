@@ -69,6 +69,12 @@ public final class CoreBehaviorChecks {
         equal("spotify:track:Ab12", SpotifyUri.parse("https://open.spotify.com/intl-pt/track/Ab12?si=xyz#ignored"));
         equal("spotify:playlist:abc", SpotifyUri.parse("open.spotify.com/playlist/abc"));
         equal("spotify:album:x", SpotifyUri.parse(" spotify:album:x "));
+        String id="1234567890123456789abc";
+        equal("https://open.spotify.com/track/"+id, SpotifyUri.officialTrackUri("spotify:track:"+id).toString());
+        equal(null, SpotifyUri.officialTrackUri(null));
+        for(String invalid:List.of("https://evil.example/track/"+id, "spotify:track:"+id+"/", "spotify:track:abc",
+                "spotify:album:"+id, "spotify:track:"+id+"?next=https://evil.example"))
+            equal(null, SpotifyUri.officialTrackUri(invalid));
         for (String invalid : List.of("https://evil.test/open.spotify.com/track/abc",
                 "https://open.spotify.com.evil.test/track/abc",
                 "https://open.spotify.com@evil.test/track/abc", "spotify:track:",

@@ -179,6 +179,9 @@ tasks.register('legacyRuntimeProbe', JavaExec) {
     javaLauncher = j8
     classpath = files(probeOutput, tasks.remapJar.archiveFile)
     mainClass = 'com.saymuc.spotifymod.client.LegacyRuntimeProbe'
+    if (providers.gradleProperty('bundledRoomFfmpegDir').isPresent()) {
+        args file('../../src/test/resources/room-audio-sine.mp3').absolutePath
+    }
 }
 tasks.named('check') { dependsOn 'legacyRuntimeProbe' }
 
@@ -232,3 +235,5 @@ if (providers.gradleProperty('legacySmoke').isPresent()) {
         }
     }
 }
+
+apply from: '../../gradle/room-ffmpeg.gradle'

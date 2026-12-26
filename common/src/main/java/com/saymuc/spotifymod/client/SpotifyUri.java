@@ -6,6 +6,7 @@ import java.util.Set;
 /** Converts Spotify share links without accepting arbitrary hosts or malformed IDs. */
 final class SpotifyUri {
     private static final Set<String> TYPES = Set.of("track", "album", "playlist", "artist", "episode", "show");
+    private static final java.util.regex.Pattern CANONICAL_TRACK = java.util.regex.Pattern.compile("spotify:track:[A-Za-z0-9]{22}");
     private SpotifyUri() {}
 
     static String parse(String input) {
@@ -31,6 +32,15 @@ final class SpotifyUri {
             }
         }
         throw new IllegalArgumentException("Not a valid Spotify URI or link");
+    }
+
+    static boolean isCanonicalTrack(String uri) { return uri != null && CANONICAL_TRACK.matcher(uri).matches(); }
+
+    /** Only a canonical track ID can become a clickable external Spotify link.
+     * Never use a room-provided URL or automatically open a browser on a snapshot. */
+    static URI officialTrackUri(String uri) {
+        if (!isCanonicalTrack(uri)) return null;
+        return URI.create("https://open.spotify.com/track/" + uri.substring("spotify:track:".length()));
     }
 
     private static boolean validId(String id) { return id.matches("[A-Za-z0-9]+"); }

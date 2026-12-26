@@ -57,7 +57,7 @@ final class MusicRoomsScreen extends Screen {
     @Override protected void init(){
         w=Math.min(650,Math.max(1,width-12));h=Math.min(390,Math.max(1,height-12));x=(width-w)/2;y=(height-h)/2;
         listTop=y+63;listBottom=y+h-29;queueX=x+8;
-        createButton=null;
+        createButton=null;guestAction=null;
         visibleRooms.clear();visibleEntries.clear();visibleMembers.clear();visiblePeople.clear();
         button("×",x+w-25,y+5,20,18,this::onClose);
         if(!party.available()){
@@ -100,6 +100,7 @@ final class MusicRoomsScreen extends Screen {
     private boolean refreshPending;
     @Override public void tick(){
         if(createButton!=null)createButton.active=party.active()||party.canCreate();
+        if(guestAction!=null)guestAction.active=party.guestAudioConfigured()?party.guestAudioUnavailable():party.guestTrackAvailable();
         if(pending!=null&&System.nanoTime()-pendingSince>8_000_000_000L){pending=null;error="Sem resposta. Tente novamente.";}
         if(refreshPending){refreshPending=false;boolean focused=search!=null&&search.isFocused();rebuildWidgets();if(focused&&page==Page.BROWSE&&search!=null)setInitialFocus(search);}
     }
@@ -167,7 +168,7 @@ final class MusicRoomsScreen extends Screen {
         });
         formPermission=p;formProtect=protect;
     }
-    private Button formPermission,formProtect,createButton;
+    private Button formPermission,formProtect,createButton,guestAction;
     private String permissionLabel(){return switch(permission){case ALLOW->"Permitir";case APPROVAL_REQUIRED->"Aprovar";case DENY->"Recusar";};}
     private void room(){
         Room r=party.room();if(r==null){page=Page.BROWSE;browser();return;}
@@ -186,7 +187,18 @@ final class MusicRoomsScreen extends Screen {
         if(!wide)button("Pessoas",x+w-72,top+49,64,18,()->{tab=Tab.MEMBERS;offset=0;rebuildWidgets();}).active=tab!=Tab.MEMBERS;
         if(!wide&&tab==Tab.MEMBERS)button("+",x+w-28,top+27,20,18,()->page(Page.PEOPLE));
         if(host&&wide&&qwidth>260)button("Limpar fila",x+w-75,top+49,67,18,()->party.send(Command.of(Action.CLEAR)));
-        if(party.localGuest())button("Tentar áudio",queueX,top+27,75,18,party::retryGuestAudio).active=party.guestAudioUnavailable();
+        if(party.localGuest()){
+            boolean configured=party.guestAudioConfigured();
+            guestAction=button(configured?"Tentar áudio":"Spotify",queueX,top+27,75,18,()->{
+                if(party.guestAudioConfigured()){party.retryGuestAudio();return;}
+                var url=party.guestTrackUrl();
+                if(url!=null)try{net.minecraft.util.Util.getPlatform().openUri(url);}
+                catch(RuntimeException ex){party.notice("Não foi possível abrir o Spotify.");}
+            });
+            guestAction.active=configured?party.guestAudioUnavailable():party.guestTrackAvailable();
+            if(!configured)guestAction.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+                Component.literal("Abre a faixa no Spotify oficial, fora do jogo e sem sincronização automática.")));
+        }
         if(host){
             button("⏮",queueX,top+27,22,18,()->party.controls(Action.PREVIOUS,0));
             button(r.playing()?"Ⅱ":"▶",queueX+25,top+27,22,18,()->party.controls(r.playing()?Action.PAUSE:Action.RESUME,0));

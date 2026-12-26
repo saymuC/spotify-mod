@@ -10,12 +10,12 @@ import java.util.Locale;
 
 /** Only a locally configured, authorized media origin may serve guests. Room metadata can
  * never select a URL, access a private network endpoint or pass credentials to the source. The configured origin is an explicit local trust decision. */
-final class RoomAudioEndpoint {
+final class RoomAudioEndpoint implements RoomAudioSource {
     static final long MAX_BYTES=160L*1024*1024, MAX_DURATION=3_600_000L;
     private final URI endpoint;
-    record Stream(InputStream input,long startMs) implements AutoCloseable {public void close()throws IOException{input.close();}}
+    record Stream(InputStream input,long startMs) implements RoomAudioSource.Media {public void close()throws IOException{input.close();}}
     RoomAudioEndpoint(URI endpoint){this.endpoint=endpoint==null?null:validate(endpoint);}
-    boolean configured(){return endpoint!=null;}
+    @Override public boolean configured(){return endpoint!=null;}
     static RoomAudioEndpoint load(Path config){
         try{
             String value=System.getenv("SPOTIFY_MOD_ROOM_AUDIO_ENDPOINT");
@@ -53,7 +53,7 @@ final class RoomAudioEndpoint {
         return URI.create(endpoint.toASCIIString()+"?uri="+encode(track.uri())+"&title="+encode(track.title())+
             "&artist="+encode(track.artist())+"&durationMs="+track.durationMs()+"&startMs="+start);
     }
-    Stream open(Track track,long position)throws IOException{
+    @Override public Stream open(Track track,long position)throws IOException{
         URI url=request(track,position);
         HttpURLConnection h=(HttpURLConnection)url.toURL().openConnection();
         h.setConnectTimeout(5000);h.setReadTimeout(4000);h.setInstanceFollowRedirects(false);

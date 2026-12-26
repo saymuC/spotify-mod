@@ -238,10 +238,20 @@ indisponíveis não bloqueiam áudio ou metadados.
 
 #### Streaming direto para convidados (fonte autorizada)
 
-Não há navegador, download manual, player externo ou FFmpeg instalado. O
-cliente consulta uma fonte de mídia autorizada e decodifica MP3 em PCM
+O cliente consulta uma fonte de mídia autorizada e decodifica MP3 em PCM
 incrementalmente com o decoder Java já empacotado; envia os frames para o mixer
-local em uma thread dedicada. Cada convidado recebe o próprio fluxo; o Host e
+local em uma thread dedicada. O resolvedor compartilhado aceita adaptadores
+explicitamente autorizados pelo administrador e verifica a URI e a posição exatas.
+O cache LRU tem até 128 seleções de fonte por cinco minutos e é limpo ao sair
+do mundo; não armazena áudio. A origem configurada continua validando os
+metadados e a duração a cada abertura. Em caso de erro antes do primeiro frame,
+o FFmpeg empacotado no JAR pode decodificar o mesmo fluxo MP3 via pipe
+com protocolo restrito; nenhuma URL é fornecida ao processo.
+Os JARs gerados pelo CI incluem o FFmpeg 7.1.6 compilado sem suporte a rede para Windows x86-64 e Linux x86-64. O executável é verificado por SHA-256 e extraído em diretório temporário somente na primeira falha do decoder Java. Não há download ou alteração do PATH na máquina do jogador. Builds de desenvolvimento sem o recurso nativo e outras arquiteturas mantêm o fallback opcional do sistema. O caminho Java não depende dele.
+
+O código-fonte correspondente do FFmpeg, com SHA-256 fixado, está em https://ffmpeg.org/releases/ffmpeg-7.1.6.tar.xz; a licença LGPL 2.1, o aviso e o script de compilação são incluídos nos JARs CI. O motor não recebe URLs ou parâmetros de mídia arbitrários; o resolvedor autorizado continua separado.
+Tudo continua no mesmo JAR do mod por versão, sem módulos de áudio separados.
+Não há adaptador de extração remota ou dependência LavaPlayer adicionada. Cada convidado recebe o próprio fluxo; o Host e
 o relay nunca recebem ou retransmitem áudio, cookies, tokens ou credenciais.
 Usuários Premium continuam usando sua própria sessão Spotify.
 
@@ -249,7 +259,11 @@ Usuários Premium continuam usando sua própria sessão Spotify.
 catálogo/serviço que tenha autorização para oferecer as gravações em streaming.
 Não há resolvedor/extrator do YouTube nem acesso a conteúdo restrito. Sem uma
 fonte configurada ou se uma faixa não estiver disponível, o convidado acompanha
-a sala sem áudio. Não se promete cobertura do catálogo Spotify.
+a sala sem áudio integrado. Sem configurar uma fonte, o botão Spotify na sala
+abre **somente quando clicado** a faixa atual no player oficial do Spotify.
+Essa alternativa não sincroniza o áudio do navegador/app com o Minecraft e
+respeita as limitações de reprodução da conta. Não se promete cobertura do
+catálogo Spotify. Nenhum JAR adicional de áudio é necessário para essa alternativa.
 
 Para uma distribuição gerenciada sem configuração manual dos convidados, o
 administrador pode montar os dois JARs com
