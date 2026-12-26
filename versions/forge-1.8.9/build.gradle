@@ -232,7 +232,10 @@ if (providers.gradleProperty('legacySmoke').isPresent()) {
         workingDir file('build/client-smoke')
         classpath = files(tasks.named('shadeDowngradedApi').flatMap { it.archiveFile }, fixtureJar.flatMap { it.archiveFile }, baseRun.classpath)
         doFirst {
-            def excluded = (sourceSets.main.output.files + configurations.bundled.files).collect { it.canonicalFile } as Set
+            // Commons IO is also a game dependency. The mod uses its relocated copy, but
+            // excluding the shared resolved artifact from the harness breaks Forge itself.
+            def privateLibraries = configurations.bundled.files.findAll { !it.name.startsWith('commons-io-') }
+            def excluded = (sourceSets.main.output.files + privateLibraries + configurations.roomLava.files).collect { it.canonicalFile } as Set
             classpath = classpath.filter { !excluded.contains(it.canonicalFile) }
             workingDir.mkdirs()
             delete file('build/client-smoke/fixture-pass.txt'), file('build/client-smoke/fixture-fail.txt'), file('build/client-smoke/screenshots')
