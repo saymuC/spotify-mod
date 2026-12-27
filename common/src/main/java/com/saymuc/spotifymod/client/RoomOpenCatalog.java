@@ -9,7 +9,7 @@ import java.util.*;
 import java.util.function.LongSupplier;
 
 /** Zero-configuration discovery restricted to an exact MusicBrainz recording relationship
- * and a Commons MP3 explicitly marked public domain or CC0, with matching duration.
+ * and a Commons audio recording explicitly marked public domain or CC0, with matching duration.
  * Metadata searches can propose candidates, but an exact Spotify recording relationship is required.
  * Never uses arbitrary media URLs or commercial audio providers. */
 final class RoomOpenCatalog implements RoomAudioSource {
@@ -86,7 +86,7 @@ final class RoomOpenCatalog implements RoomAudioSource {
         if(page.has("missing")||page.has("invalid")||!normalizeTitle(title).equals(normalizeTitle(string(page,"title"))))return Optional.empty();
         JsonArray infos=array(page,"imageinfo");if(infos.size()!=1)return Optional.empty();
         JsonObject info=object(infos.get(0));
-        if(!"audio/mpeg".equals(string(info,"mime"))||!"AUDIO".equals(string(info,"mediatype"))||!durationMatches(durationMillis(info),track.durationMs()))return Optional.empty();
+        if(!audioMime(title,string(info,"mime"))||!"AUDIO".equals(string(info,"mediatype"))||!durationMatches(durationMillis(info),track.durationMs()))return Optional.empty();
         long size=number(info,"size");if(size<=0||size>MAX_MEDIA||!openLicense(object(info.get("extmetadata"))))return Optional.empty();
         URI url=uri(string(info,"url"));
         if(!validMedia(url,title))return Optional.empty();
@@ -134,9 +134,27 @@ final class RoomOpenCatalog implements RoomAudioSource {
     private static String normalizeTitle(String title){return title.replace('_',' ');}
     private static String commonsTitle(String value){
         URI u=uri(value);if(!https(u,"commons.wikimedia.org")||u.getRawQuery()!=null)return null;
-        String path=u.getPath();if(path==null||!path.startsWith("/wiki/File:")||path.length()>512||!path.toLowerCase(Locale.ROOT).endsWith(".mp3"))return null;
+        String path=u.getPath();if(path==null||!path.startsWith("/wiki/File:")||path.length()>512||!supportedAudio(path))return null;
         String title=path.substring("/wiki/".length());
         return title.indexOf('/')<0&&title.indexOf('\\')<0&&title.chars().noneMatch(Character::isISOControl)?normalizeTitle(title):null;
+    }
+    private static String extension(String name){
+        int dot=name.lastIndexOf('.');return dot<0?"":name.substring(dot+1).toLowerCase(Locale.ROOT);
+    }
+    private static boolean supportedAudio(String name){
+        return Set.of("mp3","ogg","oga","opus","wav","flac","m4a","aac","webm").contains(extension(name));
+    }
+    private static boolean audioMime(String name,String mime){
+        return switch(extension(name)){
+            case "mp3"->"audio/mpeg".equals(mime);
+            case "ogg","oga","opus"->Set.of("audio/ogg","application/ogg","audio/opus").contains(mime);
+            case "wav"->Set.of("audio/wav","audio/x-wav","audio/vnd.wave").contains(mime);
+            case "flac"->Set.of("audio/flac","audio/x-flac").contains(mime);
+            case "m4a"->Set.of("audio/mp4","audio/x-m4a","application/mp4").contains(mime);
+            case "aac"->Set.of("audio/aac","audio/aacp").contains(mime);
+            case "webm"->"audio/webm".equals(mime);
+            default->false;
+        };
     }
     private static boolean validMedia(URI u,String title){
         if(!https(u,"upload.wikimedia.org")||u.getRawQuery()!=null)return false;
@@ -197,24 +215,21 @@ final class RoomOpenCatalog implements RoomAudioSource {
             }finally{c.disconnect();}
         }
         public Media media(URI uri,long size)throws IOException{
-            if(!https(uri,"upload.wikimedia.org")||size<=0||size>MAX_MEDIA)throw new RoomAudioPlayback.Unavailable("Invalid open recording");
-            HttpURLConnection c=connect(uri,"audio/mpeg");boolean keep=false;
+            if(!https(uri,"upload.wikimedia.org")||size<=0||size>MAX_MEDIA)
+                throw new RoomAudioPlayback.Unavailable("Invalid open recording");
+            // Verify the canonical origin and byte length without downloading an audio body.
+            // Only after the metadata and licence checks may the extractor receive this URL.
+            HttpURLConnection c=connect(uri,"audio/*");c.setRequestMethod("HEAD");
             try{
-                int status=c.getResponseCode();if(status==404||status==410||status==403||status>=300&&status<400)throw new RoomAudioPlayback.Unavailable("Open recording unavailable");
+                int status=c.getResponseCode();
+                if(status==404||status==410||status==403||status>=300&&status<400)
+                    throw new RoomAudioPlayback.Unavailable("Open recording unavailable");
                 if(status!=200)throw new IOException("Open recording provider unavailable");
-                String mime=c.getContentType();if(mime==null||!"audio/mpeg".equalsIgnoreCase(mime.split(";",2)[0].strip())||c.getContentLengthLong()!=size)
+                String mime=c.getContentType();
+                if(mime==null||!audioMime(uri.getPath(),mime.split(";",2)[0].strip().toLowerCase(Locale.ROOT))||c.getContentLengthLong()!=size)
                     throw new RoomAudioPlayback.Unavailable("Open recording changed");
-                InputStream raw=c.getInputStream();
-                InputStream bounded=new FilterInputStream(raw){
-                    long remaining=size;boolean closed;
-                    private void consume(long n)throws IOException{if(n<0&&remaining>0)throw new EOFException("Incomplete open recording");if(n>0&&(remaining-=n)<0)throw new IOException("Open recording exceeded declared size");}
-                    public int read()throws IOException{int n=super.read();consume(n<0?-1:1);return n;}
-                    public int read(byte[] b,int off,int len)throws IOException{int n=super.read(b,off,len);consume(n);return n;}
-                    public long skip(long n)throws IOException{long skipped=super.skip(Math.min(n,remaining));consume(skipped);return skipped;}
-                    public synchronized void close()throws IOException{if(closed)return;closed=true;try{raw.close();}finally{c.disconnect();}}
-                };
-                keep=true;return new Media(){public InputStream input(){return bounded;}public long startMs(){return 0;}public void close()throws IOException{bounded.close();}};
-            }finally{if(!keep)c.disconnect();}
+            }finally{c.disconnect();}
+            return RoomYtDlp.system().open(uri,size);
         }
     }
 }

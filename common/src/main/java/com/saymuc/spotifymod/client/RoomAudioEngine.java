@@ -3,8 +3,8 @@ package com.saymuc.spotifymod.client;
 import java.io.*;
 import java.util.concurrent.atomic.*;
 
-/** Decoder selection shares the same PCM contract for every client version. FFmpeg is used
- * only on an initial decoder failure, never for source resolution or after a frame was emitted. */
+/** Decoder selection shares the same PCM contract for every client version. Extracted
+ * containers go straight to FFmpeg; native MP3 retains its lightweight primary codec. */
 final class RoomAudioEngine {
     interface Codec { RoomAudioPlayback.Decoder decode(InputStream media)throws IOException; }
     private final RoomAudioSource source;
@@ -43,10 +43,11 @@ final class RoomAudioEngine {
         var initial=source.open(target.track(),position);
         long start=initial.startMs();
         Session decoder;
-        boolean alreadySwitched=false;
-        try{decoder=session(initial,primary);}
+        boolean container=initial.requiresContainerDecoder()&&fallback!=null;
+        boolean alreadySwitched=container;
+        try{decoder=session(initial,container?fallback:primary);}
         catch(IOException|RuntimeException failure){
-            if(fallback==null||failure instanceof RoomAudioPlayback.Unavailable)throw failure;
+            if(container||fallback==null||failure instanceof RoomAudioPlayback.Unavailable)throw failure;
             try{decoder=reopen(target,position,start);alreadySwitched=true;}
             catch(IOException|RuntimeException retry){failure.addSuppressed(retry);throw failure;}
         }
@@ -87,4 +88,5 @@ final class RoomAudioEngine {
         },start);
     }
 }
+
 

@@ -16,7 +16,7 @@ class RoomOpenCatalogTest {
     private static final Track TRACK=new Track("spotify:track:0000000000000000000001","ignored title","ignored artist","",2000);
     private static JsonObject parse(String json){return JsonParser.parseString(json).getAsJsonObject();}
     private static final class Fake implements RoomOpenCatalog.Transport {
-        int jsonCalls,mediaCalls;boolean failed;byte[] data={1,2,3};
+        int jsonCalls,mediaCalls;boolean failed;String extension="mp3";byte[] data={1,2,3};
         JsonObject link=parse("{\"resource\":\""+SPOTIFY+"\",\"relations\":[{\"target-type\":\"recording\",\"ended\":false,\"recording\":{\"id\":\""+ID+"\"}}]}");
         JsonObject recording=parse("{\"id\":\""+ID+"\",\"length\":2000,\"relations\":[{\"target-type\":\"url\",\"type-id\":\"45d0cbc5-d65b-4e77-bdfd-8a75207cb5c5\",\"ended\":false,\"url\":{\"resource\":\""+FILE+"\"}}]}");
         JsonObject commons=parse("{\"query\":{\"pages\":[{\"title\":\"File:Synthetic fixture.mp3\",\"imageinfo\":[{\"url\":\""+MEDIA+"\",\"mime\":\"audio/mpeg\",\"mediatype\":\"AUDIO\",\"size\":3,\"duration\":2.01,\"extmetadata\":{\"License\":{\"value\":\"pd\"},\"LicenseShortName\":{\"value\":\"Public domain\"},\"Copyrighted\":{\"value\":\"False\"},\"Restrictions\":{\"value\":\"\"}}}]}]}}");
@@ -29,10 +29,10 @@ class RoomOpenCatalogTest {
                 if(uri.getPath().equals("/ws/2/url")){assertTrue(uri.getQuery().startsWith("resource=https://open.spotify.com/track/"));return link;}
                 assertEquals("/ws/2/recording/"+ID,uri.getPath());return recording;
             }
-            assertEquals("commons.wikimedia.org",uri.getHost());assertTrue(uri.getQuery().contains("titles=File:Synthetic+fixture.mp3")||uri.getQuery().contains("titles=File:Synthetic fixture.mp3"));return commons;
+            assertEquals("commons.wikimedia.org",uri.getHost());assertTrue(uri.getQuery().contains("titles=File:Synthetic+fixture."+extension)||uri.getQuery().contains("titles=File:Synthetic fixture."+extension));return commons;
         }
         public RoomAudioSource.Media media(URI uri,long size){
-            mediaCalls++;assertEquals(URI.create(MEDIA),uri);assertEquals(data.length,size);
+            mediaCalls++;assertEquals(URI.create(MEDIA.replace(".mp3","."+extension)),uri);assertEquals(data.length,size);
             return new RoomAudioSource.Media(){final InputStream stream=new ByteArrayInputStream(data);public InputStream input(){return stream;}public long startMs(){return 0;}public void close()throws IOException{stream.close();}};
         }
     }
@@ -82,6 +82,18 @@ class RoomOpenCatalogTest {
         verified.getAsJsonArray("relations").remove(relation);
         assertThrows(RoomAudioPlayback.Unavailable.class,()->new RoomOpenCatalog(t,()->0).open(TRACK,0));
         assertEquals(1,f.mediaCalls);
+    }
+    @Test void automaticDiscoveryAcceptsVerifiedAdditionalAudioContainers()throws Exception{
+        String[] extensions={"ogg","webm","m4a","flac","wav"};
+        String[] mimes={"audio/ogg","audio/webm","audio/mp4","audio/flac","audio/wav"};
+        for(int i=0;i<extensions.length;i++){
+            Fake f=new Fake();f.extension=extensions[i];
+            f.recording.getAsJsonArray("relations").get(0).getAsJsonObject().getAsJsonObject("url").addProperty("resource",FILE.replace(".mp3","."+f.extension));
+            f.info().addProperty("url",MEDIA.replace(".mp3","."+f.extension));f.info().addProperty("mime",mimes[i]);
+            f.commons.getAsJsonObject("query").getAsJsonArray("pages").get(0).getAsJsonObject().addProperty("title","File:Synthetic fixture."+f.extension);
+            try(var media=new RoomOpenCatalog(f,()->0).open(TRACK,0)){assertEquals(1,f.mediaCalls);}
+            f.license().getAsJsonObject("Copyrighted").addProperty("value","True");reject(f);
+        }
     }
     @Test void cc0AndNoUnverifiedMedia()throws Exception{
         Fake f=new Fake();f.license().getAsJsonObject("License").addProperty("value","cc-zero");f.license().getAsJsonObject("LicenseShortName").addProperty("value","CC0");

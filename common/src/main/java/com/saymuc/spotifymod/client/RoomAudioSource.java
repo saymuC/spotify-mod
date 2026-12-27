@@ -13,6 +13,9 @@ interface RoomAudioSource {
     interface Media extends AutoCloseable {
         InputStream input();
         long startMs();
+        /** Extractors may return several containers; bypass the MP3-only codec. */
+        default boolean requiresContainerDecoder(){return false;}
         @Override void close()throws IOException;
     }
 }
+

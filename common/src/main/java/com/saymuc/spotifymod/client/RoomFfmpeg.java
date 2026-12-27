@@ -4,7 +4,7 @@ import java.io.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.*;
 
-/** Optional local decoder for an already opened authorized MP3 stream. Never receives a URL,
+/** Optional local decoder for an already opened authorized audio stream. Never receives a URL,
  * pathname, metadata or user-controlled command argument. Uses a bundled local executable when available. */
 final class RoomFfmpeg {
     private static final int RATE=44100, CHANNELS=2, SAMPLES=1764, MAX_INPUT=160*1024*1024;
@@ -13,8 +13,9 @@ final class RoomFfmpeg {
         final Process process;
         try{
             process=new ProcessBuilder(RoomFfmpegBinary.command(),"-hide_banner","-loglevel","error","-nostdin",
-                "-protocol_whitelist","pipe","-threads","1","-f","mp3","-i","pipe:0",
-                "-vn","-sn","-dn","-filter_threads","1","-ac",Integer.toString(CHANNELS),
+                "-protocol_whitelist","pipe","-format_whitelist","mp3,mov,mp4,m4a,matroska,webm,ogg,wav,flac,aac",
+                "-probesize","1048576","-analyzeduration","3000000","-threads","1","-i","pipe:0",
+                "-map","0:a:0","-vn","-sn","-dn","-filter_threads","1","-ac",Integer.toString(CHANNELS),
                 "-ar",Integer.toString(RATE),"-c:a","pcm_s16le","-f","s16le","pipe:1").start();
         }catch(IOException|RuntimeException e){try{media.close();}catch(IOException ignored){}throw e;}
         return new PipeDecoder(process,media);
@@ -90,3 +91,4 @@ final class RoomFfmpeg {
     }
     private static Thread daemon(String name,Runnable run){Thread t=new Thread(run,name);t.setDaemon(true);return t;}
 }
+

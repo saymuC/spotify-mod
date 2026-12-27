@@ -18,17 +18,21 @@ final class RoomYtDlp {
         return new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
     });}
     static List<String> arguments(URI approved){
-        // Only request native MP3 audio, compatible with both existing stream decoders.
+        // Select a single supported audio/container stream; never invoke a postprocessor.
         return List.of("yt-dlp","--ignore-config","--no-plugin-dirs","--no-cache-dir","--no-playlist","--no-progress",
-            "--socket-timeout","5","--retries","0","--fragment-retries","0","--format","bestaudio[ext=mp3]/best[ext=mp3]",
+            "--socket-timeout","5","--retries","0","--fragment-retries","0","--format","bestaudio[ext~='^(mp3|m4a|webm|ogg|oga|opus|wav|flac|aac)$']/best[ext~='^(mp3|m4a|webm|ogg|oga|opus|wav|flac|aac)$']",
             "--output","-","--",approved.toASCIIString());
     }
     RoomAudioSource.Media open(URI approved)throws IOException{
+        return open(approved,-1);
+    }
+    RoomAudioSource.Media open(URI approved,long expectedSize)throws IOException{
+        if(expectedSize==0||expectedSize>MAX_BYTES||expectedSize< -1)throw new IOException("Tamanho de áudio inválido");
         Process process;
         try{process=launcher.start(arguments(approved));}
         catch(IOException e){throw new RoomAudioPlayback.Unavailable("Extrator autorizado indisponível");}
         try{process.getOutputStream().close();}catch(IOException e){process.destroyForcibly();throw e;}
-        return new Stream(process);
+        return new Stream(process,expectedSize);
     }
     private static final class Stream implements RoomAudioSource.Media {
         private final Process process;
@@ -37,17 +41,18 @@ final class RoomYtDlp {
         private final AtomicBoolean timedOut=new AtomicBoolean();
         private final InputStream input;
         private final Thread watchdog;
-        Stream(Process process){
+        Stream(Process process,long expectedSize){
             this.process=process;
             this.input=new FilterInputStream(process.getInputStream()){
                 long count;
                 private int finish(int n)throws IOException{
-                    if(n>0&&(count+=n)>MAX_BYTES){Stream.this.close();throw new IOException("Limite de áudio");}
+                    if(n>0&&(count+=n)>(expectedSize<0?MAX_BYTES:expectedSize)){Stream.this.close();throw new IOException("Limite de áudio");}
                     if(n<0&&!closed.get()){
                         if(timedOut.get())throw new IOException("Tempo de extração esgotado");
                         try{if(!process.waitFor(2,TimeUnit.SECONDS)){Stream.this.close();throw new IOException("Extrator não encerrou");}}
                         catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}
                         if(process.exitValue()!=0)throw new RoomAudioPlayback.Unavailable("Gravação autorizada indisponível");
+                        if(expectedSize>=0&&count!=expectedSize)throw new IOException("Gravação autorizada incompleta");
                     }
                     return n;
                 }
@@ -74,6 +79,7 @@ final class RoomYtDlp {
         }
         public InputStream input(){return input;}
         public long startMs(){return 0;}
+        public boolean requiresContainerDecoder(){return true;}
         public void close()throws IOException{
             if(closed.compareAndSet(false,true)){
                 process.destroyForcibly();watchdog.interrupt();process.getInputStream().close();process.getErrorStream().close();
