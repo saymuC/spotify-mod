@@ -4,7 +4,8 @@ import com.saymuc.spotifymod.party.RoomProtocol.Track;
 import java.io.IOException;
 import java.io.InputStream;
 
-/** Fixed, locally authorized source adapters. Room metadata never chooses their origin. */
+/** Guest audio source adapters, tried in order. Room metadata never selects a URL or path for the
+ * catalogue/endpoint adapters; the search adapter only turns title/artist into a yt-dlp term. */
 interface RoomAudioSource {
     boolean configured();
     Media open(Track track,long position)throws IOException;
