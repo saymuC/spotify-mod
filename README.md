@@ -218,12 +218,14 @@ próxima faixa da fila é pré-consultada com o cache existente (até 32 entrada
 5 minutos; falhas por 30 segundos; limpo ao sair do mundo). Capas/ letras
 indisponíveis não bloqueiam áudio ou metadados.
 
-#### Streaming direto para convidados (fonte autorizada)
+#### Streaming direto para convidados
 
-O cliente resolve automaticamente gravações em domínio público ou CC0 com identidade
-e duração verificadas pelo MusicBrainz e Wikimedia Commons, sem configuração
-do jogador. O yt-dlp integrado extrai somente URLs autorizadas; não realiza
-busca irrestrita de gravações comerciais. O FFmpeg decodifica MP3, Ogg/Opus,
+O convidado sem Spotify Premium resolve a faixa da sala localmente pelo yt-dlp
+integrado: ele pesquisa pelo título e artista que viajam nos metadados da sala e
+extrai o melhor áudio disponível, sem configuração do jogador. Assim o convidado
+ouve as mesmas músicas do Host, não apenas um catálogo restrito. Um catálogo
+local autorizado ou um endpoint de mídia configurados pelo administrador têm
+prioridade; sem eles a busca do yt-dlp é o padrão. O FFmpeg decodifica MP3, Ogg/Opus,
 WebM/Opus, M4A/AAC compatível com streaming, FLAC e WAV via pipe, sem acesso
 à rede, URL ou arquivo arbitrário. O caminho MP3 local/endpoint mantém LavaPlayer
 como decoder leve, com FFmpeg como fallback antes do primeiro frame.
@@ -232,8 +234,7 @@ Os JARs CI incluem yt-dlp e FFmpeg 7.1.6 para Windows e Linux x86-64, verificado
 por SHA-256 e extraídos sob demanda, sem download de ferramentas ou alteração do PATH.
 O coordenador transporta apenas metadados e a linha do tempo, nunca áudio ou tokens.
 Usuários Premium continuam usando sua própria sessão Spotify.
-Faixas sem gravação autorizada equivalente continuam indisponíveis para convidados.
-Veja [fontes de áudio autorizadas](docs/ROOM-AUTHORIZED-AUDIO.md).
+Veja [fontes de áudio do convidado](docs/ROOM-AUTHORIZED-AUDIO.md).
 
 Para uma distribuição gerenciada sem configuração manual dos convidados, o
 administrador pode montar os dois JARs com
@@ -290,11 +291,12 @@ por host e mundo (modo nativo) ou coordenador. Sem sucessor elegível, a sala fe
 No modo nativo, servidores dedicados precisam de online-mode.
 
 Os testes verificam modelo, importação de faixa, decodificação de seis formatos de áudio sintético
-em PCM, streaming HTTP de loopback até uma saída simulada, controles, falhas,
+em PCM, a busca por título/artista do convidado (isolamento de argumentos do yt-dlp e mídia
+transmitida), streaming HTTP de loopback até uma saída simulada, controles, falhas,
 cancelamento e cliente Minecraft com fixtures, incluindo capa, título, artista,
 letras sincronizadas e pré-busca da próxima faixa sem conta conectada. Isso não comprova reprodução
 online de um catálogo real, Spotify Premium, saída sonora de um dispositivo
-físico ou sincronização de várias pessoas pela internet. A fonte licenciada,
+físico ou sincronização de várias pessoas pela internet. A origem da busca,
 a disponibilidade do coordenador e o mixer local precisam de validação real.
 
 ### Editor e recuperação

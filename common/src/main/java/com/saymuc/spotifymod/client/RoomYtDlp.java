@@ -6,7 +6,8 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.*;
 
-/** Streaming adapter for an explicit rights-cleared catalogue URL; never searches by title or artist.
+/** Streaming adapter for yt-dlp: an explicit rights-cleared catalogue URL, or an unrestricted
+ * title/artist search so a listener without Spotify Premium hears the room's own track.
  * No shell, cookies, plugins, playlists, downloaded media files or track-sized buffers. */
 final class RoomYtDlp {
     private static final long MAX_BYTES=160L*1024*1024;
@@ -18,19 +19,33 @@ final class RoomYtDlp {
         return new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
     });}
     static List<String> arguments(URI approved){
+        return arguments(approved.toASCIIString());
+    }
+    /** Title/artist search. The query is one positional argument after "--", so peer metadata
+     * can never turn into a yt-dlp option or a second target. */
+    static List<String> searchArguments(String query){
+        return arguments("ytsearch1:"+query);
+    }
+    private static List<String> arguments(String target){
         // Select a single supported audio/container stream; never invoke a postprocessor.
         return List.of("yt-dlp","--ignore-config","--no-plugin-dirs","--no-cache-dir","--no-playlist","--no-progress",
             "--socket-timeout","5","--retries","0","--fragment-retries","0","--format","bestaudio[ext~='^(mp3|m4a|webm|ogg|oga|opus|wav|flac|aac)$']/best[ext~='^(mp3|m4a|webm|ogg|oga|opus|wav|flac|aac)$']",
-            "--output","-","--",approved.toASCIIString());
+            "--output","-","--",target);
     }
     RoomAudioSource.Media open(URI approved)throws IOException{
         return open(approved,-1);
     }
     RoomAudioSource.Media open(URI approved,long expectedSize)throws IOException{
+        return launch(arguments(approved),expectedSize);
+    }
+    RoomAudioSource.Media openSearch(String query)throws IOException{
+        return launch(searchArguments(query),-1);
+    }
+    private RoomAudioSource.Media launch(List<String> arguments,long expectedSize)throws IOException{
         if(expectedSize==0||expectedSize>MAX_BYTES||expectedSize< -1)throw new IOException("Tamanho de áudio inválido");
         Process process;
-        try{process=launcher.start(arguments(approved));}
-        catch(IOException e){throw new RoomAudioPlayback.Unavailable("Extrator autorizado indisponível");}
+        try{process=launcher.start(arguments);}
+        catch(IOException e){throw new RoomAudioPlayback.Unavailable("Extrator indisponível");}
         try{process.getOutputStream().close();}catch(IOException e){process.destroyForcibly();throw e;}
         return new Stream(process,expectedSize);
     }
