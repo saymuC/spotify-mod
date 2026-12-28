@@ -11,7 +11,10 @@ out/
 .vscode/
 
 # Fabric / dev runtime
-run/
+run*/
+
+# CI-local staged room tools (yt-dlp/FFmpeg), same layout as the CI artifact
+room-native/
 
 # Local authentication and runtime state
 config/spotify-mod/

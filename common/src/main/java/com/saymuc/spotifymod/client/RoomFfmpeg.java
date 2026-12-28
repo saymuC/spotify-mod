@@ -24,6 +24,7 @@ final class RoomFfmpeg {
         final Process process;
         final InputStream media,pcm;
         final AtomicBoolean closed=new AtomicBoolean();
+        final AtomicBoolean parked=new AtomicBoolean();
         final AtomicReference<IOException> failed=new AtomicReference<>();
         final AtomicLong progress=new AtomicLong(System.nanoTime());
         final byte[] bytes=new byte[SAMPLES*2];
@@ -50,6 +51,7 @@ final class RoomFfmpeg {
                 try{
                     while(!closed.get()&&process.isAlive()){
                         Thread.sleep(500);
+                        if(parked.get()){progress.set(System.nanoTime());continue;}
                         if(System.nanoTime()-progress.get()>TimeUnit.SECONDS.toNanos(10)){
                             failed.compareAndSet(null,new IOException("Tempo de decodificação esgotado"));
                             process.destroyForcibly();return;
@@ -79,6 +81,7 @@ final class RoomFfmpeg {
             for(int i=0;i<count/2;i++)samples[i]=(short)((bytes[i*2]&255)|(bytes[i*2+1]<<8));
             return new RoomAudioPlayback.Frame(samples,count/2,RATE,CHANNELS);
         }
+        @Override public void pause(boolean value){parked.set(value);}
         @Override public void close(){
             if(!closed.compareAndSet(false,true))return;
             process.destroyForcibly();

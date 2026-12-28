@@ -80,6 +80,9 @@ final class RoomAudioEngine {
                 if(closed.get()){var pending=active.getAndSet(null);if(pending!=null)pending.close();return null;}
                 var frame=next.decoder.next();if(frame!=null)emitted=true;return frame;
             }
+            @Override public void pause(boolean paused){
+                var current=active.get();if(current!=null)current.decoder.pause(paused);
+            }
             @Override public void close(){
                 if(closed.compareAndSet(false,true)){
                     var current=active.getAndSet(null);if(current!=null)current.close();
