@@ -1,6 +1,18 @@
 // CI supplies the native resources built once for all supported Minecraft JARs.
 // Developer builds can omit them and use the optional system decoder.
 def bundledRoomFfmpegDir = providers.gradleProperty('bundledRoomFfmpegDir')
+def localRoomNative = file('room-native')
+// A version sub-project (versions/*) keeps the shared staging area at the repository root.
+if (!localRoomNative.isDirectory() && file('../../room-native').isDirectory()) {
+    localRoomNative = file('../../room-native')
+}
+if (!bundledRoomFfmpegDir.isPresent() && localRoomNative.isDirectory()) {
+    // A local room-native/ (gitignored, CI layout) is bundled so a dev run can decode
+    // guest audio. Same layout the property path expects.
+    tasks.named('processResources') {
+        from(localRoomNative)
+    }
+}
 if (bundledRoomFfmpegDir.isPresent()) {
     def nativeRoot = file(bundledRoomFfmpegDir.get())
     tasks.named('processResources') {

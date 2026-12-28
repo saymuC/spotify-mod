@@ -9,7 +9,8 @@ import java.util.Locale;
  * No player-facing install, PATH changes or runtime download. */
 final class RoomFfmpegBinary {
     private static final String ROOT="/spotify-room-native/ffmpeg/";
-    private static final int MAX_BYTES=16*1024*1024;
+    // Integrity is enforced by the bundled SHA-256; this bound only caps extraction size.
+    private static final int MAX_BYTES=64*1024*1024;
     private static String executable;
     private RoomFfmpegBinary(){}
     static String platform(String os,String arch){

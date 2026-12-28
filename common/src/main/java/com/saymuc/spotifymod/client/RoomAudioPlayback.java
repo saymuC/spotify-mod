@@ -15,7 +15,15 @@ final class RoomAudioPlayback {
         long desired(long now){return Math.max(0,Math.min(track.durationMs(),position+(playing?Math.max(0,now-receivedMs):0)));}
         boolean audible(){return playing&&volume>0&&position<track.durationMs();}
         boolean sameRun(Target other){
-            return other!=null&&entry.equals(other.entry)&&track.equals(other.track)&&sequence==other.sequence&&audible()==other.audible();
+            // Pause/resume/volume keep the timeline continuous and reuse the open stream; only a
+            // real jump (seek, new track) restarts. A seek smaller than the drift window may lag.
+            if(other==null||!entry.equals(other.entry)||!track.equals(other.track))return false;
+            long delta=position-other.position;
+            // A pause report drops the projected elapsed time (position -> frozen anchor), so the
+            // position can look like it moved backward by however long a stale snapshot was held.
+            // That is not a seek; only a large forward jump is.
+            if(!playing&&other.playing)return delta<=1800;
+            return delta>=-200&&delta<=1800;
         }
     }
     record Frame(short[] samples,int count,int rate,int channels){
@@ -26,7 +34,9 @@ final class RoomAudioPlayback {
         double duration(){return count*1000.0/(rate*channels);}
     }
     record Opened(Decoder decoder,long startMs){}
-    interface Decoder extends AutoCloseable{Frame next()throws Exception;void close();}
+    // pause() lets a source decoder suspend its own stall watchdog while the mixer is parked,
+    // so a long host pause does not look like a stalled download and close the stream.
+    interface Decoder extends AutoCloseable{Frame next()throws Exception;default void pause(boolean paused){}void close();}
     interface Output extends AutoCloseable{
         void write(Frame frame,int volume)throws Exception;
         long queuedMs();
@@ -98,7 +108,15 @@ final class RoomAudioPlayback {
         while(!closed.get()){
             Request req=desired.get();long generation=req.generation();handled=generation;Target target=req.target();
             if(target==null){state=State.IDLE;bufferedPosition=0;return;}
-            if(!target.audible()){state=State.READY;bufferedPosition=target.desired(clock.getAsLong());return;}
+            if(!target.audible()){
+                // Paused (or muted): hold the worker and reuse the stream on resume instead of
+                // reopening. A jump ends the wait through the generation check.
+                state=State.READY;bufferedPosition=target.desired(clock.getAsLong());
+                try{while(current(generation)&&!desired.get().target().audible())waitBriefly();}
+                catch(InterruptedException e){Thread.currentThread().interrupt();return;}
+                if(!current(generation))return;
+                continue;
+            }
             for(int attempt=0;attempt<MAX_ATTEMPTS&&current(generation);attempt++){
                 try{state=State.BUFFERING;play(generation);break;}
                 catch(Exception failure){
@@ -133,6 +151,17 @@ final class RoomAudioPlayback {
                     Target t=desired.get().target();long now=clock.getAsLong(),target=t.desired(now);
                     long audible=Math.max(0,Math.round(position)-(output==null?0:output.queuedMs()));
                     bufferedPosition=audible;
+                    if(!t.audible()){
+                        // Pause in place: stop the line and keep the decoder for an instant resume.
+                        if(output!=null)output.pause(true);
+                        decoder.pause(true);
+                        state=State.READY;
+                        while(current(generation)&&!desired.get().target().audible())waitBriefly();
+                        if(!current(generation))return;
+                        decoder.pause(false);
+                        if(output!=null)output.pause(false);
+                        continue;
+                    }
                     if(target>=t.track().durationMs()){state=State.READY;return;}
                     if(!seeking&&Math.abs(target-audible)>1800){
                         if(++driftRestarts>2)throw new IOException("Sincronização indisponível");
@@ -154,7 +183,18 @@ final class RoomAudioPlayback {
                     if(output==null){output=outputs.open(frame);stream.attach(output);}
                     if(!current(generation))return;
                     latest=desired.get().target();
-                    if(!latest.audible())return;
+                    if(!latest.audible()){
+                        // Race guard: a pause/mute landed after the frame was read; park without
+                        // closing, exactly like the top-of-loop case.
+                        if(output!=null)output.pause(true);
+                        decoder.pause(true);
+                        state=State.READY;
+                        while(current(generation)&&!desired.get().target().audible())waitBriefly();
+                        if(!current(generation))return;
+                        decoder.pause(false);
+                        if(output!=null)output.pause(false);
+                        continue;
+                    }
                     output.pause(false);output.write(frame,VolumeSteps.clamp(latest.volume()));position+=frame.duration();
                     state=State.READY;
                 }

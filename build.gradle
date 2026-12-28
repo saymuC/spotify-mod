@@ -99,6 +99,30 @@ java {
 	targetCompatibility = JavaVersion.VERSION_21
 }
 
+// Dev run configs for the shared-world test. client2 keeps its own game directory
+// (run2), so it starts with no Spotify credentials and acts as the guest.
+loom {
+	runs {
+		client2 {
+			client()
+			configName = "Minecraft Client 2"
+			runDir = "run2"
+			programArgs "--quickPlayMultiplayer", "127.0.0.1:25565"
+		}
+		roomHost {
+			client()
+			configName = "Room Test: Host (Spotify)"
+			runDir = "run"
+			programArgs "--quickPlayMultiplayer", "127.0.0.1:25565"
+		}
+		roomServer {
+			server()
+			configName = "Room Test: Server"
+			runDir = "run-server"
+		}
+	}
+}
+
 // Fabric client-only integration tests use a separate mod, never ship in the player JAR.
 fabricApi {
 	configureTests {

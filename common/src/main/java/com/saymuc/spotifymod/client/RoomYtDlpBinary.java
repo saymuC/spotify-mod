@@ -12,11 +12,13 @@ final class RoomYtDlpBinary {
     static synchronized String command()throws IOException{
         if(executable!=null)return executable;
         String platform=RoomFfmpegBinary.platform(System.getProperty("os.name",""),System.getProperty("os.arch",""));
-        if(platform.isEmpty())throw new IOException("Unsupported extractor platform");
         String name=platform.startsWith("windows")?"yt-dlp.exe":"yt-dlp";
+        // An unbundled developer build or unsupported platform uses a system yt-dlp on PATH,
+        // matching the optional FFmpeg decoder fallback (launch() reports it unavailable if absent).
+        if(platform.isEmpty())return name;
         String resource=ROOT+platform+"/"+name;
         try(InputStream binary=RoomYtDlpBinary.class.getResourceAsStream(resource)){
-            if(binary==null)throw new IOException("Bundled extractor missing");
+            if(binary==null)return name;
             byte[] expected=new byte[32];
             try(InputStream sha=RoomYtDlpBinary.class.getResourceAsStream(resource+".sha256")){
                 if(sha==null)throw new IOException("Bundled extractor checksum missing");

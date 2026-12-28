@@ -28,8 +28,14 @@ final class RoomYtDlp {
     }
     private static List<String> arguments(String target){
         // Select a single supported audio/container stream; never invoke a postprocessor.
+        // Prefer HLS audio: it arrives as fragments, so a transient fragment failure is retried
+        // in place (--fragment-retries) instead of ending the whole extraction, and its URLs hit
+        // YouTube's intermittent media 403 far less than the DASH/web-stream URLs do. The plain
+        // container formats stay as fallback. Whole-download retries stay at 0: yt-dlp does not
+        // retry a 403 anyway, and a retry over stdout (--output -) can duplicate bytes.
         return List.of("yt-dlp","--ignore-config","--no-plugin-dirs","--no-cache-dir","--no-playlist","--no-progress",
-            "--socket-timeout","5","--retries","0","--fragment-retries","0","--format","bestaudio[ext~='^(mp3|m4a|webm|ogg|oga|opus|wav|flac|aac)$']/best[ext~='^(mp3|m4a|webm|ogg|oga|opus|wav|flac|aac)$']",
+            "--socket-timeout","5","--retries","0","--fragment-retries","3","--format",
+            "bestaudio[protocol^=m3u8]/bestaudio[ext~='^(mp3|m4a|webm|ogg|oga|opus|wav|flac|aac)$']/best[ext~='^(mp3|m4a|webm|ogg|oga|opus|wav|flac|aac)$']",
             "--output","-","--",target);
     }
     RoomAudioSource.Media open(URI approved)throws IOException{
@@ -66,7 +72,9 @@ final class RoomYtDlp {
                         if(timedOut.get())throw new IOException("Tempo de extração esgotado");
                         try{if(!process.waitFor(2,TimeUnit.SECONDS)){Stream.this.close();throw new IOException("Extrator não encerrou");}}
                         catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}
-                        if(process.exitValue()!=0)throw new RoomAudioPlayback.Unavailable("Gravação autorizada indisponível");
+                        // A non-zero exit (e.g. YouTube's intermittent HTTP 403) is transient:
+                        // throw a retryable IOException so the playback policy reopens a fresh process.
+                        if(process.exitValue()!=0)throw new IOException("Extração interrompida");
                         if(expectedSize>=0&&count!=expectedSize)throw new IOException("Gravação autorizada incompleta");
                     }
                     return n;
