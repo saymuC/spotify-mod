@@ -14,10 +14,20 @@ final class RoomYtDlp {
     interface Launcher { Process start(List<String> arguments)throws IOException; }
     private final Launcher launcher;
     RoomYtDlp(Launcher launcher){this.launcher=launcher;}
-    static RoomYtDlp system(){return new RoomYtDlp(args->{
-        List<String> command=new ArrayList<>(args);command.set(0,RoomYtDlpBinary.command());
-        return new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-    });}
+    static RoomYtDlp system(){return new RoomYtDlp(RoomYtDlp::launchProcess);}
+    /** Starts the bundled extractor with stderr drained on a daemon thread. The field
+     * ProcessBuilder.Redirect.DISCARD exists only since Java 9 and JvmDowngrader does not
+     * back-port it, so using it throws NoSuchFieldError on the Java 8 Forge runtime and the
+     * extractor never starts. Draining the pipe also keeps a full buffer from blocking it. */
+    static Process launchProcess(List<String> arguments)throws IOException{
+        List<String> command=new ArrayList<>(arguments);command.set(0,RoomYtDlpBinary.command());
+        Process process=new ProcessBuilder(command).start();
+        Thread drain=new Thread(()->{
+            try(InputStream error=process.getErrorStream()){byte[] buffer=new byte[4096];while(error.read(buffer)>=0);}
+            catch(IOException ignored){}
+        },"room-yt-dlp-stderr");drain.setDaemon(true);drain.start();
+        return process;
+    }
     static List<String> arguments(URI approved){
         return arguments(approved.toASCIIString());
     }
