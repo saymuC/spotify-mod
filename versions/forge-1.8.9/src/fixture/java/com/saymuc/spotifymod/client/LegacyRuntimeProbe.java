@@ -49,7 +49,9 @@ public final class LegacyRuntimeProbe {
         if(args.length>0){
             String extractor=RoomYtDlpBinary.command();
             require(java.nio.file.Paths.get(extractor).isAbsolute(),"bundled extractor selected");
-            Process version=new ProcessBuilder(extractor,"--ignore-config","--version").redirectErrorStream(true).start();
+            // Exercise the real extractor launcher (ProcessBuilder + stderr drain) on Java 8:
+            // a Java 9+ API there would throw an Error the Java-8 build must never ship.
+            Process version=RoomYtDlp.launchProcess(java.util.Arrays.asList("yt-dlp","--ignore-config","--version"));
             try{require(version.waitFor(30,java.util.concurrent.TimeUnit.SECONDS)&&version.exitValue()==0,"extractor on Java 8");}
             finally{version.destroyForcibly();}
             try(RoomAudioPlayback.Decoder decoder=RoomLavaMp3.decode(Files.newInputStream(java.nio.file.Paths.get(args[0])))){
