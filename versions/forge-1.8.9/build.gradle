@@ -84,7 +84,7 @@ shadowJar {
     }
     archiveClassifier.set('dev-bundled')
     ['com.google.gson','com.google.protobuf','okhttp3','okio','kotlin','org.slf4j',
-     'org.apache.logging.log4j','org.apache.commons','com.fasterxml.jackson','org.jetbrains','org.intellij'].each {
+     'org.apache.logging.log4j','org.apache.logging.slf4j','org.apache.commons','com.fasterxml.jackson','org.jetbrains','org.intellij'].each {
         relocate it, "com.saymuc.spotifymod.internal.${it}"
     }
     mergeServiceFiles()
@@ -166,6 +166,16 @@ tasks.register('verifyJava8') {
     doLast {
         def jar = tasks.remapJar.archiveFile.get().asFile
         new java.util.zip.ZipFile(jar).withCloseable { zip ->
+            def servicePath = 'META-INF/services/com.saymuc.spotifymod.internal.org.slf4j.spi.SLF4JServiceProvider'
+            def provider = 'com.saymuc.spotifymod.internal.org.apache.logging.slf4j.SLF4JServiceProvider'
+            def descriptor = zip.getEntry(servicePath)
+            // LaunchWrapper delegates org.apache.logging.* to its parent. A private SLF4J
+            // interface and a public provider cannot see one another in a real Forge client.
+            if (descriptor == null || zip.getInputStream(descriptor).withCloseable { it.getText('UTF-8').trim() } != provider ||
+                zip.getEntry(provider.replace('.', '/') + '.class') == null ||
+                zip.getEntry('org/apache/logging/slf4j/SLF4JServiceProvider.class') != null) {
+                throw new GradleException('Bundled SLF4J provider is missing or not isolated')
+            }
             if (zip.getEntry(globalLogCache) != null || zip.getEntry('log4j2.xml') != null ||
                 zip.getEntry(privateLogCache) == null) {
                 throw new GradleException('Bundled Log4j configuration leaked onto Minecraft classpath')

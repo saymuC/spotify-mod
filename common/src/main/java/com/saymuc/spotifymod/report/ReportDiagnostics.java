@@ -8,7 +8,14 @@ public final class ReportDiagnostics {
     private static boolean pending;
     private static long lastNotice;
     private ReportDiagnostics(){}
+    /** Keep evidence of work in progress without announcing a failure to the player. */
+    public static synchronized void recordAttempt(ReportPayload.Event event){
+        append(event,null,false);
+    }
     public static synchronized void record(ReportPayload.Event event,Throwable error){
+        append(event,error,true);
+    }
+    private static void append(ReportPayload.Event event,Throwable error,boolean notify){
         if(event==null)return;
         String type=error==null?"":error.getClass().getName();
         List<String> frames=new ArrayList<>();
@@ -19,7 +26,7 @@ public final class ReportDiagnostics {
         }
         if(events.size()==ReportPayload.MAX_EVENTS)events.removeFirst();
         events.addLast(new ReportPayload.Diagnostic(System.currentTimeMillis(),event.name(),type,List.copyOf(frames)));
-        pending=true;
+        if(notify)pending=true;
     }
     public static synchronized List<ReportPayload.Diagnostic> snapshot(){return List.copyOf(events);}
     public static synchronized boolean pollNotice(long now){

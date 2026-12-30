@@ -17,6 +17,8 @@ A tela exige relato não vazio, revisão da cópia sanitizada e confirmação se
 
 O cliente lê apenas `logs/latest.log` na instância atual, em uma thread de fundo, até 192 KiB do final do arquivo. Não lê arquivos comprimidos, outros logs, credenciais, pastas de outros perfis ou links simbólicos. Tenta omitir linhas que pareçam conter chat, tokens, senhas, PINs, credenciais e dados de conexão; filtra URLs, e-mails, IPs, UUIDs, caminhos comuns e alguns tokens. Mantém timestamps, mensagens técnicas e stack traces quando não contêm padrões sensíveis. A filtragem é heurística: dados de outros mods e informações pessoais ainda podem aparecer. **Revise a prévia inteira e desmarque a opção de log se não quiser compartilhá-lo.** O relatório não é enviado antes da confirmação. O servidor normaliza o trecho novamente; versões antigas continuam compatíveis sem o campo de log.
 
+Um evento `LOGIN` sem tipo de exceção indica uma tentativa em andamento, não uma falha; ele não dispara aviso de erro. Falhas reais, inclusive erros de ligação de bibliotecas Java, registram o tipo técnico sem o texto da exceção.
+
 O coordenador recebe a requisição HTTPS; o Discord recebe um embed verde com título, jogador, Premium, versão, relato, quantidade de eventos, timestamp e os anexos `diagnostico.txt` e, quando autorizado e disponível, `latest.log` (trecho filtrado, não o arquivo integral). Menções são desativadas e formatação do usuário é escapada. Só disponibilize o canal a pessoas autorizadas; defina uma política de retenção e remova relatórios após resolver o problema. Não há banco de dados de relatórios no coordenador. O provedor de hospedagem pode registrar metadados de conexão conforme suas próprias políticas.
 
 ## Configuração do responsável (Render)

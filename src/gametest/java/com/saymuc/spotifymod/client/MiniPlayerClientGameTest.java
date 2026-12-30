@@ -419,10 +419,12 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             var clock=new java.util.concurrent.atomic.AtomicLong();
             var calls=new java.util.concurrent.atomic.AtomicInteger();
             var permanent=new java.util.concurrent.atomic.AtomicBoolean();
+            var linkage=new java.util.concurrent.atomic.AtomicBoolean();
             var completed=new java.util.concurrent.atomic.AtomicBoolean();
             fixture=new SpotifyService(dir.toFile(),()->PlayerPreferences.DEFAULT,file->{
                 check(file.equals(credentials.toFile()),"Recovery used unrelated credentials");
                 calls.incrementAndGet();
+                if(linkage.get())throw new NoClassDefFoundError("Synthetic missing dependency");
                 if(permanent.get())throw new IllegalStateException("Synthetic auth rejection");
                 throw new java.net.SocketException("Synthetic connection reset");
             },clock::get);
@@ -467,6 +469,17 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             clock.set(3000*sec);context.runOnClient(client->service.tick());
             executor.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
             check(calls.get()==6,"Permanent rejection was retried");
+            // A JVM linkage failure used to escape the worker without completion or diagnostics.
+            linkage.set(true);
+            var failedLinkage=new java.util.concurrent.atomic.AtomicBoolean();
+            context.runOnClient(client->service.loginStored(error->failedLinkage.set(error!=null&&error.getCause() instanceof NoClassDefFoundError)));
+            context.waitFor(client->failedLinkage.get(),120);
+            check(service.connectionStatus().contains("use Reconectar")&&!service.isConnected(),"Linkage failure not surfaced");
+            check(com.saymuc.spotifymod.report.ReportDiagnostics.snapshot().stream().anyMatch(
+                event->event.event().equals("LOGIN")&&event.exception().equals("java.lang.NoClassDefFoundError")),"Missing structured linkage diagnosis");
+            clock.set(4000*sec);context.runOnClient(client->service.tick());
+            executor.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+            check(calls.get()==7,"Linkage failure was retried");
             check(java.nio.file.Files.readString(credentials).equals("synthetic fixture"),"Credentials changed");
         }catch(Exception ex){throw new AssertionError("Stored transport recovery fixture",ex);}
         finally{

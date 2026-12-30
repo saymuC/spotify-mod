@@ -13,6 +13,7 @@ import java.util.UUID;
 /** Runs on actual Java 8 against the final remapped artifact, not the development classes. */
 public final class LegacyRuntimeProbe {
     public static void main(String[] args)throws Exception{
+        verifyPrivateLogging();
         PlayerPreferences prefs=PlayerPreferences.DEFAULT;
         HudProfile profile=prefs.profile().withColor(HudProfile.Element.PLAY,true,0);
         String json=HudProfileJson.exportProfile(profile);
@@ -97,6 +98,14 @@ public final class LegacyRuntimeProbe {
         require(!canvas.playBackground,"transparent button must not paint its background");
         require(System.nanoTime()-renderStart<5_000_000_000L,"recording HUD CPU regression");
         System.out.println("PASS: JVM "+System.getProperty("java.version")+" core smoke, JSON, config, rooms, lyrics, playback; 120k layouts in "+((System.nanoTime()-start)/1000000)+"ms");
+    }
+    /** Exercise ServiceLoader, not just Log4j's independent direct API. */
+    private static void verifyPrivateLogging() throws Exception {
+        Class<?> factory=Class.forName("com.saymuc.spotifymod.internal.org.slf4j.LoggerFactory");
+        Object implementation=factory.getMethod("getILoggerFactory").invoke(null);
+        require(implementation.getClass().getName().equals(
+            "com.saymuc.spotifymod.internal.org.apache.logging.slf4j.Log4jLoggerFactory"),
+            "SLF4J service provider must be private and active");
     }
     private static final class FixtureCanvas implements HudCanvas {
         int depth;
