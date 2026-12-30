@@ -28,7 +28,7 @@ final class MiniPlayers {
         });
         ScreenEvents.AFTER_INIT.register((client,screen,width,height)->{
             boolean editor=screen instanceof HudEditorScreen;
-            if(screen instanceof SpotifyScreen) {
+            if(screen instanceof SpotifyScreen||screen instanceof SharedMusicPlayerScreen) {
                 SpotifyKeys.registerScreenTransport(client,screen,spotify,store,()->client.level!=null);
                 return;
             }
@@ -89,11 +89,11 @@ final class MiniPlayers {
         }
     }
     static boolean needsCover(Minecraft c,SpotifyService s,PlayerPreferences p) {
-        return c.screen instanceof SpotifyScreen||c.screen instanceof HudStudioScreen||hudVisible(c,s,p)
+        return c.screen instanceof SpotifyScreen||c.screen instanceof SharedMusicPlayerScreen||c.screen instanceof HudStudioScreen||hudVisible(c,s,p)
                 ||c.screen!=null&&visible(c,c.screen,s,p);
     }
     static boolean needsLyrics(Minecraft c,SpotifyService s,PlayerPreferences p) {
-        return c.screen instanceof SpotifyScreen||p.lyricsEnabled()&&needsCover(c,s,p);
+        return c.screen instanceof SpotifyScreen||c.screen instanceof SharedMusicPlayerScreen||p.lyricsEnabled()&&needsCover(c,s,p);
     }
     private static boolean hudVisible(Minecraft c,SpotifyService s,PlayerPreferences p) {
         return p.hudEnabled()&&c.level!=null&&c.screen==null&&!s.viewState().uri().isEmpty();
@@ -104,8 +104,8 @@ final class MiniPlayers {
         return p.screenPlayerEnabled()&&worldScreen(c,screen)&&s.playerMenusAllowed();
     }
     private static boolean worldScreen(Minecraft c,Screen screen) {
-        return c.level!=null&&!(screen instanceof SpotifyScreen)
-                &&!(screen instanceof SpotifySettingsScreen)&&!(screen instanceof SpotifyKeybindScreen)
+        return c.level!=null&&!(screen instanceof SpotifyScreen||screen instanceof SharedMusicPlayerScreen)
+                &&!(screen instanceof SharedMusicHudScreen)&&!(screen instanceof SharedMusicSettingsScreen)&&!(screen instanceof SpotifySettingsScreen)&&!(screen instanceof SpotifyKeybindScreen)
                 &&!(screen instanceof SpotifyLoginScreen)&&!(screen instanceof HudStudioScreen)
                 &&(screen instanceof ChatScreen||screen instanceof PauseScreen||screen.isInGameUi()||screen instanceof AbstractContainerScreen<?>
                 ||screen instanceof AbstractSignEditScreen||screen instanceof BookEditScreen||screen instanceof BookViewScreen);

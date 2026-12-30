@@ -14,6 +14,19 @@ ALLOWED_PREFIXES = (
     "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/ui/platform/",
 )
 ALLOWED_FILES = {
+    "common/src/main/java/com/saymuc/spotifymod/client/PlayerUiBinding.java",
+    "common/src/main/java/com/saymuc/spotifymod/client/SettingsUiBinding.java",
+    "common/src/main/java/com/saymuc/spotifymod/client/HudAppearanceBinding.java",
+    "src/main/java/com/saymuc/spotifymod/client/SharedMusicPlayerScreen.java",
+    "src/main/java/com/saymuc/spotifymod/client/SharedMusicSettingsScreen.java",
+    "src/main/java/com/saymuc/spotifymod/client/SharedMusicHudScreen.java",
+    "src/main/java/com/saymuc/spotifymod/client/SpotifyModClient.java",
+    "src/main/java/com/saymuc/spotifymod/client/MiniPlayers.java",
+    "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/client/SharedLegacyPlayerScreen.java",
+    "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/client/SharedLegacySettingsScreen.java",
+    "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/client/SharedLegacyHudScreen.java",
+    "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/client/LegacyCommands.java",
+
     "common/src/main/java/com/saymuc/spotifymod/client/PartyUiBinding.java",
     "src/main/java/com/saymuc/spotifymod/client/MusicRoomsScreen.java",
     "src/main/java/com/saymuc/spotifymod/client/ClassicMusicRoomsScreen.java",

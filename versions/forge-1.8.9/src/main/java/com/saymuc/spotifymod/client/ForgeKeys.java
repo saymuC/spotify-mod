@@ -56,7 +56,7 @@ final class ForgeKeys {
         var mc=Minecraft.getMinecraft();var service=ForgeSpotifyMod.service();var prefs=ForgeSpotifyMod.prefs();
         if(mc.theWorld==null)return false;
         switch(a){
-            case OPEN:mc.displayGuiScreen(mc.currentScreen instanceof LegacyPlayerScreen?null:new LegacyPlayerScreen(mc.currentScreen));return true;
+            case OPEN:mc.displayGuiScreen((mc.currentScreen instanceof LegacyPlayerScreen||mc.currentScreen instanceof SharedLegacyPlayerScreen)?null:SharedLegacyPlayerScreen.select(mc.currentScreen));return true;
             case ROOMS:if((mc.currentScreen instanceof LegacyRoomsScreen||mc.currentScreen instanceof ClassicLegacyRoomsScreen))mc.displayGuiScreen(null);else PartyClient.get().open(mc.currentScreen);return true;
             default:break;
         }

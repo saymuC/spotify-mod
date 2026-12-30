@@ -92,7 +92,7 @@ public final class UiScene {
         if (button != 0 || !prepare()) return false;
         UiNode next = target(x, y), pressed = capture;
         cancelCapture(); setHover(next);
-        if (pressed != null && pressed == next && usable(pressed)) pressed.activate();
+        if (pressed != null && pressed == next && usable(pressed)) pressed.pointerActivate();
         return pressed != null;
     }
     /** Keyboard adapters call once per physical press, not per repeat, for activation. */
@@ -106,14 +106,41 @@ public final class UiScene {
         collect(root, nodes);
         if (nodes.isEmpty()) return false;
         int i = nodes.indexOf(focus);
-        int next = i < 0 ? (backwards ? nodes.size() - 1 : 0) :
-                (i + (backwards ? nodes.size() - 1 : 1)) % nodes.size();
-        setFocus(nodes.get(next)); return true;
+        int start = i < 0 ? (backwards ? 0 : -1) : i;
+        for(int step=1;step<=nodes.size();step++){
+            int index=Math.floorMod(start+(backwards?-step:step),nodes.size());
+            if(focusNode(nodes.get(index)))return true;
+        }
+        return false;
     }
     private void collect(UiNode n, List<UiNode> nodes) {
         if (!n.visible() || !n.enabled()) return;
-        if (usable(n)) nodes.add(n);
+        if (n.focusable() && (usable(n) || revealable(n))) nodes.add(n);
         for (UiNode child : n.children()) collect(child, nodes);
+    }
+    private boolean revealable(UiNode node){
+        if(node.bounds().empty())return false;
+        for(UiNode n=node.parent();n!=null;n=n.parent())if(n.canRevealDescendant())return true;
+        return false;
+    }
+    /** Includes fully clipped controls in retained scroll forms without focusing invisible nodes. */
+    public boolean focusNode(UiNode node){
+        if(!prepare()||node==null||!node.focusable())return false;
+        List<UiNode> parents=new ArrayList<>();
+        for(UiNode n=node;n!=null;n=n.parent()){
+            if(!n.visible()||!n.enabled())return false;
+            if(n==root)break;
+            if(n.parent()==null)return false;
+            if(n.parent().canRevealDescendant())parents.add(n.parent());
+        }
+        for(UiNode parent:parents){
+            parent.revealDescendant(node);
+            root.layout(viewport.bounds);
+        }
+        if(!usable(node))return false;
+        if(!usable(hover))setHover(null);
+        if(!usable(capture))cancelCapture();
+        setFocus(node);return true;
     }
     public boolean textInput(int codePoint) {
         return prepare() && focus != null && Character.isValidCodePoint(codePoint) && focus.textInput(codePoint);

@@ -18,8 +18,9 @@ public final class TextField extends UiNode {
     private final boolean masked;
     private final IntPredicate accepts;
     private final Consumer<String> changed;
-    private String value = "";
+    private String value = "", placeholder="";
     private int caret, anchor;
+    private Runnable submit=()->{};
     private TextStyle renderedStyle=Theme.DEFAULT.body;
     public TextField(int limit, boolean masked, IntPredicate accepts, Consumer<String> changed) {
         if (limit < 1) throw new IllegalArgumentException("invalid max length");
@@ -27,6 +28,10 @@ public final class TextField extends UiNode {
         this.accepts = Objects.requireNonNull(accepts); this.changed = Objects.requireNonNull(changed);
     }
     public String value() { return value; }
+    public void setPlaceholder(String value){placeholder=Objects.requireNonNull(value);}
+    public void onSubmit(Runnable action){submit=Objects.requireNonNull(action);}
+    @Override public void activate(){if(enabled())submit.run();}
+    @Override public void pointerActivate(){}
     public void setValue(String next) {
         Objects.requireNonNull(next);
         if (next.codePointCount(0, next.length()) > maxCodePoints || !next.codePoints().allMatch(this::allowed))
@@ -111,14 +116,14 @@ public final class TextField extends UiNode {
         int caretX = backend.textWidth(display(value.substring(0, caret)), theme.body);
         int offset = Math.max(0, caretX - inner.width + 1);
         int x = inner.x - offset, y = b.y + Math.max(0, (b.height - backend.lineHeight(theme.body)) / 2);
-        backend.pushClip(inner);
+        backend.pushClip(clipToAncestors(inner));
         try {
             if (focused() && caret != anchor) {
                 int left = x + backend.textWidth(display(value.substring(0, start())), theme.body);
                 int right = x + backend.textWidth(display(value.substring(0, end())), theme.body);
                 backend.rect(new Rect(left, y, Math.max(0, right-left), backend.lineHeight(theme.body)), theme.elevated);
             }
-            backend.text(text, x, y, theme.body);
+            backend.text(text.isEmpty()&&!focused()?placeholder:text, x, y, text.isEmpty()&&!focused()?theme.muted:theme.body);
             if (focused()) backend.rect(new Rect(x + caretX, y, 1, backend.lineHeight(theme.body)), theme.primary);
         } finally { backend.popClip(); }
     }

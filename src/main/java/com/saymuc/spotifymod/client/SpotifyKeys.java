@@ -60,7 +60,7 @@ public final class SpotifyKeys {
 
     private static void execute(Action action,Minecraft client,SpotifyService spotify,PreferencesStore prefs) {
         switch(action) {
-            case OPEN -> client.setScreen(SpotifyScreen.forWorld());
+            case OPEN -> client.setScreen(SharedMusicPlayerScreen.forWorld());
             case ROOMS -> PartyClient.get().open(null);
             case MINI -> {if(spotify.playerMenusAllowed())prefs.update(p -> p.withHud(!p.hudEnabled()));}
             case EDIT -> {if(spotify.playerMenusAllowed())client.setScreen(new HudEditorScreen(null));}
@@ -73,8 +73,8 @@ public final class SpotifyKeys {
     public static boolean gameplayKey(Minecraft client,int glfwAction,KeyEvent event) {
         if(client.player==null||client.level==null)return false;
         if(client.screen!=null) {
-            return glfwAction==GLFW.GLFW_REPEAT&&((client.screen instanceof SpotifyScreen&&Action.OPEN.mapping.matches(event))
-                    ||((client.screen instanceof SpotifyScreen||client.screen instanceof MusicRoomsScreen||client.screen instanceof ClassicMusicRoomsScreen)&&Action.ROOMS.mapping.matches(event)))&&!(client.screen.getFocused() instanceof EditBox)&&!(client.screen instanceof MusicRoomsScreen sui&&sui.typing());
+            return glfwAction==GLFW.GLFW_REPEAT&&(((client.screen instanceof SpotifyScreen||client.screen instanceof SharedMusicPlayerScreen)&&Action.OPEN.mapping.matches(event))
+                    ||((client.screen instanceof SpotifyScreen||client.screen instanceof SharedMusicPlayerScreen||client.screen instanceof MusicRoomsScreen||client.screen instanceof ClassicMusicRoomsScreen)&&Action.ROOMS.mapping.matches(event)))&&!(client.screen.getFocused() instanceof EditBox)&&!(client.screen instanceof com.saymuc.spotifymod.ui.platform.FabricUiHost sui&&sui.typing());
         }
         Action matched=actionFor(event,Action.values());
         if(matched==null)return false;
@@ -123,9 +123,9 @@ public final class SpotifyKeys {
     static void registerScreenTransport(Minecraft client,Screen screen,SpotifyService spotify,PreferencesStore prefs,BooleanSupplier enabled) {
         var held=EnumSet.noneOf(Action.class);
         ScreenKeyboardEvents.allowKeyPress(screen).register((s,event)->{
-            if(!enabled.getAsBoolean()||s.getFocused() instanceof EditBox)return true;
+            if(!enabled.getAsBoolean()||s.getFocused() instanceof EditBox||s instanceof com.saymuc.spotifymod.ui.platform.FabricUiHost sui&&sui.typing())return true;
             Action action=actionFor(event,TRANSPORT);
-            if(action!=null&&(s instanceof SpotifyScreen||s instanceof net.minecraft.client.gui.screens.PauseScreen||!screenConflict(client,action,event))) {
+            if(action!=null&&(s instanceof SpotifyScreen||s instanceof SharedMusicPlayerScreen||s instanceof net.minecraft.client.gui.screens.PauseScreen||!screenConflict(client,action,event))) {
                 if(held.add(action))transport(action,spotify,prefs);
                 return false;
             }

@@ -49,7 +49,7 @@ public final class ForgeSpotifyMod {
         Minecraft mc=Minecraft.getMinecraft();boolean world=ClientPlatform.get().inWorld();
         Object connection=world?mc.getNetHandler():null;
         if(world!=wasInWorld||world&&connection!=previousConnection){
-            if(wasInWorld){PartyClient.get().reset();service.close();LegacyPlayerScreen.resetWorld();ForgeCovers.clear();ForgeClientPlatform.clearNotice();}
+            if(wasInWorld){PartyClient.get().reset();service.close();LegacyPlayerScreen.resetWorld();SharedLegacyPlayerScreen.resetWorld();ForgeCovers.clear();ForgeClientPlatform.clearNotice();}
             if(world){PartyClient.get().reset();service.loginStored(e->{if(e!=null)ClientPlatform.get().notice("Falha ao conectar.");});}
             wasInWorld=world;previousConnection=connection;
         }
@@ -63,7 +63,7 @@ public final class ForgeSpotifyMod {
             case RETRYING,RECONNECTING,STILL_RECONNECTING->"Conexão instável. Reconectando...";
             case RESTORED->"Conexão restabelecida.";case FAILED->"Falha ao conectar. Use Reconectar.";
         });
-        boolean full=mc.currentScreen instanceof LegacyPlayerScreen;
+        boolean full=mc.currentScreen instanceof LegacyPlayerScreen||mc.currentScreen instanceof SharedLegacyPlayerScreen;
         if(full||visible(mc.currentScreen)){service.ensureCover();if(full||prefs.get().lyricsEnabled())service.ensureLyrics();}
     }
     private boolean visible(GuiScreen screen){
@@ -159,8 +159,8 @@ public final class ForgeSpotifyMod {
         if(Keyboard.getEventKeyState()&&!Keyboard.isRepeatEvent()&&!(event.gui instanceof GuiChat)&&
                 !(event.gui instanceof GuiScreenBook)&&!(event.gui instanceof GuiEditSign)&&
                 !(event.gui instanceof LegacyScreen screen&&screen.typing())&&
-                !(event.gui instanceof LegacyRoomsScreen sui&&sui.typing())&&
-                (event.gui instanceof LegacyPlayerScreen||event.gui instanceof LegacyRoomsScreen||event.gui instanceof ClassicLegacyRoomsScreen||visible(event.gui)
+                !(event.gui instanceof com.saymuc.spotifymod.ui.platform.ForgeUiHost sui&&sui.typing())&&
+                (event.gui instanceof LegacyPlayerScreen||event.gui instanceof SharedLegacyPlayerScreen||event.gui instanceof LegacyRoomsScreen||event.gui instanceof ClassicLegacyRoomsScreen||visible(event.gui)
                     ||event.gui instanceof GuiIngameMenu&&ForgeKeys.action(Keyboard.getEventKey())==ForgeKeys.Action.ROOMS)&&
                 ForgeKeys.onPress(Keyboard.getEventKey(),true))event.setCanceled(true);
     }

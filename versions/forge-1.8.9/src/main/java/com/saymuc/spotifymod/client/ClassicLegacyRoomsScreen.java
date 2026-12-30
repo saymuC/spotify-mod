@@ -61,7 +61,7 @@ final class ClassicLegacyRoomsScreen extends LegacyScreen {
         button(">",x+194,y+73,26,()->{index=Math.min(Math.max(0,count()-1),index+1);banTarget=closeTarget=null;});
         int bottom=height-62;
         button("Salas",4,26,60,()->{showActive=false;index=0;refresh();});
-        button("Player",x,bottom-22,66,()->mc.displayGuiScreen(new LegacyPlayerScreen(this)));
+        button("Player",x,bottom-22,66,()->mc.displayGuiScreen(SharedLegacyPlayerScreen.select(this)));
         button("Sair",x+70,bottom-22,48,()->party.send(Command.of(Action.LEAVE)));
         if(party.host())button("Config.",x+122,bottom-22,98,()->mc.displayGuiScreen(new RoomConfig(this)));
         else if(party.localGuest()){

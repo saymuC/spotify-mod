@@ -67,11 +67,11 @@ public class SpotifyModClient implements ClientModInitializer {
 							return 1;
 						}))
 						.then(ClientCommandManager.literal("ui").executes(ctx -> {
-							Minecraft.getInstance().setScreen(SpotifyScreen.forWorld());
+							Minecraft.getInstance().setScreen(SharedMusicPlayerScreen.forWorld());
 							return 1;
 						}))
 						.then(ClientCommandManager.literal("settings").executes(ctx -> {
-							Minecraft.getInstance().setScreen(new SpotifySettingsScreen(null));
+							Minecraft.getInstance().setScreen(SharedMusicSettingsScreen.select(null));
 							return 1;
 						}))
 						.then(ClientCommandManager.literal("hud").executes(ctx -> {
@@ -120,9 +120,9 @@ public class SpotifyModClient implements ClientModInitializer {
 
 	/** Connects automatically when the player joins a world, if credentials were saved before. */
 	private void registerAutoConnect() {
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {SpotifyScreen.resetWorld();spotify.close();});
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {SpotifyScreen.resetWorld();SharedMusicPlayerScreen.resetWorld();spotify.close();});
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-			SpotifyScreen.resetWorld();
+			SpotifyScreen.resetWorld();SharedMusicPlayerScreen.resetWorld();
             spotify.loginStored(ex->{
                 if(ex!=null){
                     SpotifyMod.LOGGER.warn("Spotify auto-connect failed",ex);
@@ -168,7 +168,7 @@ public class SpotifyModClient implements ClientModInitializer {
 						closeLoginScreen();
 						showToast(connectedMessage());
 						// The login screen replaced the Spotify screen, so reopen it now that we are in.
-						Minecraft.getInstance().setScreen(SpotifyScreen.forWorld());
+						Minecraft.getInstance().setScreen(SharedMusicPlayerScreen.forWorld());
 					}
 				});
 	}

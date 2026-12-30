@@ -971,7 +971,23 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         check(clicks.get()==1,"SUI tab focus did not advance");
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitForScreen(null);
-        context.runOnClient(client->client.options.guiScale().set(oldScale));
+        // Opt-in production hosts: use the existing offline metadata/texture fixture,
+        // then restore the classic feature flag before other regression tests run.
+        try{
+            context.runOnClient(client->{System.setProperty("spotify.ui.sharedPlayer","true");installFixture();client.setScreen(SharedMusicPlayerScreen.forWorld());});
+            context.waitForScreen(SharedMusicPlayerScreen.class);
+            context.takeScreenshot("spotify-sui-player");
+            clickButton(context,"Configurações");context.waitForScreen(SharedMusicSettingsScreen.class);
+            context.takeScreenshot("spotify-sui-settings");
+            context.getInput().pressKey(GLFW.GLFW_KEY_TAB);context.getInput().typeChars("studio");
+            clickButton(context,"HUD Studio");context.waitForScreen(SharedMusicHudScreen.class);
+            context.takeScreenshot("spotify-sui-hud");
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicSettingsScreen.class);
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicPlayerScreen.class);
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(null);
+        }finally{
+            context.runOnClient(client->{client.setScreen(null);System.clearProperty("spotify.ui.sharedPlayer");SharedMusicPlayerScreen.resetWorld();clearFixture();client.options.guiScale().set(oldScale);});
+        }
     }
 
     private static com.saymuc.spotifymod.ui.components.Button sharedButton(com.saymuc.spotifymod.ui.core.UiNode node,String label) {
@@ -982,9 +998,9 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
     }
 
     private static void clickButton(ClientGameTestContext context, String label) {
-        context.waitFor(client->!(client.screen instanceof MusicRoomsScreen rooms)||sharedButton(rooms.root(),label)!=null,120);
+        context.waitFor(client->!(client.screen instanceof com.saymuc.spotifymod.ui.platform.FabricUiHost rooms)||sharedButton(rooms.root(),label)!=null,120);
         double[] pos = context.computeOnClient(client -> {
-            if(client.screen instanceof MusicRoomsScreen rooms){
+            if(client.screen instanceof com.saymuc.spotifymod.ui.platform.FabricUiHost rooms){
                 var button=sharedButton(rooms.root(),label);var r=button.bounds();
                 return new double[]{r.x+r.width/2.0,r.y+r.height/2.0};
             }
