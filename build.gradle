@@ -20,18 +20,10 @@ sourceSets {
     main { java.srcDir "common/src/main/java" }
     relay {
         java.srcDirs = ['src/relay/java', 'common/src/main/java']
-        java.include 'com/saymuc/spotifymod/party/RoomRelay.java',
-            'com/saymuc/spotifymod/party/RelayWire.java',
-            'com/saymuc/spotifymod/party/RoomManager.java',
-            'com/saymuc/spotifymod/party/RoomProtocol.java',
-            'com/saymuc/spotifymod/party/RoomBans.java',
-            'com/saymuc/spotifymod/party/ReportEndpoint.java',
-            'com/saymuc/spotifymod/party/ReportAdmission.java',
-            'com/saymuc/spotifymod/party/DiscordReportSink.java',
-            'com/saymuc/spotifymod/report/ReportPayload.java',
-            'com/saymuc/spotifymod/report/ReportRateGate.java',
-            'com/saymuc/spotifymod/report/ReportProof.java',
-            'com/saymuc/spotifymod/report/ReportSendGate.java'
+        // Keep the game-independent packages identical to Dockerfile.coordinator.
+        // New relay dependencies (e.g. report sanitizers) must not need a second allowlist.
+        java.include 'com/saymuc/spotifymod/party/*.java',
+            'com/saymuc/spotifymod/report/*.java'
     }
 }
 
