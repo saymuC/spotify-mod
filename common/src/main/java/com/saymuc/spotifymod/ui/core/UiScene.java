@@ -20,6 +20,7 @@ public final class UiScene {
     }
     public void resize(int width, int height, double scale) {
         if (closed) return;
+        cancelCapture();
         viewport = new Viewport(width, height, scale);
         prepare();
     }
@@ -69,12 +70,12 @@ public final class UiScene {
         focus = next; if (focus != null) focus.focused(true);
     }
     private void cancelCapture() {
-        if (capture != null) capture.pressed(false);
+        if (capture != null) {capture.pressed(false);capture.pointerCancel();}
         capture = null;
     }
     public boolean mouseMove(double x, double y) {
         if (!prepare()) return false;
-        setHover(target(x, y)); return hover != null || capture != null;
+        setHover(target(x, y)); if(capture!=null)capture.pointerMove(viewport.logicalX(x),viewport.logicalY(y));return hover != null || capture != null;
     }
     public boolean mouseDown(double x, double y, int button) {
         if (button != 0 || !prepare()) return false;
@@ -91,8 +92,8 @@ public final class UiScene {
     public boolean mouseUp(double x, double y, int button) {
         if (button != 0 || !prepare()) return false;
         UiNode next = target(x, y), pressed = capture;
-        cancelCapture(); setHover(next);
-        if (pressed != null && pressed == next && usable(pressed)) pressed.pointerActivate();
+        capture=null;if(pressed!=null)pressed.pressed(false);setHover(next);
+        if(pressed!=null&&usable(pressed))pressed.pointerRelease(viewport.logicalX(x),viewport.logicalY(y),pressed==next);
         return pressed != null;
     }
     /** Keyboard adapters call once per physical press, not per repeat, for activation. */

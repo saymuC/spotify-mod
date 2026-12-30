@@ -14,6 +14,12 @@ ALLOWED_PREFIXES = (
     "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/ui/platform/",
 )
 ALLOWED_FILES = {
+    "src/test/java/com/saymuc/spotifymod/client/HudElementBindingTest.java",
+    "common/src/main/java/com/saymuc/spotifymod/client/HudElementBinding.java",
+    "src/main/java/com/saymuc/spotifymod/client/SharedMusicElementScreen.java",
+    "src/main/java/com/saymuc/spotifymod/client/SharedMusicKeysScreen.java",
+    "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/client/SharedLegacyElementScreen.java",
+    "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/client/SharedLegacyKeysScreen.java",
     "common/src/main/java/com/saymuc/spotifymod/client/PlayerUiBinding.java",
     "common/src/main/java/com/saymuc/spotifymod/client/SettingsUiBinding.java",
     "common/src/main/java/com/saymuc/spotifymod/client/HudAppearanceBinding.java",
