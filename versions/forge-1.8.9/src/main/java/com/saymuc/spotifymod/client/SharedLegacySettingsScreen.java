@@ -20,8 +20,8 @@ final class SharedLegacySettingsScreen extends ForgeUiHost {
             case POSITION -> mc.displayGuiScreen(new LegacyPositionScreen(current));
             case KEYS -> mc.displayGuiScreen(new SharedLegacyKeysScreen(current));
             case RECONNECT -> {
-                ForgeSpotifyMod.service().reconnect(url->mc.displayGuiScreen(new LegacyPlayerScreen.LegacyLoginScreen(current,url)),ex->{
-                    if(mc.currentScreen instanceof LegacyPlayerScreen.LegacyLoginScreen)mc.displayGuiScreen(current);
+                ForgeSpotifyMod.service().reconnect(url->mc.displayGuiScreen(new SharedLegacyLoginScreen(current,url)),ex->{
+                    if(mc.currentScreen instanceof SharedLegacyLoginScreen)mc.displayGuiScreen(current);
                     ClientPlatform.get().notice(ex==null?"Reconectado.":"Falha ao reconectar.");
                 });
             }

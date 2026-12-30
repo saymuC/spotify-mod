@@ -53,7 +53,7 @@ public final class TextField extends UiNode {
         return true;
     }
     @Override public void pointerDown(double x,double y){
-        Rect inner=bounds().inset(Theme.SM);
+        Rect inner=inner(bounds());
         int currentWidth=SharedFont.width(display(value.substring(0,caret)),renderedStyle);
         double local=x-inner.x+Math.max(0,currentWidth-inner.width+1);
         int at=0, width=0;
@@ -105,12 +105,18 @@ public final class TextField extends UiNode {
         for (int i = 0, count = text.codePointCount(0, text.length()); i < count; i++) out.append('•');
         return out.toString();
     }
+    // Horizontal padding must not shrink the vertical text clip to three pixels
+    // in the 19px catalogue field (or crop ascenders and descenders).
+    private static Rect inner(Rect b){
+        int dx=Math.min(Theme.SM,b.width/2),dy=Math.min(2,b.height/2);
+        return new Rect(b.x+dx,b.y+dy,b.width-2*dx,b.height-2*dy);
+    }
     @Override protected void draw(UiRenderBackend backend, Theme theme) {
         renderedStyle=theme.body;
         Rect b = bounds();
         backend.roundedRect(b, Theme.RADIUS, focused() ? theme.primary : theme.border);
         backend.roundedRect(b.inset(1), Theme.RADIUS, theme.surface);
-        Rect inner = b.inset(Theme.SM);
+        Rect inner = inner(b);
         if (inner.empty()) return;
         String text = display(value);
         int caretX = backend.textWidth(display(value.substring(0, caret)), theme.body);

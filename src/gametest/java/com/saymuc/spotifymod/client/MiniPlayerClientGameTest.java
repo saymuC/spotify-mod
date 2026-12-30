@@ -958,7 +958,10 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 com.saymuc.spotifymod.ui.theme.Theme.DEFAULT,1));
         context.waitForScreen(com.saymuc.spotifymod.ui.platform.FabricUiHost.class);
         cursor(context,1,1);
+        var catalogueProbe=context.computeOnClient(client->((com.saymuc.spotifymod.ui.platform.FabricUiHost)client.screen).beginFrameProbe());
+        context.waitTicks(12);
         context.takeScreenshot("spotify-sui-catalogue");
+        context.runOnClient(client->{check(catalogueProbe.count()>0,"catalogue frame timing missing");System.out.println(catalogueProbe.summary("Fabric catalogue"));});
         // Real GLFW interaction, shared coordinates, physical release activates once.
         var r=context.computeOnClient(client->preview.action.bounds());
         cursor(context,r.x+r.width/2.0,r.y+r.height/2.0);
@@ -976,7 +979,10 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         try{
             context.runOnClient(client->{System.setProperty("spotify.ui.sharedPlayer","true");installFixture();client.setScreen(SharedMusicPlayerScreen.forWorld());});
             context.waitForScreen(SharedMusicPlayerScreen.class);
+            var playerProbe=context.computeOnClient(client->((SharedMusicPlayerScreen)client.screen).beginFrameProbe());
+            context.waitTicks(12);
             context.takeScreenshot("spotify-sui-player");
+            context.runOnClient(client->{check(playerProbe.count()>0,"player frame timing missing");System.out.println(playerProbe.summary("Fabric player"));});
             clickButton(context,"Configurações");context.waitForScreen(SharedMusicSettingsScreen.class);
             context.takeScreenshot("spotify-sui-settings");
             context.getInput().pressKey(GLFW.GLFW_KEY_TAB);context.getInput().typeChars("studio");
@@ -989,6 +995,10 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.runOnClient(client->client.setScreen(new SharedMusicKeysScreen(client.screen)));
             context.waitForScreen(SharedMusicKeysScreen.class);
             context.takeScreenshot("spotify-sui-keys");
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicHudScreen.class);
+            context.runOnClient(client->client.setScreen(new SharedMusicLoginScreen(client.screen,"https://example.invalid/offline-fixture")));
+            context.waitForScreen(SharedMusicLoginScreen.class);
+            cursor(context,1,1);context.takeScreenshot("spotify-sui-login");
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicHudScreen.class);
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicSettingsScreen.class);
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicPlayerScreen.class);

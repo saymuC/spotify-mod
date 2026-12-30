@@ -30,3 +30,9 @@ crops, and reports global RGB SSIM against the 0.99 target. SSIM is initially
 diagnostic while GPU rasterization is calibrated; run the comparator with
 `--minimum .99` to enforce the strict threshold. The full matrix and local
 performance evidence are still pending.
+
+## Round 6
+See [ROUND-6.md](ROUND-6.md) for the verified prior CI artifact score,
+visual corrections, expanded evidence checks, CPU-only benchmark and actual
+client submission timing. SSIM below target is reported explicitly and
+remains a blocker for final visual certification.

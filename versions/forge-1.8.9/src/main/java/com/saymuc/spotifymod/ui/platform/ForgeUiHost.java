@@ -22,6 +22,11 @@ public class ForgeUiHost extends GuiScreen {
     private final Theme theme;
     private final double scale;
     private UiScene scene;
+    private com.saymuc.spotifymod.ui.render.FrameProbe probe;
+    /** Only test fixtures activate sampling; ordinary rendering does not read the clock. */
+    public com.saymuc.spotifymod.ui.render.FrameProbe beginFrameProbe(){
+        probe=new com.saymuc.spotifymod.ui.render.FrameProbe();return probe;
+    }
     public boolean typing(){return scene!=null&&scene.typing();}
     public UiNode root(){return root;}
     private ResourceLocation atlas;
@@ -40,8 +45,11 @@ public class ForgeUiHost extends GuiScreen {
     protected java.util.Map<String,ResourceLocation> images(){return Collections.emptyMap();}
     @Override public void drawScreen(int x,int y,float partialTicks){
         if(scene==null||atlas==null)return;
-        scene.mouseMove(x,y);
-        try(ForgeUiBackend backend=new ForgeUiBackend(mc,atlas,images())){scene.render(backend,theme);}
+        long start=probe==null?0:System.nanoTime();
+        try{
+            scene.mouseMove(x,y);
+            try(ForgeUiBackend backend=new ForgeUiBackend(mc,atlas,images())){scene.render(backend,theme);}
+        }finally{if(probe!=null)probe.record(System.nanoTime()-start);}
     }
     @Override protected void mouseClicked(int x,int y,int b){if(scene!=null)scene.mouseDown(x,y,b);}
     @Override protected void mouseReleased(int x,int y,int b){if(scene!=null)scene.mouseUp(x,y,b);}
@@ -85,7 +93,7 @@ public class ForgeUiHost extends GuiScreen {
     @Override public void onGuiClosed(){
         if(scene!=null){scene.close();scene=null;}
         if(atlas!=null){mc.getTextureManager().deleteTexture(atlas);atlas=null;}
-        highSurrogate=0;Keyboard.enableRepeatEvents(false);
+        highSurrogate=0;probe=null;Keyboard.enableRepeatEvents(false);
     }
     @Override public boolean doesGuiPauseGame(){return false;}
 }

@@ -14,6 +14,9 @@ public final class Button extends UiNode {
     private final Kind kind;
     private final Runnable action;
     private boolean loading, selected;
+    private String measuredLabel, fittedLabel;
+    private int measuredWidth;
+    private TextStyle measuredStyle;
     public Button(String label, Kind kind, Runnable action) {
         this.label = Objects.requireNonNull(label); this.kind = Objects.requireNonNull(kind);
         this.action = Objects.requireNonNull(action);
@@ -38,6 +41,12 @@ public final class Button extends UiNode {
         backend.roundedRect(b, Theme.RADIUS, color);
         TextStyle style = !active ? theme.muted : kind == Kind.SECONDARY ? theme.body : theme.onAccent;
         String text = loading ? "…" : label;
+        int available=Math.max(0,b.width-4);
+        if(!text.equals(measuredLabel)||available!=measuredWidth||style!=measuredStyle){
+            measuredLabel=text;measuredWidth=available;measuredStyle=style;
+            fittedLabel=com.saymuc.spotifymod.ui.typography.TextFlow.fit(text,available,v->backend.textWidth(v,style));
+        }
+        text=fittedLabel;
         backend.text(text, b.x + Math.max(0, (b.width - backend.textWidth(text, style)) / 2),
                 b.y + Math.max(0, (b.height - backend.lineHeight(style)) / 2), style);
     }

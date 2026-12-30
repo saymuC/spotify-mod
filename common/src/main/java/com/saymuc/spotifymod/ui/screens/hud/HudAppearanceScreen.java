@@ -43,7 +43,7 @@ public final class HudAppearanceScreen extends UiNode {
         }
         form.append(formats,28);
         scale=button("",()->invoke(Action.SCALE,"","",.1));
-        form.append(row(button("−",()->invoke(Action.SCALE,"","",-.1)),scale,button("+",()->invoke(Action.SCALE,"","",.1))),28);
+        form.append(row(button("-",()->invoke(Action.SCALE,"","",-.1)),scale,button("+",()->invoke(Action.SCALE,"","",.1))),28);
         palette=button("",()->invoke(Action.PALETTE,"","",0));form.append(palette,28);
         form.append(row(button("Editar elementos",()->invoke(Action.EDIT,"","",0)),button("Posicionar HUD",()->invoke(Action.POSITION,"","",0))),28);
         form.append(label("Perfis · "+state.profiles.size()),18);

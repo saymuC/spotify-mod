@@ -196,7 +196,7 @@ public final class PartyScreen extends UiNode {
     }
     private UiNode memberRow(Row r){
         Flex labels=column(label(r.title),new Label(r.detail,Label.Role.MUTED));labels.setWeight(2);
-        return card(row(labels,button("⋯",()->{selected=r;go(Page.MEMBER);})));
+        return card(row(labels,button("…",()->{selected=r;go(Page.MEMBER);})));
     }
     private UiNode activeRow(Row r,int index){
         Flex labels=column(label(r.title),new Label(r.detail,Label.Role.MUTED));labels.setWeight(3);
@@ -204,8 +204,8 @@ public final class PartyScreen extends UiNode {
         if(tab==Tab.MEMBERS)return memberRow(r);
         if(tab==Tab.REQUESTS)return card(row(labels,button("Aprovar",()->send(new Intent(Action.APPROVE).target(r.id))),button("Recusar",()->send(new Intent(Action.REJECT).target(r.id)))));
         if(state.host){
-            Button up=button("↑",()->send(new Intent(Action.MOVE).target(r.id).value(index-1)));
-            Button down=button("↓",()->send(new Intent(Action.MOVE).target(r.id).value(index+1)));
+            Button up=button("Subir",()->send(new Intent(Action.MOVE).target(r.id).value(index-1)));
+            Button down=button("Descer",()->send(new Intent(Action.MOVE).target(r.id).value(index+1)));
             up.setEnabled(index>0);down.setEnabled(index<rows.size()-1);
             return card(row(labels,up,down,button("Remover",()->send(new Intent(Action.REMOVE).target(r.id)))));
         }

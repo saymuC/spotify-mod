@@ -33,10 +33,10 @@ final class SharedLegacyPlayerScreen extends ForgeUiHost {
     static void resetWorld(){if(world!=null)world.view.reset();world=null;}
     private SharedLegacyPlayerScreen(GuiScreen parent,Session s){super(parent,s.view,Theme.DEFAULT,1);this.parent=parent;session=s;}
     private void back(){Minecraft.getMinecraft().displayGuiScreen(parent);}
-    private static void login(){
+    static void login(){
         Minecraft mc=Minecraft.getMinecraft();GuiScreen parent=mc.currentScreen;
-        ForgeSpotifyMod.service().login(url->mc.displayGuiScreen(new LegacyPlayerScreen.LegacyLoginScreen(parent,url)),ex->{
-            if(mc.currentScreen instanceof LegacyPlayerScreen.LegacyLoginScreen)mc.displayGuiScreen(parent);
+        ForgeSpotifyMod.service().login(url->mc.displayGuiScreen(new SharedLegacyLoginScreen(parent,url)),ex->{
+            if(mc.currentScreen instanceof SharedLegacyLoginScreen)mc.displayGuiScreen(parent);
             ClientPlatform.get().notice(ex==null?"Conectado ao Spotify.":"Falha ao conectar ao Spotify.");
         });
     }

@@ -106,7 +106,7 @@ final class MiniPlayers {
     private static boolean worldScreen(Minecraft c,Screen screen) {
         return c.level!=null&&!(screen instanceof SpotifyScreen||screen instanceof SharedMusicPlayerScreen)
                 &&!(screen instanceof SharedMusicHudScreen)&&!(screen instanceof SharedMusicElementScreen)&&!(screen instanceof SharedMusicKeysScreen)&&!(screen instanceof SharedMusicSettingsScreen)&&!(screen instanceof SpotifySettingsScreen)&&!(screen instanceof SpotifyKeybindScreen)
-                &&!(screen instanceof SpotifyLoginScreen)&&!(screen instanceof HudStudioScreen)
+                &&!SharedMusicLoginScreen.isLogin(screen)&&!(screen instanceof HudStudioScreen)
                 &&(screen instanceof ChatScreen||screen instanceof PauseScreen||screen.isInGameUi()||screen instanceof AbstractContainerScreen<?>
                 ||screen instanceof AbstractSignEditScreen||screen instanceof BookEditScreen||screen instanceof BookViewScreen);
     }

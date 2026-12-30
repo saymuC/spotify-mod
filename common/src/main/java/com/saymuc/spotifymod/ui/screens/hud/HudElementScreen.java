@@ -18,6 +18,9 @@ public final class HudElementScreen extends UiNode {
     private final Button back;
     private ScrollColumn form;
     private TextField fg,bg;
+    private RgbPicker picker;
+    private boolean backgroundRgb;
+    private Button rgbForeground,rgbBackground;
     private Button visibility,alignment,shortcut;
     private Label textScale;
     private final List<Label> metrics=new ArrayList<>();
@@ -52,15 +55,15 @@ public final class HudElementScreen extends UiNode {
         Element e=element();
         if(e==null&&!selected.isEmpty())selected="";
         Label target=new Label(e==null?"Painel":e.name,Label.Role.HEADING).fit();target.setWeight(4);
-        form.append(row(button("‹",()->select(-1)),target,button("›",()->select(1))),30);
-        form.append(label("Arraste o elemento na prévia; canto inferior direito redimensiona."),20);
+        form.append(row(button("<",()->select(-1)),target,button(">",()->select(1))),30);
+        form.append(label("Arraste para mover; use o canto para redimensionar."),18);
         if(e!=null){
             visibility=button("",()->invoke(Action.VISIBILITY,"",0));form.append(visibility,28);
             step("X",Action.MOVE_X,.02);step("Y",Action.MOVE_Y,.02);step("Largura",Action.WIDTH,.02);step("Altura",Action.HEIGHT,.02);
             if(e.text){
                 alignment=button("",()->invoke(Action.ALIGN,"",0));form.append(alignment,28);
                 textScale=label("");textScale.setWeight(3);
-                form.append(row(button("−",()->invoke(Action.TEXT_SIZE,"",-.1)),textScale,button("+",()->invoke(Action.TEXT_SIZE,"",.1))),28);
+                form.append(row(button("-",()->invoke(Action.TEXT_SIZE,"",-.1)),textScale,button("+",()->invoke(Action.TEXT_SIZE,"",.1))),28);
             }
             if(e.shortcut){shortcut=button("",()->invoke(Action.SHORTCUT,"",0));form.append(shortcut,28);}
         }else{
@@ -74,12 +77,17 @@ public final class HudElementScreen extends UiNode {
         form.append(row(fg,button("Aplicar",()->invoke(Action.FOREGROUND,fg.value(),0)),button("Padrão",()->invoke(Action.CLEAR_FOREGROUND,"",0))),28);
         form.append(row(bg,button("Aplicar",()->invoke(Action.BACKGROUND,bg.value(),0)),button("Padrão",()->invoke(Action.CLEAR_BACKGROUND,"",0))),28);
         form.append(button("Fundo transparente",()->invoke(Action.TRANSPARENT,"",0)),28);
+        rgbForeground=button("RGB cor",()->{backgroundRgb=false;syncPicker();});
+        rgbBackground=button("RGB fundo",()->{backgroundRgb=true;syncPicker();});
+        form.append(row(rgbForeground,rgbBackground),28);
+        picker=new RgbPicker(color->invoke(backgroundRgb?Action.BACKGROUND:Action.FOREGROUND,RgbPicker.hex(color),0));
+        form.append(picker,96);
         form.append(button("Editor clássico / RGB avançado",()->invoke(Action.CLASSIC,"",0)),28);
         refresh(true);
     }
     private void step(String name,Action action,double delta){
         Label value=label(name);value.setWeight(3);metrics.add(value);
-        form.append(row(button("−",()->invoke(action,"",-delta)),value,button("+",()->invoke(action,"",delta))),28);
+        form.append(row(button("-",()->invoke(action,"",-delta)),value,button("+",()->invoke(action,"",delta))),28);
     }
     private void invoke(Action action,String value,double amount){
         String result=actions.perform(selected,action,value,amount);status.setText(result);refresh(result.isEmpty());
@@ -101,7 +109,15 @@ public final class HudElementScreen extends UiNode {
         if(fields&&fg!=null){
             Element colors=e==null?state.panel:e;
             fg.setValue(colors==null?"":colors.foreground);bg.setValue(colors==null||colors.transparent?"":colors.background);
+            syncPicker();
         }
+    }
+    private void syncPicker(){
+        if(picker==null)return;
+        Element e=element();if(e==null)e=state.panel;
+        String hex=e==null?"":backgroundRgb?e.background:e.foreground;
+        try{picker.setColor(Integer.parseInt(hex.replace("#",""),16));}catch(NumberFormatException ignored){picker.setColor(0xffffff);}
+        rgbForeground.setSelected(!backgroundRgb);rgbBackground.setSelected(backgroundRgb);
     }
     private static String pct(double n){return Math.round(n*100)+"%";}
     @Override protected void layoutChildren(){
@@ -109,7 +125,7 @@ public final class HudElementScreen extends UiNode {
         back.layout(new Rect(r.x,r.bottom()-foot,r.width,foot));status.layout(new Rect(r.x,r.bottom()-foot-16,r.width,16));
         int h=Math.max(0,r.height-head-foot-20),y=r.y+head;
         if(r.width>=480){int w=r.width/2;preview.layout(new Rect(r.x,y,w-5,h));form.layout(new Rect(r.x+w,y,r.width-w,h));}
-        else{int p=Math.min(100,h/2);preview.layout(new Rect(r.x,y,r.width,p));form.layout(new Rect(r.x,y+p+4,r.width,Math.max(0,h-p-4)));}
+        else{int p=Math.min(92,h/3);preview.layout(new Rect(r.x,y,r.width,p));form.layout(new Rect(r.x,y+p+4,r.width,Math.max(0,h-p-4)));}
     }
     @Override protected void draw(UiRenderBackend b,Theme t){b.rect(bounds(),t.background);}
 }

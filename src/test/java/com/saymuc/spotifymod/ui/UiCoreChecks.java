@@ -29,7 +29,7 @@ public final class UiCoreChecks {
         catch (IllegalArgumentException expected) { checks++; }
     }
     public static void main(String[] args) {
-        layout(); caching(); input(); text(); render(); motion(); contrast(); range(); roundTwo(); party(); keyboardForms(); sharedPlayer(); sharedSettings(); sharedHud(); sharedEditors();
+        layout(); caching(); input(); text(); render(); motion(); contrast(); range(); roundTwo(); party(); keyboardForms(); sharedPlayer(); sharedSettings(); sharedHud(); sharedEditors(); certification(); benchmarks();
         System.out.println("PASS: " + checks + " shared UI core assertions (Java 8 bytecode target)");
     }
     private static void layout() {
@@ -469,7 +469,7 @@ public final class UiCoreChecks {
             public void cancel(){gestures[2]++;}
         });
         UiScene scene=new UiScene(editor);scene.resize(320,240,1);scene.render(new FakeBackend(),Theme.DEFAULT);
-        activate(scene,button(editor,"›"));activate(scene,button(editor,"Visível: Sim"));check(!e.visible,"hidden element toggled by keyboard");
+        activate(scene,button(editor,">"));activate(scene,button(editor,"Visível: Sim"));check(!e.visible,"hidden element toggled by keyboard");
         TextField color=find(editor,TextField.class,t->t.value().equals("#FFFFFF"));
         check(scene.focusNode(color),"clipped HEX reachable");scene.keyInput(UiKey.SELECT_ALL,false,true);scene.paste("#12");scene.enter();eq("#12",color.value());
         Rect r=preview[0];scene.mouseDown(r.x+5,r.y+5,0);scene.mouseMove(319,239);scene.mouseUp(319,239,0);
@@ -477,8 +477,92 @@ public final class UiCoreChecks {
         scene.mouseDown(r.x+5,r.y+5,0);scene.resize(640,360,1);eq(1,gestures[2]);scene.close();
     }
 
+    private static void certification(){
+        FrameProbe probe=new FrameProbe();eq(0,probe.count());eq(0L,probe.percentile(.95));
+        for(int i=1;i<=3000;i++)probe.record(i);
+        eq(2048,probe.count());eq(2898L,probe.percentile(.95));
+        check(probe.summary("test").contains("frames=2048"),"bounded profiler report");
+        int[] events={0,0,0};
+        com.saymuc.spotifymod.ui.screens.login.LoginScreen login=new com.saymuc.spotifymod.ui.screens.login.LoginScreen(new com.saymuc.spotifymod.ui.screens.login.LoginScreen.Actions(){
+            public boolean openBrowser(){events[0]++;return false;}
+            public boolean copyLink(){events[1]++;return true;}
+            public void close(){events[2]++;}
+        });
+        UiScene scene=new UiScene(login);scene.resize(320,240,1);
+        FakeBackend b=new FakeBackend();scene.render(b,Theme.DEFAULT);eq(0,events[0]);eq(0,events[1]);
+        activate(scene,button(login,"Abrir no navegador"));scene.render(b,Theme.DEFAULT);
+        check(b.texts.contains("Não foi possível abrir. Copie o link."),"login failure feedback");
+        activate(scene,button(login,"Copiar link"));activate(scene,button(login,"Fechar"));
+        eq(1,events[0]);eq(1,events[1]);eq(1,events[2]);
+        RgbPicker picker=new RgbPicker(c->events[0]++);
+        picker.setColor(0x123456);scene=new UiScene(picker);scene.resize(320,96,1);
+        check(scene.tab(false),"RGB red focus");check(scene.keyInput(UiKey.RIGHT,false,false),"RGB increment");
+        eq(0x133456,picker.color());check(scene.tab(false),"RGB green focus");scene.keyInput(UiKey.END,false,false);
+        eq(0x13ff56,picker.color());check(scene.tab(false),"RGB blue focus");scene.keyInput(UiKey.HOME,false,false);
+        eq("#13FF00",RgbPicker.hex(picker.color()));eq(4,events[0]);
+        scene.mouseDown(70,30,0);scene.mouseMove(190,30);scene.resize(320,100,1);
+        eq(0x13ff00,picker.color());eq(4,events[0]);
+        scene.mouseDown(70,30,0);scene.mouseMove(319,30);scene.mouseUp(319,30,0);
+        eq(0xffff00,picker.color());eq(5,events[0]);
+        TextField field=new TextField(40,false,c->true,v->{});field.setValue("Música · João");
+        UiScene fieldScene=new UiScene(field);fieldScene.resize(160,19,1);
+        FakeBackend fieldBackend=new FakeBackend();fieldScene.render(fieldBackend,Theme.DEFAULT);
+        check(fieldBackend.smallestTextClip>=12,"short field retains full text line");
+        Button longButton=new Button("A very long button label",Button.Kind.SECONDARY,()->{});
+        UiScene small=new UiScene(longButton);small.resize(44,28,1);FakeBackend fit=new FakeBackend();small.render(fit,Theme.DEFAULT);
+        check(fit.texts.get(0).endsWith("…")&&fit.textWidth(fit.texts.get(0),Theme.DEFAULT.body)<=40,"compact button ellipsis");
+        eq("Enter",com.saymuc.spotifymod.ui.screens.keys.KeybindScreen.displayKey("↵"));
+        // Real screen sizes (logical GUI) and both breakpoints; only feasible surfaces,
+        // not impossible viewports smaller than a single control.
+        for(int[] size:new int[][]{{320,240},{427,240},{640,360},{854,480},{1280,720},{1920,1080},{3840,2160}}){
+            scene=new UiScene(login);scene.resize(size[0],size[1],1);
+            scene.render(new FakeBackend(),Theme.DEFAULT);
+            check(scene.focusNode(button(login,"Copiar link")),"login keyboard at "+size[0]);
+            check(scene.focusNode(button(login,"Fechar")),"login close at "+size[0]);scene.close();
+        }
+    }
+
+    private static void benchmarks(){
+        com.saymuc.spotifymod.ui.screens.ComponentPreview catalogue=new com.saymuc.spotifymod.ui.screens.ComponentPreview(()->{throw new AssertionError("render command");});
+        UiScene menu=new UiScene(catalogue.root);menu.resize(640,360,1);
+        benchmark("static catalogue",menu,()->{},.50);
+        PartyView.State state=new PartyView.State();state.available=state.ready=state.host=true;state.room=new UUID(0,1);
+        state.name="Offline fixture";state.title="Fixture title";state.artist="Fixture artist";state.capacity=16;state.occupancy=2;state.duration=180000;
+        List<PartyView.Row> queue=new ArrayList<>();for(int i=0;i<1000;i++)queue.add(new PartyView.Row(new UUID(0,i+2),"Fixture track "+i,"Artist",false,true,false,false,true,false));
+        state.queue=queue;PartyActions actions=new PartyActions();PartyScreen party=new PartyScreen(actions,state);
+        UiScene active=new UiScene(party);active.resize(640,360,1);
+        benchmark("active Party (1000 entries)",active,()->{state.position=(state.position+50)%state.duration;party.update(state);},1.00);
+        check(actions.sent.isEmpty()&&actions.control==0,"benchmark never dispatches commands");
+    }
+    private static void benchmark(String name,UiScene scene,Runnable tick,double target){
+        CountingBackend backend=new CountingBackend();long[] samples=new long[1200];long maxCalls=0;
+        for(int i=-800;i<samples.length;i++){
+            backend.calls=0;long start=System.nanoTime();
+            if(i%20==0)tick.run();
+            scene.mouseMove(1,1);scene.render(backend,Theme.DEFAULT);
+            long duration=System.nanoTime()-start;
+            if(i>=0){samples[i]=duration;maxCalls=Math.max(maxCalls,backend.calls);}
+        }
+        Arrays.sort(samples);double p95=samples[(int)Math.ceil(samples.length*.95)-1]/1e6;
+        check(maxCalls<5000,"bounded draw submissions, "+name);
+        System.out.printf(Locale.ROOT,"UI benchmark (CPU-only model, not GPU/FPS): %s, p95=%.3f ms, target=%.2f ms, max submissions=%d%n",name,p95,target,maxCalls);
+    }
+    private static final class CountingBackend implements UiRenderBackend{
+        long calls;
+        public void pushTransform(){calls++;}public void popTransform(){calls++;}
+        public void translate(float x,float y){}public void scale(float v){}
+        public void rect(Rect b,int c){calls++;}public void roundedRect(Rect b,int r,int c){calls++;}
+        public void gradient(Rect b,int a,int c){calls++;}
+        public void text(String s,int x,int y,TextStyle style){
+            com.saymuc.spotifymod.ui.typography.SharedFont.draw(s,x,y,style,(g,gx,gy,z,c)->calls++);
+        }
+        public int textWidth(String s,TextStyle style){return com.saymuc.spotifymod.ui.typography.SharedFont.width(s,style);}
+        public int lineHeight(TextStyle style){return com.saymuc.spotifymod.ui.typography.SharedFont.lineHeight(style);}
+        public void image(String id,Rect b){calls++;}public void pushClip(Rect b){calls++;}public void popClip(){calls++;}
+    }
+
     private static final class FakeBackend implements UiRenderBackend {
-        int depth, lastTextColor, lastFill;
+        int depth, lastTextColor, lastFill,smallestTextClip=Integer.MAX_VALUE;
         final Deque<Rect> clips=new ArrayDeque<>();
         final List<String> texts=new ArrayList<>();
         public void pushTransform(){depth++;}
@@ -488,7 +572,7 @@ public final class UiCoreChecks {
         public void rect(Rect b,int c){}
         public void roundedRect(Rect b,int r,int c){lastFill=c;}
         public void gradient(Rect b,int a,int c){}
-        public void text(String s,int x,int y,TextStyle style){texts.add(s);lastTextColor=style.color;}
+        public void text(String s,int x,int y,TextStyle style){texts.add(s);lastTextColor=style.color;if(!clips.isEmpty())smallestTextClip=Math.min(smallestTextClip,clips.peek().height);}
         public int textWidth(String s,TextStyle t){return s.codePointCount(0,s.length())*6;}
         public int lineHeight(TextStyle t){return 12;}
         public void image(String id,Rect b){}

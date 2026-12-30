@@ -72,6 +72,8 @@ jobs:
       - name: Compile, test and package (Windows)
         if: runner.os == 'Windows'
         run: .\gradlew.bat clean build --no-daemon --stacktrace
+      - name: Verify packaged Fabric shared UI (Java 21)
+        run: python scripts/verify-ui-archive.py fabric build/libs
       - name: Publish test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -163,6 +165,8 @@ jobs:
         run: bash versions/forge-1.8.9/gradlew -p versions/forge-1.8.9 clean build --no-daemon --stacktrace
       - name: Stage only the remapped distributable
         run: mkdir -p versions/forge-1.8.9/build/preview && cp versions/forge-1.8.9/build/libs/spotify-mod-1.8.9-forge-$(sed -n "s/^mod_version=//p" gradle.properties).jar versions/forge-1.8.9/build/preview/
+      - name: Verify packaged Forge shared UI (Java 8)
+        run: python scripts/verify-ui-archive.py forge versions/forge-1.8.9/build/preview
       - name: Store preview JAR (not a release)
         if: success()
         uses: actions/upload-artifact@v4
@@ -215,8 +219,10 @@ jobs:
           path: forge-evidence
       - name: Install offline image comparison dependency
         run: python -m pip install Pillow==12.0.0
+      - name: Test evidence and archive verification tools
+        run: python scripts/test-ui-evidence.py
       - name: Check catalogue geometry and report normalized SSIM
-        run: python scripts/compare-ui-catalogue.py fabric-evidence forge-evidence
+        run: python scripts/compare-ui-catalogue.py fabric-evidence forge-evidence --require-production-screens
       - uses: actions/upload-artifact@v4
         if: always()
         with:
