@@ -120,7 +120,20 @@ public final class LegacyClientSmoke {
             down.invoke(host,b.x+b.width/2,b.y+b.height/2,0);
             up.invoke(host,b.x+b.width/2,b.y+b.height/2,0);
             require(suiClicks.get()==1,"SUI host click did not dispatch once");
-            mc.displayGuiScreen(null);
+            System.setProperty("spotify.ui.sharedPlayer","true");
+            mc.displayGuiScreen(SharedLegacyPlayerScreen.select(null));phase++;return;
+        }
+        if(phase==11){
+            require(mc.currentScreen instanceof SharedLegacyPlayerScreen,"shared player entry");
+            shot("sui-player");mc.displayGuiScreen(SharedLegacySettingsScreen.select(null));phase++;return;
+        }
+        if(phase==12){
+            require(mc.currentScreen instanceof SharedLegacySettingsScreen,"shared settings entry");
+            shot("sui-settings");mc.displayGuiScreen(new SharedLegacyHudScreen(null));phase++;return;
+        }
+        if(phase==13){
+            require(mc.currentScreen instanceof SharedLegacyHudScreen,"shared HUD entry");
+            shot("sui-hud");mc.displayGuiScreen(null);System.clearProperty("spotify.ui.sharedPlayer");SharedLegacyPlayerScreen.resetWorld();
             Files.write(mc.mcDataDir.toPath().resolve("fixture-pass.txt"),"PASS: actual Forge client, offline world, HUD presets and framebuffer HUD pixels in inventory, chat and pause; editor, settings and rooms opened\n".getBytes(StandardCharsets.UTF_8));
             done=true;mc.shutdown();
         }

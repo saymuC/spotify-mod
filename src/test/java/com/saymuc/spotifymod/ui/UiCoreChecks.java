@@ -9,6 +9,12 @@ import com.saymuc.spotifymod.ui.render.*;
 import com.saymuc.spotifymod.ui.theme.Theme;
 import com.saymuc.spotifymod.ui.screens.party.PartyScreen;
 import com.saymuc.spotifymod.ui.screens.party.PartyView;
+import com.saymuc.spotifymod.ui.screens.player.PlayerView;
+import com.saymuc.spotifymod.ui.screens.player.PlayerScreen;
+import com.saymuc.spotifymod.ui.screens.settings.SettingsView;
+import com.saymuc.spotifymod.ui.screens.settings.SettingsScreen;
+import com.saymuc.spotifymod.ui.screens.hud.HudAppearanceScreen;
+import com.saymuc.spotifymod.ui.screens.hud.HudAppearanceView;
 import java.util.*;
 
 /** Dependency-free deterministic checks, compiled with --release 8. */
@@ -23,7 +29,7 @@ public final class UiCoreChecks {
         catch (IllegalArgumentException expected) { checks++; }
     }
     public static void main(String[] args) {
-        layout(); caching(); input(); text(); render(); motion(); contrast(); range(); roundTwo(); party();
+        layout(); caching(); input(); text(); render(); motion(); contrast(); range(); roundTwo(); party(); keyboardForms(); sharedPlayer(); sharedSettings(); sharedHud();
         System.out.println("PASS: " + checks + " shared UI core assertions (Java 8 bytecode target)");
     }
     private static void layout() {
@@ -291,6 +297,143 @@ public final class UiCoreChecks {
             scene.render(new FakeBackend(),Theme.DEFAULT);
             check(partyButton(screen,"Sair")!=null,"visible leave at "+size[0]);
         }
+    }
+
+    private static void keyboardForms(){
+        PartyActions a=new PartyActions();PartyView.State st=new PartyView.State();st.available=st.ready=true;
+        PartyScreen screen=new PartyScreen(a,st);UiScene scene=new UiScene(screen);scene.resize(320,240,1);
+        Button create=partyButton(screen,"+ Criar sala");check(scene.focusNode(create)&&scene.enter(),"open create via keyboard");
+        eq("CREATE",screen.pageName());scene.render(new FakeBackend(),Theme.DEFAULT);
+        Toggle protection=find(screen,Toggle.class,t->true);ScrollColumn sc=find(screen,ScrollColumn.class,c->true);
+        check(protection.bounds().intersect(sc.bounds()).empty(),"PIN initially entirely clipped (review reproduction)");
+        check(scene.tab(false),"first tab");
+        for(int i=0;i<12&&!protection.focused();i++)check(scene.tab(false),"forward traversal");
+        check(protection.focused(),"offscreen protection reachable via Tab");
+        eq(protection.bounds(),protection.bounds().intersect(sc.bounds()));check(scene.enter()&&protection.checked(),"enable with Enter");
+        check(scene.tab(false),"PIN field next");
+        TextField pin=find(screen,TextField.class,f->f.focused());check(pin!=null,"PIN focused and visible");
+        eq(pin.bounds(),pin.bounds().intersect(sc.bounds()));
+        check(scene.paste("1234"),"keyboard PIN input");
+        check(scene.tab(true)&&protection.focused(),"Shift+Tab returns to protection");
+        check(scene.tab(true),"reverse traversal");check(partyButton(screen,"Permitir").focused(),"permission reached backwards");
+        for(int i=0;i<10&&!partyButton(screen,"Criar sala").focused();i++)check(scene.tab(false),"reach create");
+        check(scene.enter(),"submit");eq(PartyView.Action.CREATE,a.sent.get(0).action);eq("1234",a.sent.get(0).pin);
+        st.room=UUID.randomUUID();st.name="Teste";st.host=true;st.capacity=8;st.occupancy=1;st.response=a.response;screen.update(st);
+        check(scene.focusNode(partyButton(screen,"Config."))&&scene.enter(),"settings via keyboard");
+        scene.render(new FakeBackend(),Theme.DEFAULT);
+        Button clear=partyButton(screen,"Limpar fila");check(clear!=null,"settings destructive control exists");
+        for(int i=0;i<18&&!clear.focused();i++)check(scene.tab(false),"settings traversal");
+        check(clear.focused(),"settings bottom control reached");
+        check(scene.enter(),"open confirmation");eq("CONFIRM",screen.pageName());eq(1,a.sent.size());
+        scene.close();
+        // Nested scrolling and ordinary offscreen controls must not be confused.
+        ScrollColumn outer=new ScrollColumn(),inner=new ScrollColumn();Button target=new Button("target",Button.Kind.PRIMARY,()->{});
+        inner.append(new Label("padding",Label.Role.BODY),180);inner.append(target,24);
+        outer.append(new Label("padding",Label.Role.BODY),140);outer.append(inner,80);
+        UiScene nested=new UiScene(outer);nested.resize(200,90,1);check(nested.tab(false)&&target.focused(),"nested scroll reveal");
+        check(!target.bounds().intersect(inner.bounds()).intersect(outer.bounds()).empty(),"nested target visible");
+        target.setEnabled(false);check(!nested.tab(false),"disabled scroll target excluded");
+    }
+    private static final class PlayerActions implements PlayerView.Actions {
+        final List<java.util.function.Consumer<PlayerView.Result>> requests=new ArrayList<>();
+        int searches,libraries,playlists,picks,plays,suggestions,controls;
+        long lastSeek;
+        public void search(String q,java.util.function.Consumer<PlayerView.Result> c){searches++;requests.add(c);}
+        public void library(java.util.function.Consumer<PlayerView.Result> c){libraries++;requests.add(c);}
+        public void playlist(String id,java.util.function.Consumer<PlayerView.Result> c){playlists++;requests.add(c);}
+        public void pick(PlayerView.Item i,java.util.function.Consumer<Boolean> done){picks++;done.accept(true);}
+        public void playPlaylist(String id,boolean shuffle,java.util.function.Consumer<Boolean> done){plays++;done.accept(true);}
+        public boolean suggest(String input){suggestions++;return true;}
+        public void control(PlayerView.Control c,long value){controls++;if(c==PlayerView.Control.SEEK)lastSeek=value;}
+        public void login(){}public void rooms(){}public void settings(){}public void close(){}
+        void deliver(int index,PlayerView.Item... rows){requests.get(index).accept(new PlayerView.Result(Arrays.asList(rows),PlayerView.Status.SUCCESS));}
+    }
+    private static void activate(UiScene scene,UiNode node){check(node!=null&&scene.focusNode(node),"focus");check(scene.enter(),"Enter");}
+    private static Button button(UiNode root,String label){return find(root,Button.class,b->b.label().equals(label));}
+    private static void sharedPlayer(){
+        PlayerActions a=new PlayerActions();PlayerView.State state=new PlayerView.State();state.available=state.premium=true;state.duration=120000;
+        PlayerScreen screen=new PlayerScreen(a,state);UiScene scene=new UiScene(screen);scene.resize(640,360,1);
+        TextField search=find(screen,TextField.class,t->true);check(scene.focusNode(search)&&scene.paste("first")&&scene.enter(),"keyboard search");
+        eq(1,a.searches);check(screen.loading(),"loading");
+        activate(scene,button(screen,"Playlist"));eq("LIBRARY",screen.pageName());eq(1,a.libraries);
+        PlayerView.Item song=new PlayerView.Item("song","Fixture track","Fixture artist","cover",1000,false);
+        PlayerView.Item playlist=new PlayerView.Item("playlist","Favorite list","Fixture","playlist-cover",0,true);
+        a.deliver(0,song);check(screen.shownItems().isEmpty(),"stale search response ignored");
+        a.deliver(1,playlist);eq(1,screen.shownItems().size());
+        TextField filter=find(screen,TextField.class,t->true);check(scene.focusNode(filter)&&scene.paste("missing"),"local filter");
+        eq(0,screen.shownItems().size());eq(1,a.libraries);
+        check(scene.keyInput(UiKey.SELECT_ALL,false,true)&&scene.paste("favorite"),"filter case insensitive");
+        eq(1,screen.shownItems().size());scene.render(new FakeBackend(),Theme.DEFAULT);
+        activate(scene,button(screen,"Abrir"));eq("PLAYLIST",screen.pageName());
+        a.deliver(2,song);scene.render(new FakeBackend(),Theme.DEFAULT);
+        activate(scene,button(screen,"Tocar playlist"));eq(1,a.plays);activate(scene,button(screen,"Tocar"));eq(1,a.controls);
+        SeekBar bar=find(screen,SeekBar.class,b->true);check(scene.focusNode(bar)&&scene.keyInput(UiKey.END,false,false),"keyboard seek");eq(120000L,a.lastSeek);
+        Rect r=bar.bounds();scene.mouseDown(r.x+r.width/2,r.y+r.height/2,0);scene.mouseUp(r.x+r.width/2,r.y+r.height/2,0);check(Math.abs(a.lastSeek-60000)<1000,"pointer seek");
+        activate(scene,button(screen,"Voltar"));eq("LIBRARY",screen.pageName());a.deliver(3,playlist);
+        activate(scene,button(screen,"Voltar"));eq("SEARCH",screen.pageName());
+        eq("first",find(screen,TextField.class,t->true).value());
+        state.party=true;state.host=false;state.premium=false;screen.update(state);scene.render(new FakeBackend(),Theme.DEFAULT);
+        check(!button(screen,"Anterior").focusable()&&!button(screen,"Playlist").focusable(),"guest rights");
+        check(scene.focusNode(find(screen,TextField.class,t->true))&&scene.paste("fixture")&&scene.enter(),"guest suggestion");eq(1,a.suggestions);
+        activate(scene,button(screen,"Letras"));state.lyrics=Arrays.asList("Synthetic first line","Synthetic second line");state.lyricCursor=0;screen.update(state);
+        FakeBackend b=new FakeBackend();scene.render(b,Theme.DEFAULT);check(b.texts.contains("Synthetic first line"),"lyrics metadata");
+        state.premium=true;state.party=false;screen.update(state);scene.resize(320,240,1);
+        scene.render(new FakeBackend(),Theme.DEFAULT);check(button(screen,"Buscar")!=null,"compact player search");
+        activate(scene,button(screen,"Playlist"));check(screen.loading(),"new library request");
+        int cancelled=a.requests.size()-1;screen.suspend();a.deliver(cancelled,playlist);check(screen.shownItems().isEmpty(),"closed view ignores pending response");
+        screen.resume();check(a.requests.size()==cancelled+2,"library reloads through service on resume");
+        a.deliver(cancelled+1,playlist);eq(1,screen.shownItems().size());
+        screen.reset();eq("SEARCH",screen.pageName());check(screen.shownItems().isEmpty(),"world reset");
+        java.util.function.ToIntFunction<String> width=s->s.codePointCount(0,s.length())*6;
+        eq("😀…",com.saymuc.spotifymod.ui.typography.TextFlow.fit("😀🎵abc",12,width));
+        List<String> wrapped=com.saymuc.spotifymod.ui.typography.TextFlow.wrap("one two three four",24,3,width);
+        eq(3,wrapped.size());for(String line:wrapped)check(width.applyAsInt(line)<=24,"bounded lyric wrapping");
+
+    }
+    private static void sharedSettings(){
+        final SettingsView.State st=new SettingsView.State();st.available=true;st.device="Old";st.quality="Normal";st.format="Compacto";st.size="80%";
+        List<SettingsView.Action> calls=new ArrayList<>();
+        SettingsScreen screen=new SettingsScreen(new SettingsView.Actions(){
+            public SettingsView.State state(){return st;}
+            public void saveDevice(String value){st.device=value;}
+            public void action(SettingsView.Action a){calls.add(a);if(a==SettingsView.Action.LABELS)st.labels=!st.labels;}
+        });
+        UiScene scene=new UiScene(screen);scene.resize(320,240,1);
+        TextField name=find(screen,TextField.class,t->t.value().equals("Old"));check(scene.focusNode(name),"device accessible");
+        scene.keyInput(UiKey.SELECT_ALL,false,true);check(scene.paste("Fixture device"),"device draft");
+        Button labels=button(screen,"Rótulos das teclas: Não");activate(scene,labels);eq("Fixture device",st.device);check(st.labels,"toggle via shared action");
+        TextField filter=find(screen,TextField.class,t->t.value().isEmpty());check(scene.focusNode(filter)&&scene.paste("atalhos"),"settings search");
+        check(button(screen,"Qualidade: Normal")==null,"filter hides unrelated controls");
+        activate(scene,button(screen,"Atalhos / teclas"));eq(SettingsView.Action.KEYS,calls.get(calls.size()-1));
+    }
+
+    private static void sharedHud(){
+        HudAppearanceView.State st=new HudAppearanceView.State();
+        st.selected="original";st.name="Original";st.emoji="♪";st.palette="Menta";
+        st.profiles=Arrays.asList(new HudAppearanceView.Profile("original","Original","♪"));
+        final List<HudAppearanceView.Action> calls=new ArrayList<>();
+        final String[] deleted={null};final int[] previews={0};
+        HudAppearanceScreen root=new HudAppearanceScreen(new HudAppearanceView.Actions(){
+            public HudAppearanceView.State state(){return st;}
+            public String perform(HudAppearanceView.Action action,String value,String extra,double amount){
+                calls.add(action);switch(action){
+                    case PRESET:st.format=HudAppearanceView.Format.valueOf(value);break;
+                    case SCALE:st.scale+=amount;break;
+                    case DELETE:deleted[0]=value;break;
+                    case RENAME:st.name=value;st.emoji=extra;break;
+                    default:break;
+                }return "";
+            }
+            public void preview(UiRenderBackend backend,Rect area){check(!area.empty(),"preview area");previews[0]++;}
+        });
+        UiScene scene=new UiScene(root);scene.resize(320,240,1);scene.render(new FakeBackend(),Theme.DEFAULT);
+        activate(scene,button(root,"Faixa"));eq(HudAppearanceView.Format.WIDE,st.format);
+        activate(scene,button(root,"+"));check(st.scale>.8,"size increments");
+        activate(scene,button(root,"Excluir perfil"));check(deleted[0]==null,"must confirm deletion");
+        activate(scene,button(root,"Cancelar"));check(deleted[0]==null,"cancel keeps profile");
+        activate(scene,button(root,"Excluir perfil"));activate(scene,button(root,"Confirmar exclusão"));eq("original",deleted[0]);
+        activate(scene,button(root,"Copiar JSON"));eq(HudAppearanceView.Action.COPY,calls.get(calls.size()-1));
+        scene.render(new FakeBackend(),Theme.DEFAULT);check(previews[0]>0,"preview drawn");
     }
 
     private static final class FakeBackend implements UiRenderBackend {

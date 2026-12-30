@@ -77,13 +77,22 @@ public abstract class UiNode {
         } finally { backend.popClip(); }
     }
     protected abstract void draw(UiRenderBackend backend, Theme theme);
+    /** Internal sub-clips (e.g. text carets) must not escape a scrolled ancestor. */
+    protected final Rect clipToAncestors(Rect area){
+        for(UiNode node=this;node!=null;node=node.parent)area=area.intersect(node.bounds);
+        return area;
+    }
     public void pointerDown(double x,double y) { }
     public boolean paste(String text) { return false; }
     public String selectionForClipboard() { return null; }
     public boolean cutSelection() { return false; }
     public boolean scroll(double rows) { return false; }
+    /** Scroll containers can reveal a retained descendant before keyboard focus is assigned. */
+    public boolean canRevealDescendant() { return false; }
+    public void revealDescendant(UiNode descendant) { }
     public boolean focusable() { return false; }
     public void activate() { }
+    public void pointerActivate(){activate();}
     public boolean textInput(int codePoint) { return false; }
     public boolean keyInput(int key, boolean shift, boolean control) { return false; }
 

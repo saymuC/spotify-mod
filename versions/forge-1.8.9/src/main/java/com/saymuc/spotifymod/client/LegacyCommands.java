@@ -19,8 +19,8 @@ final class LegacyCommands extends CommandBase {
         Minecraft mc=Minecraft.getMinecraft();SpotifyService service=ForgeSpotifyMod.service();
         switch(args[0]){
             case "login":ForgeSpotifyMod.openNextTick(()->{var screen=new LegacyPlayerScreen(null);mc.displayGuiScreen(screen);screen.login(false);});break;
-            case "ui":ForgeSpotifyMod.openNextTick(()->mc.displayGuiScreen(new LegacyPlayerScreen(null)));break;
-            case "settings":ForgeSpotifyMod.openNextTick(()->mc.displayGuiScreen(new LegacySettingsScreen(null)));break;
+            case "ui":ForgeSpotifyMod.openNextTick(()->mc.displayGuiScreen(SharedLegacyPlayerScreen.select(null)));break;
+            case "settings":ForgeSpotifyMod.openNextTick(()->mc.displayGuiScreen(SharedLegacySettingsScreen.select(null)));break;
             case "rooms":ForgeSpotifyMod.openNextTick(()->PartyClient.get().open(null));break;
             case "hud":requireAllowed(service);ForgeSpotifyMod.prefs().update(p->p.withHud(!p.hudEnabled()));break;
             case "play":

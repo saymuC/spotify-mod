@@ -177,7 +177,7 @@ final class ClassicMusicRoomsScreen extends Screen {
         if(!host&&tab==Tab.REQUESTS)tab=Tab.QUEUE;
         int top=y+34;queueX=wide?x+153:x+8;
         if(host)button("⚙",x+w-52,y+5,23,18,()->{changePin=false;page(Page.SETTINGS);});
-        button("Abrir player",x+8,y+h-25,83,19,()->minecraft.setScreen(SpotifyScreen.forWorld()));
+        button("Abrir player",x+8,y+h-25,83,19,()->minecraft.setScreen(SharedMusicPlayerScreen.forWorld()));
         button("+ Faixa",x+95,y+h-25,58,19,()->page(Page.SUGGEST)).active=host||r.permission()!=Permission.DENY;
         button("Sair",x+w-61,y+h-25,54,19,()->page(Page.LEAVE));
         button("Salas",x+156,y+h-25,48,19,()->page(Page.BROWSE));
