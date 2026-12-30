@@ -18,6 +18,7 @@ public final class Button extends UiNode {
         this.label = Objects.requireNonNull(label); this.kind = Objects.requireNonNull(kind);
         this.action = Objects.requireNonNull(action);
     }
+    public String label(){return label;}
     public void setLabel(String label) { this.label = Objects.requireNonNull(label); }
     public void setLoading(boolean value) { loading = value; }
     public void setSelected(boolean value) { selected = value; }

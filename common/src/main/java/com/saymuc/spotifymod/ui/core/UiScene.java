@@ -134,6 +134,7 @@ public final class UiScene {
         for(int i=children.size()-1;i>=0;i--) if(scroll(children.get(i),x,y,rows)) return true;
         return n.scroll(rows);
     }
+    public boolean typing(){return prepare()&&focus instanceof com.saymuc.spotifymod.ui.components.TextField;}
     public void close() {
         cancelCapture(); setHover(null); setFocus(null); closed = true;
     }

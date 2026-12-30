@@ -16,12 +16,14 @@ import java.io.IOException;
 import java.util.Collections;
 
 /** Legacy host with the same logical scene and lifecycle as Fabric. */
-public final class ForgeUiHost extends GuiScreen {
+public class ForgeUiHost extends GuiScreen {
     private final GuiScreen parent;
     private final UiNode root;
     private final Theme theme;
     private final double scale;
     private UiScene scene;
+    public boolean typing(){return scene!=null&&scene.typing();}
+    public UiNode root(){return root;}
     private ResourceLocation atlas;
     private char highSurrogate;
     public ForgeUiHost(GuiScreen parent,UiNode root,Theme theme,double scale){
@@ -35,10 +37,11 @@ public final class ForgeUiHost extends GuiScreen {
         Keyboard.enableRepeatEvents(true);
         scene.resize(width,height,scale);
     }
+    protected java.util.Map<String,ResourceLocation> images(){return Collections.emptyMap();}
     @Override public void drawScreen(int x,int y,float partialTicks){
         if(scene==null||atlas==null)return;
         scene.mouseMove(x,y);
-        try(ForgeUiBackend backend=new ForgeUiBackend(mc,atlas,Collections.emptyMap())){scene.render(backend,theme);}
+        try(ForgeUiBackend backend=new ForgeUiBackend(mc,atlas,images())){scene.render(backend,theme);}
     }
     @Override protected void mouseClicked(int x,int y,int b){if(scene!=null)scene.mouseDown(x,y,b);}
     @Override protected void mouseReleased(int x,int y,int b){if(scene!=null)scene.mouseUp(x,y,b);}
