@@ -49,6 +49,7 @@ Comandos de uso comum:
 /spotify settings
 /spotify hud
 /spotify report
+/spotify updates
 ```
 
 ## Interface e preferências
@@ -57,7 +58,7 @@ Comandos de uso comum:
 - HUD de posição unificada, quatro formatos predefinidos (Compacto, Faixa, Card e Simples), tamanhos e formatos personalizados, edição por elemento, perfis, cores HEX/RGB e importação/exportação de aparência em JSON.
 - O HUD respeita F1; os overlays dos menus e chat usam a mesma âncora. Controle de áudio e renderização têm recursos limitados e caches temporários, com limpeza ao desconectar.
 - Preferências e credenciais ficam em `config/spotify-mod/`. Não compartilhe a pasta nem o arquivo de credenciais; exporte apenas perfis de aparência. Nome do dispositivo e qualidade de áudio se aplicam na próxima conexão.
-- As salas usam a UI compartilhada por padrão; `-Dspotify.ui.classicRooms=true` restaura as telas clássicas. O player, configurações, editor HUD, atalhos e autorização compartilhados permanecem opt-in via `-Dspotify.ui.sharedPlayer=true`. Consulte o [progresso da UI](docs/ui/README.md). Paridade visual e desempenho em hardware real ainda precisam de aceitação.
+- As salas usam a UI compartilhada por padrão, com o estilo do player clássico (paleta, botões compactos e disposição de conteúdos). Quando o player compartilhado é ativado, as salas adotam o mesmo tema moderno; `-Dspotify.ui.classicRooms=true` restaura as telas clássicas. O player, configurações, editor HUD, atalhos e autorização compartilhados permanecem opt-in via `-Dspotify.ui.sharedPlayer=true`. Consulte o [progresso da UI](docs/ui/README.md). Paridade visual e desempenho em hardware real ainda precisam de aceitação.
 
 ## Salas de música
 
@@ -68,6 +69,10 @@ O protocolo de salas é v6: mantenha clientes e coordenador compatíveis. O serv
 A sincronização compartilha metadados e estado, não garante que todos os ouvintes tenham acesso ao áudio. Cada cliente precisa de uma fonte autorizada; não é necessário compartilhar credenciais. Não use o mod para contornar restrições de acesso ou direitos de terceiros.
 
 O cliente depende de APIs não oficiais que podem mudar ou ficar indisponíveis. Use por sua própria conta e risco, observando os termos aplicáveis.
+
+## Atualizações do mod
+
+As duas versões verificam periodicamente um catálogo público de versões do projeto, sem login Spotify e sem bloquear o jogo. Quando há uma versão mais recente compatível, aparece um aviso; abra **Verificar atualizações** nas configurações ou use `/spotify updates`. Os links oficiais de Modrinth, CurseForge e GitHub aparecem apenas quando cadastrados para uma publicação real. Nenhum JAR é baixado ou instalado pelo mod. O catálogo ainda está desativado porque a publicação nas lojas não foi iniciada. Veja [distribuição e notificações](docs/multiversion.md#notificações-de-novas-versões).
 
 ## Reportar um problema
 
@@ -111,7 +116,7 @@ O CI executa builds, verificações de arquivos/bytecode, testes e fixtures grá
 
 | Diretório | Responsabilidade |
 |---|---|
-| `common/src/main/java` | Serviço Spotify, preferências, HUD, UI compartilhada, protocolo de salas e relatórios |
+| `common/src/main/java` | Serviço Spotify, preferências, HUD, UI compartilhada, protocolo de salas, relatórios e notificações de versões |
 | `src/main/java` | Adaptador Fabric |
 | `versions/forge-1.8.9` | Adaptador Forge e empacotamento legado |
 | `src/relay/java` | Coordenador das salas e encaminhamento seguro de relatórios |

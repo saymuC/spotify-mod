@@ -30,16 +30,20 @@ public final class Button extends UiNode {
     @Override protected void draw(UiRenderBackend backend, Theme theme) {
         Rect b = bounds();
         boolean active = focusable();
-        int color = !active ? theme.surface : kind == Kind.PRIMARY ? theme.accent :
+        int color = !active ? theme.surface : kind == Kind.PRIMARY ? theme.primaryButton :
                 kind == Kind.DANGER ? theme.danger : theme.elevated;
         if (active && pressed()) color = shade(color, kind == Kind.DANGER ? .90 : .80);
         else if (active && hovered()) color = shade(color, kind == Kind.DANGER ? .95 : .90);
         if (focused() || selected) {
-            backend.roundedRect(b, Theme.RADIUS, focused() || kind == Kind.PRIMARY ? theme.primary : theme.accent);
+            backend.roundedRect(b, theme.radius, focused() || kind == Kind.PRIMARY ? theme.primary : theme.accent);
             b = b.inset(2);
         }
-        backend.roundedRect(b, Theme.RADIUS, color);
-        TextStyle style = !active ? theme.muted : kind == Kind.SECONDARY ? theme.body : theme.onAccent;
+        if(theme.radius!=Theme.RADIUS){
+            backend.roundedRect(b,theme.radius,theme.border);
+            b=b.inset(1);
+        }
+        backend.roundedRect(b, theme.radius, color);
+        TextStyle style = !active ? theme.muted : kind == Kind.SECONDARY ? theme.body : kind == Kind.PRIMARY ? theme.primaryButtonText : theme.dangerButtonText;
         String text = loading ? "…" : label;
         int available=Math.max(0,b.width-4);
         if(!text.equals(measuredLabel)||available!=measuredWidth||style!=measuredStyle){

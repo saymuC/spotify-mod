@@ -96,3 +96,31 @@ their IDs), configure scoped Actions secrets and a protected publishing environm
 version tag/approved release and successful per-target CI, and upload exactly the remapped
 JAR, dependencies metadata, changelog and checksums. Keep the preview alpha until certified.
 Never upload from pull requests; never publish unsupported versions or expose keys.
+
+
+## Notificações de novas versões
+
+O cliente consulta o arquivo público `distribution/updates.json` na branch `main` do repositório oficial via HTTPS, sem redirecionamento, credenciais, identificadores do jogador ou dependência do coordenador. A consulta ocorre em background ao entrar em um mundo, repete após seis horas (30 minutos após falha) e pode ser solicitada manualmente a cada 30 segundos. Cada nova versão é anunciada uma vez por execução do jogo. Uma resposta ausente, inválida ou incompatível não impede jogar. A tela mostra a situação, a versão instalada e os links disponíveis; não baixa, executa ou substitui arquivos. Para desabilitar as consultas (inclusive em fixtures offline), use `-Dspotify.update.offline=true` nos argumentos JVM.
+
+O catálogo começa desativado (`enabled: false`, lista vazia). Depois que os JARs oficiais forem aprovados e **efetivamente publicados**, uma PR de publicação deve habilitar o catálogo e adicionar as entradas correspondentes. Exemplo de estrutura (versões e slugs são apenas ilustrativos):
+
+```json
+{
+  "schema": 1,
+  "enabled": true,
+  "releases": [
+    {
+      "target": "fabric-1.21.11",
+      "channel": "release",
+      "version": "0.2.0",
+      "links": {
+        "modrinth": "https://modrinth.com/mod/EXEMPLO",
+        "curseforge": "https://www.curseforge.com/minecraft/mc-mods/EXEMPLO",
+        "github": "https://github.com/saymuC/spotify-mod/releases/tag/v0.2.0"
+      }
+    }
+  ]
+}
+```
+
+Use `forge-1.8.9` com canal `alpha` para Forge enquanto a distribuição for preview. Os canais/targets são isolados. Use o **mod_version** numérico MAJOR.MINOR.PATCH, não o número de versão da loja com sufixo de target (ex.: `0.2.0+forge-1.8.9`). Inclua somente links reais dos projetos publicados (pode omitir uma loja); não inclua tokens nem URLs de download. Valide com `python scripts/check-update-manifest.py`; o CI verifica também o leitor em Java. Não habilite antes de confirmar que a versão correspondente está acessível na loja. A automação de publicação permanece desabilitada e separada da notificação.

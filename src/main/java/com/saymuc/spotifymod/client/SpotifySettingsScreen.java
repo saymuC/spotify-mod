@@ -23,7 +23,7 @@ final class SpotifySettingsScreen extends Screen {
     @Override protected void init() {
         int w = Math.min(310, width - 16);
         int x = (width - w) / 2, half = (w - 4) / 2;
-        int y = Math.max(27, (height - 198) / 2);
+        int y = Math.max(22, (height - 220) / 2);
         device = new EditBox(font, x, y + 10, w, 20, Component.literal("Nome do dispositivo"));
         device.setMaxLength(64);
         device.setValue(editingName);
@@ -63,8 +63,9 @@ final class SpotifySettingsScreen extends Screen {
             store.update(p->p.withShortcutLabels(!p.shortcutLabelsEnabled()));refresh();
         }).bounds(x+half+4,y+130,w-half-4,20).build());
         addRenderableWidget(Button.builder(Component.literal("Salvar e voltar"), b -> onClose())
-                .bounds(x+half+4,y+154,w-half-4,20).build());
+                .bounds(x,y+178,w,20).build());
         addRenderableWidget(Button.builder(Component.literal("Reportar erro"),b->{saveName();minecraft.setScreen(new MusicReportScreen(this));}).bounds(x,y+154,half,20).build());
+        addRenderableWidget(Button.builder(Component.literal("Verificar atualizações"),b->{saveName();minecraft.setScreen(new MusicUpdatesScreen(this));}).bounds(x+half+4,y+154,w-half-4,20).build());
         refresh();
     }
 
@@ -111,10 +112,10 @@ final class SpotifySettingsScreen extends Screen {
         g.fill(0, 0, width, height, 0xF01A2228);
         g.drawCenteredString(font, title, width / 2, 9, 0xFFF5F7F8);
         int x = (width - Math.min(310, width - 16)) / 2;
-        int y = Math.max(27, (height - 198) / 2);
+        int y = Math.max(22, (height - 220) / 2);
         g.drawString(font, "Nome do dispositivo (próxima conexão)", x, y, 0xFFB6C4C8, false);
         super.render(g, mouseX, mouseY, partialTick);
-        if (y + 178 < height - 8)
-            g.drawCenteredString(font, "Nome e qualidade aplicados ao reconectar.", width / 2, y + 178, 0xFFB6C4C8);
+        if (y + 202 < height - 8)
+            g.drawCenteredString(font, "Nome e qualidade aplicados ao reconectar.", width / 2, y + 202, 0xFFB6C4C8);
     }
 }

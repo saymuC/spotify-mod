@@ -37,6 +37,7 @@ public final class LegacyClientSmoke {
     private com.saymuc.spotifymod.ui.render.FrameProbe probe;
     private static final int HUD_ACCENT=0x65D6A4;
     @Mod.EventHandler public void init(FMLInitializationEvent event){
+        System.setProperty("spotify.update.offline","true");
         mc=Minecraft.getMinecraft();
         FMLCommonHandler.instance().bus().register(this);
     }
