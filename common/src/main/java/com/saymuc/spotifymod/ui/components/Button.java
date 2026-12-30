@@ -28,10 +28,10 @@ public final class Button extends UiNode {
         boolean active = focusable();
         int color = !active ? theme.surface : kind == Kind.PRIMARY ? theme.accent :
                 kind == Kind.DANGER ? theme.danger : theme.elevated;
-        if (active && pressed()) color = shade(color, .80);
-        else if (active && hovered()) color = shade(color, .90);
+        if (active && pressed()) color = shade(color, kind == Kind.DANGER ? .90 : .80);
+        else if (active && hovered()) color = shade(color, kind == Kind.DANGER ? .95 : .90);
         if (focused() || selected) {
-            backend.roundedRect(b, Theme.RADIUS, selected ? theme.accent : theme.primary);
+            backend.roundedRect(b, Theme.RADIUS, focused() || kind == Kind.PRIMARY ? theme.primary : theme.accent);
             b = b.inset(2);
         }
         backend.roundedRect(b, Theme.RADIUS, color);

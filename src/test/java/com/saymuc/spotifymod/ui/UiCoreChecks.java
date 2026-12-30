@@ -21,7 +21,7 @@ public final class UiCoreChecks {
         catch (IllegalArgumentException expected) { checks++; }
     }
     public static void main(String[] args) {
-        layout(); input(); text(); render(); motion(); contrast(); range();
+        layout(); caching(); input(); text(); render(); motion(); contrast(); range();
         System.out.println("PASS: " + checks + " shared UI core assertions (Java 8 bytecode target)");
     }
     private static void layout() {
@@ -47,6 +47,27 @@ public final class UiCoreChecks {
         eq(Viewport.Breakpoint.COMPACT,new Viewport(479,300,1).breakpoint());
         eq(Viewport.Breakpoint.INTERMEDIATE,new Viewport(480,300,1).breakpoint());
         eq(Viewport.Breakpoint.WIDE,new Viewport(760,300,1).breakpoint());
+    }
+    private static void caching() {
+        final int[] counts={0,0};
+        UiNode child=new UiNode() {
+            protected void layoutChildren(){counts[0]++;}
+            protected void draw(UiRenderBackend b,Theme t){}
+        };
+        UiNode sibling=new UiNode() {
+            protected void layoutChildren(){counts[1]++;}
+            protected void draw(UiRenderBackend b,Theme t){}
+        };
+        Flex root=new Flex(true,0,0); root.add(child); root.add(sibling);
+        UiScene scene=new UiScene(root);
+        scene.resize(200,100,1);
+        FakeBackend backend=new FakeBackend();
+        for(int i=0;i<100;i++) scene.render(backend,Theme.DEFAULT);
+        eq(1,counts[0]); eq(1,counts[1]);
+        child.invalidateLayout(); scene.render(backend,Theme.DEFAULT);
+        eq(2,counts[0]); eq(1,counts[1]);
+        scene.resize(300,100,1);
+        eq(3,counts[0]); eq(2,counts[1]);
     }
     private static void input() {
         int[] count={0,0};
@@ -110,6 +131,18 @@ public final class UiCoreChecks {
                 check(ratio(t.primary,bg)>=4.5,"primary contrast"); check(ratio(t.secondary,bg)>=4.5,"secondary contrast");
             }
             check(ratio(t.background,t.accent)>=4.5,"accent label");
+            for(Button.Kind kind : Button.Kind.values()) {
+                Button button=new Button("action",kind,()->{});
+                UiScene scene=new UiScene(button); scene.resize(100,32,1);
+                FakeBackend backend=new FakeBackend();
+                for (int state=0;state<4;state++) {
+                    if(state==1)scene.mouseMove(5,5);
+                    if(state==2)scene.mouseDown(5,5,0);
+                    if(state==3){scene.mouseUp(5,5,0);button.setEnabled(false);}
+                    scene.render(backend,t);
+                    check(ratio(backend.lastTextColor,backend.lastFill)>=4.5,"button contrast " + kind + " state " + state);
+                }
+            }
         }
     }
     private static double ratio(int a,int b){double x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
@@ -124,7 +157,7 @@ public final class UiCoreChecks {
         eq(0,new VirtualRange(5,30,0,90).endExclusive);
     }
     private static final class FakeBackend implements UiRenderBackend {
-        int depth;
+        int depth, lastTextColor, lastFill;
         final Deque<Rect> clips=new ArrayDeque<>();
         final List<String> texts=new ArrayList<>();
         public void pushTransform(){depth++;}
@@ -132,9 +165,9 @@ public final class UiCoreChecks {
         public void translate(float x,float y){}
         public void scale(float scale){}
         public void rect(Rect b,int c){}
-        public void roundedRect(Rect b,int r,int c){}
+        public void roundedRect(Rect b,int r,int c){lastFill=c;}
         public void gradient(Rect b,int a,int c){}
-        public void text(String s,int x,int y,TextStyle style){texts.add(s);}
+        public void text(String s,int x,int y,TextStyle style){texts.add(s);lastTextColor=style.color;}
         public int textWidth(String s,TextStyle t){return s.codePointCount(0,s.length())*6;}
         public int lineHeight(TextStyle t){return 12;}
         public void image(String id,Rect b){}

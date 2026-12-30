@@ -30,8 +30,11 @@ def main():
     parser.add_argument("head")
     args = parser.parse_args()
     # --no-renames reports both old and new paths, including protected file deletes.
+    merge_base = subprocess.check_output(
+        ["git", "merge-base", args.base, args.head], cwd=ROOT
+    ).decode().strip()
     diff = subprocess.check_output(
-        ["git", "diff", "--no-renames", "--name-only", "-z", args.base, args.head],
+        ["git", "diff", "--no-renames", "--name-only", "-z", merge_base, args.head],
         cwd=ROOT,
     )
     violations = [f"Out-of-scope file: {p}" for p in diff.decode().split("\0") if p and not allowed(p)]
