@@ -17,7 +17,7 @@ final class LegacyRoomsScreen extends ForgeUiHost {
         ()->Minecraft.getMinecraft().displayGuiScreen(SharedLegacyPlayerScreen.select(Minecraft.getMinecraft().currentScreen)),
         ()->Minecraft.getMinecraft().displayGuiScreen(parent),uri->{try{java.awt.Desktop.getDesktop().browse(uri);}catch(Exception e){throw new IllegalStateException(e);}}));}
     private LegacyRoomsScreen(GuiScreen parent,PartyUiBinding binding){this(parent,binding,new PartyScreen(binding,binding.state()));}
-    private LegacyRoomsScreen(GuiScreen parent,PartyUiBinding binding,PartyScreen view){super(parent,view,Theme.DEFAULT,1);this.binding=binding;this.view=view;}
+    private LegacyRoomsScreen(GuiScreen parent,PartyUiBinding binding,PartyScreen view){super(parent,view,Theme.playerMenu(),1);this.binding=binding;this.view=view;}
     void changed(){view.update(binding.state());}
     @Override public void updateScreen(){changed();textures.clear();for(String key:binding.imageKeys()){ResourceLocation id=ForgeCovers.get(key);if(id!=null)textures.put(key,id);}}
     @Override protected Map<String,ResourceLocation> images(){return textures;}

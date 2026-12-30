@@ -34,7 +34,7 @@ public final class SettingsScreen extends UiNode {
         append(Action.POSITION,"Posicionar HUD arrastar redimensionar");
         append(Action.PROFILES,"Perfis JSON importar exportar");
         form.append(keys,24);append(Action.KEYS,"Atalhos / teclas conflitos");
-        form.append(support,24);append(Action.REPORT,"Reportar erro logs suporte diagnóstico");
+        form.append(support,24);append(Action.REPORT,"Reportar erro logs suporte diagnóstico");append(Action.UPDATES,"Atualizações versão Modrinth CurseForge");
         add(form);
         close=new Button("Salvar e voltar",Button.Kind.PRIMARY,()->invoke(Action.CLOSE));add(close);update();
     }
@@ -42,7 +42,7 @@ public final class SettingsScreen extends UiNode {
         terms.put(action,term);Button button=new Button(term,Button.Kind.SECONDARY,()->invoke(action));controls.put(action,button);form.append(button,28);
     }
     private void invoke(Action action){
-        if(action!=Action.QUALITY&&action!=Action.RECONNECT&&action!=Action.KEYS&&action!=Action.CLOSE&&action!=Action.REPORT&&!state.available)return;
+        if(action!=Action.QUALITY&&action!=Action.RECONNECT&&action!=Action.KEYS&&action!=Action.CLOSE&&action!=Action.REPORT&&action!=Action.UPDATES&&!state.available)return;
         save();actions.action(action);update();
     }
     public void save(){actions.saveDevice(draft);draft=actions.state().device;if(!device.value().equals(draft))device.setValue(draft);}
@@ -61,7 +61,8 @@ public final class SettingsScreen extends UiNode {
         controls.get(Action.PROFILES).setLabel("Perfis");
         controls.get(Action.KEYS).setLabel("Atalhos / teclas");
         controls.get(Action.REPORT).setLabel("Reportar erro");
-        for(Map.Entry<Action,Button> e:controls.entrySet())e.getValue().setEnabled(state.available||e.getKey()==Action.QUALITY||e.getKey()==Action.RECONNECT||e.getKey()==Action.KEYS||e.getKey()==Action.REPORT);
+        controls.get(Action.UPDATES).setLabel("Verificar atualizações");
+        for(Map.Entry<Action,Button> e:controls.entrySet())e.getValue().setEnabled(state.available||e.getKey()==Action.QUALITY||e.getKey()==Action.RECONNECT||e.getKey()==Action.KEYS||e.getKey()==Action.REPORT||e.getKey()==Action.UPDATES);
     }
     private static String on(boolean b){return b?"Sim":"Não";}
     private void filter(){
@@ -71,7 +72,7 @@ public final class SettingsScreen extends UiNode {
         for(Map.Entry<Action,Button> e:controls.entrySet()){
             boolean visible=(terms.get(e.getKey())+" "+e.getValue().label()).toLowerCase(Locale.ROOT).contains(q);
             e.getValue().setVisible(visible);
-            if(visible)switch(e.getKey()){case QUALITY:case RECONNECT:a=true;break;case KEYS:k=true;break;case REPORT:s=true;break;default:h=true;}
+            if(visible)switch(e.getKey()){case QUALITY:case RECONNECT:a=true;break;case KEYS:k=true;break;case REPORT:case UPDATES:s=true;break;default:h=true;}
         }
         audio.setVisible(a);hud.setVisible(h);keys.setVisible(k);support.setVisible(s);
     }

@@ -19,8 +19,8 @@ public final class Toggle extends UiNode {
     @Override public void activate(){if(enabled()){checked=!checked;changed.accept(checked);}}
     @Override protected void draw(UiRenderBackend b,Theme t){
         Rect r=bounds().inset(4);
-        if(focused())b.roundedRect(bounds(),Theme.RADIUS,t.primary);
-        b.roundedRect(bounds().inset(focused()?2:0),Theme.RADIUS,t.surface);
+        if(focused())b.roundedRect(bounds(),t.radius,t.primary);
+        b.roundedRect(bounds().inset(focused()?2:0),t.radius,t.surface);
         int size=Math.min(18,Math.min(r.height,r.width)),y=r.y+(r.height-size)/2;
         b.roundedRect(new Rect(r.x,y,size,size),4,checked?t.accent:t.border);
         if(checked)b.text("✓",r.x+2,y,t.onAccent);

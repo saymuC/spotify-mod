@@ -139,7 +139,7 @@ public final class UiCoreChecks {
         t.target(0,275,100,Transition.Motion.OFF); eq(0.0,t.value(275));
     }
     private static void contrast() {
-        for(Theme t:new Theme[]{Theme.DEFAULT,Theme.HIGH_CONTRAST}) {
+        for(Theme t:new Theme[]{Theme.DEFAULT,Theme.HIGH_CONTRAST,Theme.CLASSIC_MENU}) {
             for(int bg:new int[]{t.background,t.surface,t.elevated}) {
                 check(ratio(t.primary,bg)>=4.5,"primary contrast"); check(ratio(t.secondary,bg)>=4.5,"secondary contrast");
             }
@@ -295,7 +295,13 @@ public final class UiCoreChecks {
         for(int[] size:new int[][]{{320,240},{427,240},{640,360},{1280,720}}){
             st.available=true;st.room=publicRoom;st.host=true;screen.update(st);scene.resize(size[0],size[1],1);
             scene.render(new FakeBackend(),Theme.DEFAULT);
-            check(partyButton(screen,"Sair")!=null,"visible leave at "+size[0]);
+            for(Theme theme:new Theme[]{Theme.DEFAULT,Theme.CLASSIC_MENU}){
+                scene.render(new FakeBackend(),theme);
+                for(String control:new String[]{"Sair","Salas","Abrir player","+ Faixa","Anterior","Próxima","Posição","Config.","Convidar","Fila (1)","Pessoas (0)","Pedidos (0)"}){
+                    Button b=partyButton(screen,control);check(b!=null&&b.focusable(),"available "+control+" at "+size[0]);
+                    check(!b.bounds().empty()&&b.bounds().equals(b.bounds().intersect(screen.bounds())), "visible "+control+" at "+size[0]);
+                }
+            }
         }
     }
 
@@ -408,7 +414,10 @@ public final class UiCoreChecks {
         st.available=false;screen.update();
         check(scene.focusNode(filter), "search accessible without login");
         scene.keyInput(UiKey.SELECT_ALL,false,true);scene.paste("reportar");
-        activate(scene,button(screen,"Reportar erro"));eq(SettingsView.Action.REPORT,calls.get(calls.size()-1));scene.close();
+        activate(scene,button(screen,"Reportar erro"));eq(SettingsView.Action.REPORT,calls.get(calls.size()-1));
+        check(scene.focusNode(filter),"update search available without login");
+        scene.keyInput(UiKey.SELECT_ALL,false,true);scene.paste("atualizações");
+        activate(scene,button(screen,"Verificar atualizações"));eq(SettingsView.Action.UPDATES,calls.get(calls.size()-1));scene.close();
     }
 
     private static void sharedHud(){

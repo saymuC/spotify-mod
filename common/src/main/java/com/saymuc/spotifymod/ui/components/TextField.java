@@ -114,8 +114,8 @@ public final class TextField extends UiNode {
     @Override protected void draw(UiRenderBackend backend, Theme theme) {
         renderedStyle=theme.body;
         Rect b = bounds();
-        backend.roundedRect(b, Theme.RADIUS, focused() ? theme.primary : theme.border);
-        backend.roundedRect(b.inset(1), Theme.RADIUS, theme.surface);
+        backend.roundedRect(b, theme.radius, focused() ? theme.primary : theme.border);
+        backend.roundedRect(b.inset(1), theme.radius, theme.surface);
         Rect inner = inner(b);
         if (inner.empty()) return;
         String text = display(value);

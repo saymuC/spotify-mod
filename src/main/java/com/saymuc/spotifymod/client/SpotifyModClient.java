@@ -38,7 +38,7 @@ public class SpotifyModClient implements ClientModInitializer {
 			spotify.tick();
             PartyClient.get().tick();
             showConnectionNotice(client);
-            if(client.player!=null&&client.level!=null)ErrorReportClient.notice();
+            if(client.player!=null&&client.level!=null){ErrorReportClient.notice();if(!(client.screen instanceof net.minecraft.client.gui.screens.LevelLoadingScreen))UpdateClient.tick();}
 			SpotifyKeys.tick(client, spotify, preferences);
 			if (MiniPlayers.needsCover(client, spotify, preferences.get())) spotify.ensureCover();
 			if (MiniPlayers.needsLyrics(client, spotify, preferences.get())) spotify.ensureLyrics();
@@ -75,6 +75,10 @@ public class SpotifyModClient implements ClientModInitializer {
 							Minecraft.getInstance().setScreen(SharedMusicSettingsScreen.select(null));
 							return 1;
 						}))
+                        .then(ClientCommandManager.literal("updates").executes(ctx -> {
+                            Minecraft.getInstance().setScreen(new MusicUpdatesScreen(null));
+                            return 1;
+                        }))
                         .then(ClientCommandManager.literal("report").executes(ctx -> {
                             Minecraft.getInstance().setScreen(new MusicReportScreen(null));
                             return 1;

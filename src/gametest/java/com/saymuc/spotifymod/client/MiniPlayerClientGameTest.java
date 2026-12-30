@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class MiniPlayerClientGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
+        System.setProperty("spotify.update.offline","true");
         var store = SpotifyModClient.preferences();
         var original = store.get();
         // A small render distance makes the flat CI world deterministic on slower software GL runners.

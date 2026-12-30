@@ -18,7 +18,7 @@ final class MusicRoomsScreen extends FabricUiHost {
     MusicRoomsScreen(Screen parent){this(parent,new PartyUiBinding(()->Minecraft.getInstance().setScreen(SharedMusicPlayerScreen.forWorld()),
         ()->close(parent),uri->net.minecraft.util.Util.getPlatform().openUri(uri)));}
     private MusicRoomsScreen(Screen parent,PartyUiBinding binding){this(parent,binding,new PartyScreen(binding,binding.state()));}
-    private MusicRoomsScreen(Screen parent,PartyUiBinding binding,PartyScreen view){super(parent,view,Theme.DEFAULT,1);this.binding=binding;this.view=view;}
+    private MusicRoomsScreen(Screen parent,PartyUiBinding binding,PartyScreen view){super(parent,view,Theme.playerMenu(),1);this.binding=binding;this.view=view;}
     private static void close(Screen parent){Minecraft.getInstance().setScreen(parent);if(PartyClient.get().available())PartyClient.get().refresh();}
     @Override public void onClose(){super.onClose();if(PartyClient.get().available())PartyClient.get().refresh();}
     void changed(){view.update(binding.state());}

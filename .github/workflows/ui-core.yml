@@ -18,6 +18,8 @@ jobs:
           java-version: '21'
       - name: Compile against Java 8 APIs and run deterministic UI tests
         run: bash scripts/check-ui-core.sh
+      - name: Validate public update catalog
+        run: python scripts/check-update-manifest.py
       - name: Check UI scope against PR base
         if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'refactor/unified-ui')
         env:
