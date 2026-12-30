@@ -16,6 +16,12 @@ import static com.saymuc.spotifymod.party.RoomProtocol.*;
 /** Standalone metadata coordinator. No audio or account tokens. Public hosting requires
  * TLS termination by the hosting platform and uses random per-installation bearer identities. */
 public final class RoomRelay implements AutoCloseable {
+    // JDK HttpServer reads these process-wide settings at initialization. Production also
+    // passes them at JVM startup, before any provider or server can be initialized.
+    static {
+        System.setProperty("sun.net.httpserver.maxReqTime","5");
+        System.setProperty("sun.net.httpserver.timerMillis","1000");
+    }
     private static final Gson GSON=new Gson();
     private static final int MAX_PEERS=256;
     private static final long PEER_TIMEOUT=15_000;

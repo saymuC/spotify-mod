@@ -12,7 +12,7 @@ REQUIRED = [
     "ui/screens/settings/SettingsScreen", "ui/screens/hud/HudAppearanceScreen",
     "ui/screens/hud/HudElementScreen", "ui/screens/keys/KeybindScreen",
     "ui/screens/login/LoginScreen", "client/HudElementBinding",
-    "ui/screens/report/ReportScreen", "client/ErrorReportClient", "report/ReportPayload",
+    "ui/screens/report/ReportScreen", "client/ErrorReportClient", "report/ReportPayload", "report/ReportProof", "report/ReportSendGate",
 ]
 
 
@@ -51,7 +51,7 @@ def verify(directory, target):
             magic, _, major = struct.unpack(">IHH", header)
             if magic != 0xCAFEBABE or major > (65 if modern else 52):
                 raise ValueError(f"{jar.name}: incompatible class {name}: {major}")
-            if name.endswith(("DiscordReportSink.class", "ReportEndpoint.class")):
+            if name.endswith(("DiscordReportSink.class", "ReportEndpoint.class", "ReportAdmission.class")):
                 raise ValueError(f"{jar.name}: shipped server-only report class {name}")
             if "/gametest/" in name or name.endswith(("ClientGameTest.class", "LegacyClientSmoke.class")):
                 raise ValueError(f"{jar.name}: shipped test mod {name}")

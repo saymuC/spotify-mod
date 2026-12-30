@@ -26,9 +26,12 @@ sourceSets {
             'com/saymuc/spotifymod/party/RoomProtocol.java',
             'com/saymuc/spotifymod/party/RoomBans.java',
             'com/saymuc/spotifymod/party/ReportEndpoint.java',
+            'com/saymuc/spotifymod/party/ReportAdmission.java',
             'com/saymuc/spotifymod/party/DiscordReportSink.java',
             'com/saymuc/spotifymod/report/ReportPayload.java',
-            'com/saymuc/spotifymod/report/ReportRateGate.java'
+            'com/saymuc/spotifymod/report/ReportRateGate.java',
+            'com/saymuc/spotifymod/report/ReportProof.java',
+            'com/saymuc/spotifymod/report/ReportSendGate.java'
     }
 }
 
@@ -57,6 +60,9 @@ dependencies {
 }
 
 tasks.named('test') {
+    // HttpServer config is process-wide and may be initialized by other tests first.
+    systemProperty 'sun.net.httpserver.maxReqTime', '5'
+    systemProperty 'sun.net.httpserver.timerMillis', '1000'
 	useJUnitPlatform()
 }
 

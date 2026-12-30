@@ -16,4 +16,4 @@ WORKDIR /app/state
 ENV SPOTIFY_ROOM_PUBLIC=true
 ENV PORT=8788
 EXPOSE 8788
-ENTRYPOINT ["java","-XX:MaxRAMPercentage=65","-cp","/app/classes:/app/gson.jar","com.saymuc.spotifymod.party.RoomRelay"]
+ENTRYPOINT ["java","-Dsun.net.httpserver.maxReqTime=5","-Dsun.net.httpserver.timerMillis=1000","-XX:MaxRAMPercentage=65","-cp","/app/classes:/app/gson.jar","com.saymuc.spotifymod.party.RoomRelay"]

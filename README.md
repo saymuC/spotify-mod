@@ -77,7 +77,7 @@ Nas configurações, escolha **Reportar erro**, ou use `/spotify report`. Em alg
 2. Escolha **Revisar relatório**. Confira nome Minecraft, versão, estado Premium (ou não verificado), seu relato e até 16 eventos técnicos recentes do mod. Use a roda do mouse ou Tab/setas para ler a prévia.
 3. Escolha **Confirmar envio** somente se concordar com a transmissão ao Discord da equipe. Você também pode voltar, editar ou cancelar.
 
-O relatório não inclui arquivo `latest.log`, chat, credenciais, conteúdo de músicas nem mensagens brutas das exceções. Há filtragem de provável informação sensível, mas evite inserir dados pessoais manualmente. O webhook permanece exclusivamente no servidor; o envio exige que o coordenador esteja atualizado e configurado. Consulte [privacidade, limites e configuração](docs/ERROR-REPORTS.md).
+O relatório não inclui arquivo `latest.log`, chat, credenciais, conteúdo de músicas nem mensagens brutas das exceções. Há filtragem de provável informação sensível, mas evite inserir dados pessoais manualmente. O intervalo mínimo entre envios é de 30 segundos, sempre mediante confirmação. O servidor exige um desafio criptográfico temporário por relatório; a defesa reduz abuso, mas não garante exclusividade de clientes públicos. O webhook permanece exclusivamente no servidor; o envio exige que o coordenador esteja atualizado e configurado. Consulte [privacidade, limites e configuração](docs/ERROR-REPORTS.md).
 
 ## Compilação e testes
 

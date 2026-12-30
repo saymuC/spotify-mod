@@ -24,7 +24,7 @@ java -cp "$out" com.saymuc.spotifymod.client.RoomCreateSeedChecks
 # Privacy and rate limits are dependency-free; real HTTP ingress uses the relay JUnit test.
 report=com/saymuc/spotifymod/report
 java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -d "$out" \
-    common/src/main/java/"$report"/{ReportPayload,ReportDiagnostics,ReportRateGate}.java \
+    common/src/main/java/"$report"/{ReportPayload,ReportDiagnostics,ReportRateGate,ReportProof,ReportSendGate}.java \
     src/test/java/"$report"/ReportChecks.java
 java -cp "$out" com.saymuc.spotifymod.report.ReportChecks
 
