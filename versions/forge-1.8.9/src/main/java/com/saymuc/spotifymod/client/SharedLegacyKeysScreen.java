@@ -18,7 +18,7 @@ final class SharedLegacyKeysScreen extends ForgeUiHost {
             for(var a:ForgeKeys.Action.values()){
                 int key=a.mapping.getKeyCode();boolean conflict=false;
                 if(key!=0)for(KeyBinding b:mc.gameSettings.keyBindings)if(b!=a.mapping&&b.getKeyCode()==key){conflict=true;break;}
-                rows.add(new KeybindScreen.Binding(a.name(),I18n.format(a.id),ForgeKeys.label(a),conflict));
+                rows.add(new KeybindScreen.Binding(a.name(),I18n.format(a.id),KeybindScreen.displayKey(ForgeKeys.label(a)),conflict));
             }
             return rows;
         }

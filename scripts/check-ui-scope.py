@@ -14,6 +14,8 @@ ALLOWED_PREFIXES = (
     "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/ui/platform/",
 )
 ALLOWED_FILES = {
+    "src/main/java/com/saymuc/spotifymod/client/SharedMusicLoginScreen.java",
+    "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/client/SharedLegacyLoginScreen.java",
     "src/test/java/com/saymuc/spotifymod/client/HudElementBindingTest.java",
     "common/src/main/java/com/saymuc/spotifymod/client/HudElementBinding.java",
     "src/main/java/com/saymuc/spotifymod/client/SharedMusicElementScreen.java",
@@ -44,7 +46,7 @@ ALLOWED_FILES = {
     "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/client/ForgeKeys.java",
     "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/client/ForgeSpotifyMod.java",
 
-    "scripts/check-ui-scope.py", "scripts/check-ui-core.sh",
+    "scripts/check-ui-scope.py", "scripts/check-ui-core.sh", "scripts/verify-ui-archive.py", "scripts/test-ui-evidence.py",
     ".github/workflows/ui-core.yml", ".github/workflows/ci.yml", "scripts/compare-ui-catalogue.py",
     "src/gametest/java/com/saymuc/spotifymod/client/MiniPlayerClientGameTest.java",
     "versions/forge-1.8.9/src/clientFixture/java/com/saymuc/spotifymod/client/LegacyClientSmoke.java",

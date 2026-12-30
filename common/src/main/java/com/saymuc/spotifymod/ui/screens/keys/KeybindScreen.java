@@ -13,6 +13,7 @@ public final class KeybindScreen extends UiNode {
         public final boolean conflict;
         public Binding(String id,String name,String key,boolean conflict){this.id=id;this.name=name;this.key=key;this.conflict=conflict;}
     }
+    public static String displayKey(String label){return "↵".equals(label)?"Enter":label;}
     public interface Actions {
         List<Binding> bindings();
         void reset(String id);

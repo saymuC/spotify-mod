@@ -51,7 +51,7 @@ public class SpotifyModClient implements ClientModInitializer {
 							var source = ctx.getSource();
 							source.sendFeedback(Component.literal("Verificando o login do Spotify..."));
 							spotify.login(
-									url -> Minecraft.getInstance().setScreen(new SpotifyLoginScreen(url)),
+									url -> Minecraft.getInstance().setScreen(SharedMusicLoginScreen.select(null,url)),
 									ex -> {
 										if (ex != null) {
 											SpotifyMod.LOGGER.error("Spotify login failed", ex);
@@ -157,7 +157,7 @@ public class SpotifyModClient implements ClientModInitializer {
 	/** Opens the OAuth flow from the screen, and on success reopens it with the full UI. */
 	public static void connectFromUi() {
 		spotify.login(
-				url -> Minecraft.getInstance().setScreen(new SpotifyLoginScreen(url)),
+				url -> Minecraft.getInstance().setScreen(SharedMusicLoginScreen.select(null,url)),
 				ex -> {
 					if (ex != null) {
 						SpotifyMod.LOGGER.error("Spotify login failed", ex);
@@ -178,10 +178,10 @@ public class SpotifyModClient implements ClientModInitializer {
 		if (reconnecting) return;
 		reconnecting = true;
         showToast(Component.literal("Reconectando ao Spotify..."));
-		spotify.reconnect(url -> Minecraft.getInstance().setScreen(new SpotifyLoginScreen(url)), ex -> {
+		spotify.reconnect(url -> Minecraft.getInstance().setScreen(SharedMusicLoginScreen.select(parent,url)), ex -> {
 			reconnecting = false;
 			Minecraft mc = Minecraft.getInstance();
-			if (mc.screen instanceof SpotifyLoginScreen) mc.setScreen(parent);
+			if (SharedMusicLoginScreen.isLogin(mc.screen)) mc.setScreen(parent);
 			if (ex != null) {
 				SpotifyMod.LOGGER.warn("Spotify reconnect failed", ex);
 				showToast(Component.literal("Falha ao reconectar o Spotify.").withStyle(ChatFormatting.RED));
@@ -198,7 +198,7 @@ public class SpotifyModClient implements ClientModInitializer {
 	/** Closes the login screen if it is the one currently open. Must run on the client thread. */
 	private static void closeLoginScreen() {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.screen instanceof SpotifyLoginScreen) mc.setScreen(null);
+		if (SharedMusicLoginScreen.isLogin(mc.screen)) mc.setScreen(null);
 	}
 
 	/** Reports an error in chat. Must run on the client thread. */

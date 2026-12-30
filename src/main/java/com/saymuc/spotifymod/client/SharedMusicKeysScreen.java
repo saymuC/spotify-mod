@@ -18,7 +18,7 @@ final class SharedMusicKeysScreen extends FabricUiHost {
     SharedMusicKeysScreen(Screen parent){this(parent,new KeybindScreen(new KeybindScreen.Actions(){
         public List<KeybindScreen.Binding> bindings(){
             List<KeybindScreen.Binding> rows=new ArrayList<>();
-            for(var a:SpotifyKeys.Action.values())rows.add(new KeybindScreen.Binding(a.name(),Component.translatable(a.id).getString(),SpotifyKeys.shortLabel(a),SpotifyKeys.conflict(Minecraft.getInstance(),a)));
+            for(var a:SpotifyKeys.Action.values())rows.add(new KeybindScreen.Binding(a.name(),Component.translatable(a.id).getString(),KeybindScreen.displayKey(SpotifyKeys.shortLabel(a)),SpotifyKeys.conflict(Minecraft.getInstance(),a)));
             return rows;
         }
         public void reset(String id){var a=SpotifyKeys.Action.valueOf(id);SpotifyKeys.rebind(Minecraft.getInstance(),a,a.mapping.getDefaultKey());}

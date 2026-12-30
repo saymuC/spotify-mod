@@ -34,6 +34,7 @@ public final class LegacyClientSmoke {
     private boolean done;
     private final java.util.concurrent.atomic.AtomicInteger suiClicks=new java.util.concurrent.atomic.AtomicInteger();
     private com.saymuc.spotifymod.ui.screens.ComponentPreview sui;
+    private com.saymuc.spotifymod.ui.render.FrameProbe probe;
     private static final int HUD_ACCENT=0x65D6A4;
     @Mod.EventHandler public void init(FMLInitializationEvent event){
         mc=Minecraft.getMinecraft();
@@ -53,7 +54,7 @@ public final class LegacyClientSmoke {
     private void advance()throws Exception{
         if(phase==0){
             if(!(mc.currentScreen instanceof GuiMainMenu))return;
-            mc.gameSettings.renderDistanceChunks=2;mc.gameSettings.guiScale=2;mc.gameSettings.pauseOnLostFocus=false;
+            mc.gameSettings.showInventoryAchievementHint=false;mc.gameSettings.renderDistanceChunks=2;mc.gameSettings.guiScale=2;mc.gameSettings.pauseOnLostFocus=false;
             mc.launchIntegratedServer("spotify-fixture","Spotify fixture",new WorldSettings(17L,WorldSettings.GameType.CREATIVE,false,false,WorldType.FLAT));
             phase++;return;
         }
@@ -102,9 +103,12 @@ public final class LegacyClientSmoke {
             sui=new com.saymuc.spotifymod.ui.screens.ComponentPreview(suiClicks::incrementAndGet);
             mc.displayGuiScreen(new com.saymuc.spotifymod.ui.platform.ForgeUiHost(null,sui.root,
                     com.saymuc.spotifymod.ui.theme.Theme.DEFAULT,1));
+            probe=((com.saymuc.spotifymod.ui.platform.ForgeUiHost)mc.currentScreen).beginFrameProbe();
+            org.lwjgl.input.Mouse.setCursorPosition(2,mc.displayHeight-2);
             phase++;return;
         }
         if(phase==10){
+            require(probe.count()>0,"catalogue frame timing missing");System.out.println(probe.summary("Forge catalogue"));
             shot("sui-catalogue");
             BufferedImage rendered=ImageIO.read(mc.mcDataDir.toPath().resolve("screenshots/spotify-sui-catalogue.png").toFile());
             int green=0;
@@ -121,10 +125,11 @@ public final class LegacyClientSmoke {
             up.invoke(host,b.x+b.width/2,b.y+b.height/2,0);
             require(suiClicks.get()==1,"SUI host click did not dispatch once");
             System.setProperty("spotify.ui.sharedPlayer","true");
-            mc.displayGuiScreen(SharedLegacyPlayerScreen.select(null));phase++;return;
+            mc.displayGuiScreen(SharedLegacyPlayerScreen.select(null));probe=((SharedLegacyPlayerScreen)mc.currentScreen).beginFrameProbe();phase++;return;
         }
         if(phase==11){
             require(mc.currentScreen instanceof SharedLegacyPlayerScreen,"shared player entry");
+            require(probe.count()>0,"player frame timing missing");System.out.println(probe.summary("Forge player"));
             shot("sui-player");mc.displayGuiScreen(SharedLegacySettingsScreen.select(null));phase++;return;
         }
         if(phase==12){
@@ -141,7 +146,11 @@ public final class LegacyClientSmoke {
         }
         if(phase==15){
             require(mc.currentScreen instanceof SharedLegacyKeysScreen,"shared shortcuts editor");
-            shot("sui-keys");mc.displayGuiScreen(null);System.clearProperty("spotify.ui.sharedPlayer");SharedLegacyPlayerScreen.resetWorld();
+            shot("sui-keys");mc.displayGuiScreen(new SharedLegacyLoginScreen(mc.currentScreen,"https://example.invalid/offline-fixture"));phase++;return;
+        }
+        if(phase==16){
+            require(mc.currentScreen instanceof SharedLegacyLoginScreen,"shared authorization screen");
+            shot("sui-login");mc.displayGuiScreen(null);System.clearProperty("spotify.ui.sharedPlayer");SharedLegacyPlayerScreen.resetWorld();
             Files.write(mc.mcDataDir.toPath().resolve("fixture-pass.txt"),"PASS: actual Forge client, offline world, HUD presets and framebuffer HUD pixels in inventory, chat and pause; editor, settings and rooms opened\n".getBytes(StandardCharsets.UTF_8));
             done=true;mc.shutdown();
         }

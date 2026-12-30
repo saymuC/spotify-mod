@@ -29,6 +29,11 @@ public class FabricUiHost extends Screen {
     private final Theme theme;
     private final double scale;
     private UiScene scene;
+    private com.saymuc.spotifymod.ui.render.FrameProbe probe;
+    /** Only test fixtures activate sampling; ordinary rendering does not read the clock. */
+    public com.saymuc.spotifymod.ui.render.FrameProbe beginFrameProbe(){
+        probe=new com.saymuc.spotifymod.ui.render.FrameProbe();return probe;
+    }
     public boolean typing(){return scene!=null&&scene.typing();}
     public UiNode root(){return root;}
     private Identifier atlas;
@@ -50,8 +55,11 @@ public class FabricUiHost extends Screen {
     protected java.util.Map<String,Identifier> images(){return Collections.emptyMap();}
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partialTick){
         if(scene==null||atlas==null)return;
-        scene.mouseMove(mouseX,mouseY);
-        scene.render(new FabricUiBackend(g,atlas,images()),theme);
+        long start=probe==null?0:System.nanoTime();
+        try{
+            scene.mouseMove(mouseX,mouseY);
+            scene.render(new FabricUiBackend(g,atlas,images()),theme);
+        }finally{if(probe!=null)probe.record(System.nanoTime()-start);}
     }
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean doubleClick){return scene!=null&&scene.mouseDown(e.x(),e.y(),e.button());}
     @Override public boolean mouseReleased(MouseButtonEvent e){return scene!=null&&scene.mouseUp(e.x(),e.y(),e.button());}
@@ -90,7 +98,7 @@ public class FabricUiHost extends Screen {
     @Override public void removed(){
         if(scene!=null){scene.close();scene=null;}
         if(atlas!=null){minecraft.getTextureManager().release(atlas);atlas=null;}
-        held.clear();super.removed();
+        held.clear();probe=null;super.removed();
     }
     @Override public boolean isPauseScreen(){return false;}
 }

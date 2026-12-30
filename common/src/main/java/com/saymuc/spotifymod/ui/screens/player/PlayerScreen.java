@@ -51,16 +51,28 @@ public final class PlayerScreen extends UiNode {
             form.append(primary("Conectar ao Spotify",actions::login),28);body=form;add(body);return;
         }
         title=new Label("",Label.Role.HEADING).fit();artist=label("");health=muted("");time=muted("");volume=muted("");
-        cover=new ImageTile("");title.setWeight(3);artist.setWeight(3);
+        cover=new ImageTile("");
         progress=new SeekBar(v->actions.control(Control.SEEK,Math.round(v*state.duration)));
         previous=button("Anterior",()->actions.control(Control.PREVIOUS,0));
         pause=primary("Tocar",()->actions.control(Control.PLAY_PAUSE,0));
         next=button("Próxima",()->actions.control(Control.NEXT,0));
         shuffle=button("Shuffle",()->actions.control(Control.SHUFFLE,0));
         UiNode transport=row(previous,pause,next,shuffle);
-        UiNode volumeRow=row(button("−",()->actions.control(Control.VOLUME_DOWN,0)),volume,button("+",()->actions.control(Control.VOLUME_UP,0)));
-        UiNode metadata=col(title,artist,health);metadata.setWeight(3);
-        UiNode top=row(cover,metadata),timeline=row(progress,time);
+        UiNode volumeRow=row(button("-",()->actions.control(Control.VOLUME_DOWN,0)),volume,button("+",()->actions.control(Control.VOLUME_UP,0)));
+        UiNode top=new UiNode(){
+            {add(cover);add(title);add(artist);add(health);}
+            @Override protected void layoutChildren(){
+                Rect r=bounds();int art=Math.min(92,Math.min(r.height,r.width/3));
+                cover.layout(new Rect(r.x,r.y,art,art));
+                int x=r.x+art+4,w=Math.max(0,r.right()-x);
+                int hTitle=Math.min(23,r.height),hArtist=Math.min(17,Math.max(0,r.height-hTitle));
+                title.layout(new Rect(x,r.y,w,hTitle));
+                artist.layout(new Rect(x,r.y+hTitle,w,hArtist));
+                health.layout(new Rect(x,r.y+hTitle+hArtist,w,Math.min(18,Math.max(0,r.height-hTitle-hArtist))));
+            }
+            @Override protected void draw(UiRenderBackend b,Theme t){}
+        };
+        UiNode timeline=row(progress,time);
         UiNode now=new UiNode(){
             {add(top);add(timeline);add(transport);add(volumeRow);}
             @Override protected void layoutChildren(){
@@ -96,7 +108,7 @@ public final class PlayerScreen extends UiNode {
             @Override protected void layoutChildren(){
                 Rect r=bounds();boolean wide=r.width>=480;
                 int side=wide?Math.min(280,r.width/2):0;
-                int nh=wide?Math.min(230,r.height):Math.min(96,Math.max(0,r.height/2));
+                int nh=wide?Math.min(154,r.height):Math.min(114,Math.max(0,r.height*55/100));
                 Rect player=new Rect(r.x,r.y,wide?side-4:r.width,nh);
                 now.layout(player);
                 Rect content=wide?new Rect(r.x+side,r.y,r.width-side,r.height):new Rect(r.x,r.y+nh+3,r.width,Math.max(0,r.height-nh-3));
