@@ -16,7 +16,7 @@ final class SharedLegacyHudScreen extends ForgeUiHost {
     private static void navigate(HudAppearanceView.Action action){
         Minecraft mc=Minecraft.getMinecraft();GuiScreen current=mc.currentScreen;
         switch(action){
-            case EDIT -> mc.displayGuiScreen(new LegacyHudScreen(current));
+            case EDIT -> mc.displayGuiScreen(new SharedLegacyElementScreen(current));
             case POSITION -> mc.displayGuiScreen(new LegacyPositionScreen(current));
             case CLOSE -> {if(current instanceof SharedLegacyHudScreen screen)mc.displayGuiScreen(screen.parent);}
             default -> {}

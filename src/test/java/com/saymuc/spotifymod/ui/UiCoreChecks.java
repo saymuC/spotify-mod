@@ -29,7 +29,7 @@ public final class UiCoreChecks {
         catch (IllegalArgumentException expected) { checks++; }
     }
     public static void main(String[] args) {
-        layout(); caching(); input(); text(); render(); motion(); contrast(); range(); roundTwo(); party(); keyboardForms(); sharedPlayer(); sharedSettings(); sharedHud();
+        layout(); caching(); input(); text(); render(); motion(); contrast(); range(); roundTwo(); party(); keyboardForms(); sharedPlayer(); sharedSettings(); sharedHud(); sharedEditors();
         System.out.println("PASS: " + checks + " shared UI core assertions (Java 8 bytecode target)");
     }
     private static void layout() {
@@ -434,6 +434,47 @@ public final class UiCoreChecks {
         activate(scene,button(root,"Excluir perfil"));activate(scene,button(root,"Confirmar exclusão"));eq("original",deleted[0]);
         activate(scene,button(root,"Copiar JSON"));eq(HudAppearanceView.Action.COPY,calls.get(calls.size()-1));
         scene.render(new FakeBackend(),Theme.DEFAULT);check(previews[0]>0,"preview drawn");
+    }
+
+    private static void sharedEditors(){
+        java.util.List<com.saymuc.spotifymod.ui.screens.keys.KeybindScreen.Binding> keys=new ArrayList<>();
+        for(int i=0;i<12;i++)keys.add(new com.saymuc.spotifymod.ui.screens.keys.KeybindScreen.Binding("key"+i,"Action "+i,"K"+i,i==11));
+        int[] resets={0,0};
+        com.saymuc.spotifymod.ui.screens.keys.KeybindScreen keyScreen=new com.saymuc.spotifymod.ui.screens.keys.KeybindScreen(new com.saymuc.spotifymod.ui.screens.keys.KeybindScreen.Actions(){
+            public java.util.List<com.saymuc.spotifymod.ui.screens.keys.KeybindScreen.Binding> bindings(){return keys;}
+            public void reset(String id){resets[0]++;}
+            public void resetAll(){resets[1]++;}
+            public void close(){}
+        });
+        UiScene ks=new UiScene(keyScreen);ks.resize(320,240,1);
+        activate(ks,button(keyScreen,"K11"));eq("key11",keyScreen.selected());
+        keyScreen.assigned();check(keyScreen.selected()==null,"capture cleared");
+        activate(ks,button(keyScreen,"Restaurar padrões"));eq(1,resets[1]);
+        com.saymuc.spotifymod.ui.screens.hud.HudElementView.State state=new com.saymuc.spotifymod.ui.screens.hud.HudElementView.State();
+        com.saymuc.spotifymod.ui.screens.hud.HudElementView.Element e=new com.saymuc.spotifymod.ui.screens.hud.HudElementView.Element();
+        e.id="title";e.name="Title";e.text=true;e.visible=true;e.alignment="Padrão";e.foreground="#FFFFFF";e.background="#111111";
+        state.elements=Collections.singletonList(e);state.custom=true;state.canvasWidth=184;state.canvasHeight=99;
+        final Rect[] preview={null};int[] gestures={0,0,0};
+        com.saymuc.spotifymod.ui.screens.hud.HudElementScreen editor=new com.saymuc.spotifymod.ui.screens.hud.HudElementScreen(new com.saymuc.spotifymod.ui.screens.hud.HudElementView.Actions(){
+            public com.saymuc.spotifymod.ui.screens.hud.HudElementView.State state(){return state;}
+            public String perform(String id,com.saymuc.spotifymod.ui.screens.hud.HudElementView.Action a,String value,double delta){
+                if(a==com.saymuc.spotifymod.ui.screens.hud.HudElementView.Action.VISIBILITY)e.visible=!e.visible;
+                if(a==com.saymuc.spotifymod.ui.screens.hud.HudElementView.Action.FOREGROUND)return "HEX inválido";
+                return "";
+            }
+            public void preview(UiRenderBackend b,Rect area,String selected){preview[0]=area;}
+            public String begin(Rect area,double x,double y){return "title";}
+            public void drag(double x,double y){gestures[0]++;}
+            public void end(double x,double y){gestures[1]++;}
+            public void cancel(){gestures[2]++;}
+        });
+        UiScene scene=new UiScene(editor);scene.resize(320,240,1);scene.render(new FakeBackend(),Theme.DEFAULT);
+        activate(scene,button(editor,"›"));activate(scene,button(editor,"Visível: Sim"));check(!e.visible,"hidden element toggled by keyboard");
+        TextField color=find(editor,TextField.class,t->t.value().equals("#FFFFFF"));
+        check(scene.focusNode(color),"clipped HEX reachable");scene.keyInput(UiKey.SELECT_ALL,false,true);scene.paste("#12");scene.enter();eq("#12",color.value());
+        Rect r=preview[0];scene.mouseDown(r.x+5,r.y+5,0);scene.mouseMove(319,239);scene.mouseUp(319,239,0);
+        eq(1,gestures[0]);eq(1,gestures[1]);scene.mouseUp(319,239,0);eq(1,gestures[1]);
+        scene.mouseDown(r.x+5,r.y+5,0);scene.resize(640,360,1);eq(1,gestures[2]);scene.close();
     }
 
     private static final class FakeBackend implements UiRenderBackend {

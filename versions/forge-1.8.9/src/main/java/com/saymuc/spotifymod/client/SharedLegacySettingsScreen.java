@@ -18,7 +18,7 @@ final class SharedLegacySettingsScreen extends ForgeUiHost {
         switch(action){
             case FORMAT,STUDIO,PROFILES -> mc.displayGuiScreen(new SharedLegacyHudScreen(current));
             case POSITION -> mc.displayGuiScreen(new LegacyPositionScreen(current));
-            case KEYS -> mc.displayGuiScreen(new LegacySettingsScreen.Bindings(current));
+            case KEYS -> mc.displayGuiScreen(new SharedLegacyKeysScreen(current));
             case RECONNECT -> {
                 ForgeSpotifyMod.service().reconnect(url->mc.displayGuiScreen(new LegacyPlayerScreen.LegacyLoginScreen(current,url)),ex->{
                     if(mc.currentScreen instanceof LegacyPlayerScreen.LegacyLoginScreen)mc.displayGuiScreen(current);

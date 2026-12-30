@@ -133,7 +133,15 @@ public final class LegacyClientSmoke {
         }
         if(phase==13){
             require(mc.currentScreen instanceof SharedLegacyHudScreen,"shared HUD entry");
-            shot("sui-hud");mc.displayGuiScreen(null);System.clearProperty("spotify.ui.sharedPlayer");SharedLegacyPlayerScreen.resetWorld();
+            shot("sui-hud");mc.displayGuiScreen(new SharedLegacyElementScreen(mc.currentScreen));phase++;return;
+        }
+        if(phase==14){
+            require(mc.currentScreen instanceof SharedLegacyElementScreen,"shared element editor");
+            shot("sui-hud-elements");mc.displayGuiScreen(new SharedLegacyKeysScreen(mc.currentScreen));phase++;return;
+        }
+        if(phase==15){
+            require(mc.currentScreen instanceof SharedLegacyKeysScreen,"shared shortcuts editor");
+            shot("sui-keys");mc.displayGuiScreen(null);System.clearProperty("spotify.ui.sharedPlayer");SharedLegacyPlayerScreen.resetWorld();
             Files.write(mc.mcDataDir.toPath().resolve("fixture-pass.txt"),"PASS: actual Forge client, offline world, HUD presets and framebuffer HUD pixels in inventory, chat and pause; editor, settings and rooms opened\n".getBytes(StandardCharsets.UTF_8));
             done=true;mc.shutdown();
         }

@@ -16,7 +16,7 @@ final class SharedMusicHudScreen extends FabricUiHost {
     private static void navigate(HudAppearanceView.Action action){
         Minecraft mc=Minecraft.getInstance();Screen current=mc.screen;
         switch(action){
-            case EDIT -> mc.setScreen(new HudStudioScreen(current));
+            case EDIT -> mc.setScreen(new SharedMusicElementScreen(current));
             case POSITION -> mc.setScreen(new HudEditorScreen(current));
             case CLOSE -> current.onClose();
             default -> {}

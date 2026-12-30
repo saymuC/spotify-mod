@@ -41,9 +41,12 @@ final class HudAppearanceBinding implements HudAppearanceView.Actions {
         }catch(RuntimeException e){return e.getMessage()==null?"Não foi possível alterar a aparência.":e.getMessage();}
     }
     public void preview(UiRenderBackend b,Rect area){
-        if(area.empty())return;var p=store.get();
+        preview(b,area,store.get(),new PlayerPreferences.Position(.5,.5));
+    }
+    void preview(UiRenderBackend b,Rect area,PlayerPreferences p,PlayerPreferences.Position position){
+        if(area.empty())return;
         var sample=PlaybackState.EMPTY.withTrack("","Música de exemplo","Artista de exemplo","",180000,"").withPosition(42000).withPlaying(true).withVolume(35);
-        var place=PanelLayout.place(p.profile(),new PlayerPreferences.Position(.5,.5),area.width,area.height);
+        var place=PanelLayout.place(p.profile(),position,area.width,area.height);
         b.pushTransform();
         try{
             b.translate(area.x,area.y);

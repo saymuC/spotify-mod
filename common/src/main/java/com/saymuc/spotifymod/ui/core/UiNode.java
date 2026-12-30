@@ -83,6 +83,9 @@ public abstract class UiNode {
         return area;
     }
     public void pointerDown(double x,double y) { }
+    public void pointerMove(double x,double y) { }
+    public void pointerCancel() { }
+    public void pointerRelease(double x,double y,boolean inside){if(inside)pointerActivate();}
     public boolean paste(String text) { return false; }
     public String selectionForClipboard() { return null; }
     public boolean cutSelection() { return false; }

@@ -982,6 +982,14 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.getInput().pressKey(GLFW.GLFW_KEY_TAB);context.getInput().typeChars("studio");
             clickButton(context,"HUD Studio");context.waitForScreen(SharedMusicHudScreen.class);
             context.takeScreenshot("spotify-sui-hud");
+            context.runOnClient(client->client.setScreen(new SharedMusicElementScreen(client.screen)));
+            context.waitForScreen(SharedMusicElementScreen.class);
+            context.takeScreenshot("spotify-sui-hud-elements");
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicHudScreen.class);
+            context.runOnClient(client->client.setScreen(new SharedMusicKeysScreen(client.screen)));
+            context.waitForScreen(SharedMusicKeysScreen.class);
+            context.takeScreenshot("spotify-sui-keys");
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicHudScreen.class);
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicSettingsScreen.class);
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicPlayerScreen.class);
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(null);
