@@ -1,0 +1,124 @@
+package com.saymuc.spotifymod.ui.core;
+
+import com.saymuc.spotifymod.ui.layout.Rect;
+import com.saymuc.spotifymod.ui.layout.Viewport;
+import com.saymuc.spotifymod.ui.render.UiRenderBackend;
+import com.saymuc.spotifymod.ui.theme.Theme;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/** Owns one retained tree, pointer capture and keyboard focus. Screen close is a UI-only operation. */
+public final class UiScene {
+    private final UiNode root;
+    private UiNode hover, capture, focus;
+    private Viewport viewport;
+    private boolean closed;
+    public UiScene(UiNode root) {
+        this.root = Objects.requireNonNull(root);
+        if (root.parent() != null) throw new IllegalArgumentException("root already attached");
+    }
+    public void resize(int width, int height, double scale) {
+        if (closed) return;
+        viewport = new Viewport(width, height, scale);
+        prepare();
+    }
+    private boolean prepare() {
+        if (closed || viewport == null) return false;
+        root.layout(viewport.bounds);
+        if (!usable(hover)) setHover(null);
+        if (!usable(capture)) cancelCapture();
+        if (!usable(focus)) setFocus(null);
+        return true;
+    }
+    public void render(UiRenderBackend backend, Theme theme) {
+        if (!prepare()) return;
+        backend.pushTransform();
+        try {
+            backend.scale((float) viewport.scale);
+            root.render(backend, theme, viewport.bounds);
+        } finally { backend.popTransform(); }
+    }
+    private boolean usable(UiNode node) {
+        if (node == null || !node.focusable()) return false;
+        Rect area = viewport.bounds;
+        for (UiNode n = node; n != null; n = n.parent()) {
+            if (!n.visible() || !n.enabled()) return false;
+            area = area.intersect(n.bounds());
+            if (area.empty()) return false;
+            if (n == root) return true;
+        }
+        return false;
+    }
+    private UiNode hit(UiNode node, double x, double y) {
+        if (!node.visible() || !node.enabled() || !node.bounds().contains(x, y)) return null;
+        List<UiNode> children = node.children();
+        for (int i = children.size() - 1; i >= 0; i--) {
+            UiNode target = hit(children.get(i), x, y);
+            if (target != null) return target;
+        }
+        return node.focusable() ? node : null;
+    }
+    private UiNode target(double x, double y) { return hit(root, viewport.logicalX(x), viewport.logicalY(y)); }
+    private void setHover(UiNode next) {
+        if (hover != null) hover.hovered(false);
+        hover = next; if (hover != null) hover.hovered(true);
+    }
+    private void setFocus(UiNode next) {
+        if (focus != null) focus.focused(false);
+        focus = next; if (focus != null) focus.focused(true);
+    }
+    private void cancelCapture() {
+        if (capture != null) capture.pressed(false);
+        capture = null;
+    }
+    public boolean mouseMove(double x, double y) {
+        if (!prepare()) return false;
+        setHover(target(x, y)); return hover != null || capture != null;
+    }
+    public boolean mouseDown(double x, double y, int button) {
+        if (button != 0 || !prepare()) return false;
+        if (capture != null) return true; // duplicate press cannot replace capture
+        UiNode next = target(x, y);
+        setHover(next); setFocus(next);
+        capture = next;
+        if (capture != null) capture.pressed(true);
+        return capture != null;
+    }
+    public boolean mouseUp(double x, double y, int button) {
+        if (button != 0 || !prepare()) return false;
+        UiNode next = target(x, y), pressed = capture;
+        cancelCapture(); setHover(next);
+        if (pressed != null && pressed == next && usable(pressed)) pressed.activate();
+        return pressed != null;
+    }
+    /** Keyboard adapters call once per physical press, not per repeat, for activation. */
+    public boolean enter() {
+        if (!prepare() || focus == null) return false;
+        focus.activate(); return true;
+    }
+    public boolean tab(boolean backwards) {
+        if (!prepare()) return false;
+        List<UiNode> nodes = new ArrayList<>();
+        collect(root, nodes);
+        if (nodes.isEmpty()) return false;
+        int i = nodes.indexOf(focus);
+        int next = i < 0 ? (backwards ? nodes.size() - 1 : 0) :
+                (i + (backwards ? nodes.size() - 1 : 1)) % nodes.size();
+        setFocus(nodes.get(next)); return true;
+    }
+    private void collect(UiNode n, List<UiNode> nodes) {
+        if (!n.visible() || !n.enabled()) return;
+        if (usable(n)) nodes.add(n);
+        for (UiNode child : n.children()) collect(child, nodes);
+    }
+    public boolean textInput(int codePoint) {
+        return prepare() && focus != null && Character.isValidCodePoint(codePoint) && focus.textInput(codePoint);
+    }
+    public boolean keyInput(int key, boolean shift, boolean control) {
+        return prepare() && focus != null && focus.keyInput(key, shift, control);
+    }
+    public void close() {
+        cancelCapture(); setHover(null); setFocus(null); closed = true;
+    }
+}
