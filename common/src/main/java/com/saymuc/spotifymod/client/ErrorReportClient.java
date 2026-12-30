@@ -2,6 +2,7 @@ package com.saymuc.spotifymod.client;
 
 import com.google.gson.Gson;
 import com.saymuc.spotifymod.report.ReportDiagnostics;
+import com.saymuc.spotifymod.report.ReportLog;
 import com.saymuc.spotifymod.report.ReportPayload;
 import com.saymuc.spotifymod.report.ReportProof;
 import com.saymuc.spotifymod.report.ReportSendGate;
@@ -19,20 +20,29 @@ final class ErrorReportClient {
     private static final ExecutorService WORKER=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"spotify-error-report");t.setDaemon(true);return t;});
     private static final ReportSendGate SEND_GATE=new ReportSendGate();
     private ErrorReportClient(){}
-    static ReportScreen view(Runnable close){
+    static ReportScreen view(Runnable close,java.util.function.ToIntFunction<String> measure){
         return new ReportScreen(new ReportScreen.Actions(){
             private ReportPayload prepared;
-            public List<String> review(String description){
-                ClientPlatform platform=ClientPlatform.get();SpotifyService spotify=platform.spotify();
-                String premium=spotify.reportPremium();
-                prepared=new ReportPayload(ReportPayload.VERSION,platform.playerName(),premium,platform.reportPlatform(),platform.reportVersion(),description,ReportDiagnostics.snapshot()).normalized();
-                List<String> lines=new ArrayList<>();
-                lines.add("Jogador: "+prepared.player());lines.add("Spotify Premium: "+switch(prepared.premium()){
-                    case "PREMIUM"->"Sim";case "NON_PREMIUM"->"Não";default->"Não verificado";
-                });lines.add("Versão: "+prepared.platform()+" / "+prepared.modVersion());
-                lines.add("");lines.add("Relato: "+prepared.description());lines.add("");
-                lines.addAll(Arrays.asList(prepared.diagnosticsText().split("\\n",-1)));
-                return List.copyOf(lines);
+            public void review(String description,boolean includeLog,Consumer<List<String>> done){
+                ClientPlatform platform=ClientPlatform.get();
+                String premium=platform.spotify().reportPremium(),player=platform.playerName(),loader=platform.reportPlatform(),version=platform.reportVersion();
+                var events=ReportDiagnostics.snapshot();var dir=platform.gameDir();
+                WORKER.execute(()->{
+                    String log="",logStatus=includeLog?"latest.log não encontrado ou vazio.":"latest.log não incluído.";
+                    if(includeLog)try{log=ReportLog.read(dir);if(!log.isEmpty())logStatus="latest.log: trecho recente filtrado (até 96 KiB).";}
+                    catch(Exception ex){logStatus="Não foi possível ler latest.log.";}
+                    try{
+                        ReportPayload snapshot=new ReportPayload(ReportPayload.VERSION,player,premium,loader,version,description,events,log).normalized();
+                        List<String> lines=new ArrayList<>();
+                        lines.add("Jogador: "+snapshot.player());lines.add("Spotify Premium: "+switch(snapshot.premium()){
+                            case "PREMIUM"->"Sim";case "NON_PREMIUM"->"Não";default->"Não verificado";
+                        });lines.add("Versão: "+snapshot.platform()+" / "+snapshot.modVersion());
+                        lines.add("");lines.add("Relato: "+snapshot.description());lines.add("");
+                        lines.addAll(Arrays.asList(snapshot.diagnosticsText().split("\\n",-1)));
+                        lines.add(logStatus);if(!snapshot.latestLog().isEmpty())lines.addAll(Arrays.asList(snapshot.latestLog().split("\\n",-1)));
+                        platform.execute(()->{prepared=snapshot;done.accept(List.copyOf(lines));});
+                    }catch(RuntimeException ex){platform.execute(()->done.accept(null));}
+                });
             }
             public void send(Consumer<String> result){
                 ReportPayload snapshot=prepared;prepared=null;
@@ -40,7 +50,7 @@ final class ErrorReportClient {
                 submit(snapshot,result);
             }
             public void close(){prepared=null;close.run();}
-        });
+        },measure);
     }
     private static void submit(ReportPayload report,Consumer<String> result){
         String origin=RoomDeployment.coordinatorUrl();

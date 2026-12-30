@@ -43,7 +43,7 @@ public class FabricUiHost extends Screen {
     }
     @Override protected void init(){
         if(scene==null)scene=new UiScene(root);
-        if(atlas==null){
+        if(atlas==null&&theme!=Theme.CLASSIC_MENU){
             Identifier id=Identifier.fromNamespaceAndPath("spotify_mod","sui/font_"+IDS.incrementAndGet());
             try{
                 DynamicTexture texture=new DynamicTexture(()->"SUI glyph atlas",NativeImage.read(SharedFont.png()));
@@ -54,11 +54,12 @@ public class FabricUiHost extends Screen {
     }
     protected java.util.Map<String,Identifier> images(){return Collections.emptyMap();}
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partialTick){
-        if(scene==null||atlas==null)return;
+        if(scene==null||atlas==null&&theme!=Theme.CLASSIC_MENU)return;
         long start=probe==null?0:System.nanoTime();
         try{
+            if(theme==Theme.CLASSIC_MENU)super.render(g,mouseX,mouseY,partialTick);
             scene.mouseMove(mouseX,mouseY);
-            scene.render(new FabricUiBackend(g,atlas,images()),theme);
+            scene.render(new FabricUiBackend(g,atlas,images(),theme==Theme.CLASSIC_MENU),theme);
         }finally{if(probe!=null)probe.record(System.nanoTime()-start);}
     }
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean doubleClick){return scene!=null&&scene.mouseDown(e.x(),e.y(),e.button());}

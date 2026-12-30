@@ -22,7 +22,7 @@ final class UpdateClient {
         check(false);
         if(result!=null&&result.status==UpdateCatalog.Status.AVAILABLE&&!result.version.equals(notified)){
             notified=result.version;
-            ClientPlatform.get().notice("Spotify Mod "+result.version+" disponível! /spotify updates");
+            ClientPlatform.get().updateNotice((result.preview?"Preview ":"Spotify Mod ")+result.version+" disponível! /spotify updates");
         }
     }
     static void check(boolean manual){
@@ -35,7 +35,11 @@ final class UpdateClient {
         attempted=true;lastAttempt=System.nanoTime();running=true;
         Thread worker=new Thread(()->{
             UpdateCatalog.Result loaded=null;
-            try{loaded=UpdateCatalog.read(UpdateFetch.fetch(),target,installed);}catch(Exception ignored){}
+            try{
+                loaded=UpdateCatalog.read(UpdateFetch.fetch(),target,installed);
+                // Prefer published, compatible releases; preview is a separate, explicit track.
+                if(loaded.status==UpdateCatalog.Status.DISABLED)loaded=UpdateCatalog.readPreview(UpdateFetch.fetchPreview(),target,installed);
+            }catch(Exception ignored){loaded=null;}
             final UpdateCatalog.Result value=loaded;
             platform.execute(()->{running=false;failed=value==null;result=value;lastAttempt=System.nanoTime();});
         },"spotify-update-check");
@@ -47,6 +51,7 @@ final class UpdateClient {
         private final Label installed=new Label("Versão instalada: "+ClientPlatform.get().reportVersion(),Label.Role.BODY).fit();
         private final Label status=new Label("",Label.Role.BODY).fit();
         private final Label note=new Label("Atualize manualmente pela plataforma de mods.",Label.Role.MUTED).fit();
+        private final Button testNotice=new Button("Testar aviso",Button.Kind.SECONDARY,()->ClientPlatform.get().updateNotice("Teste de atualização do Spotify Mod (simulação)."));
         private final Button retry=new Button("Verificar novamente",Button.Kind.SECONDARY,()->check(true));
         private final Map<String,Button> links=new LinkedHashMap<>();
         private final Button back;
@@ -60,10 +65,12 @@ final class UpdateClient {
                 });
                 links.put(provider,b);add(b);
             }
-            add(retry);back=new Button("Voltar",Button.Kind.PRIMARY,close);add(back);refresh();
+            add(retry);add(testNotice);back=new Button("Voltar",Button.Kind.PRIMARY,close);add(back);refresh();
         }
         void refresh(){
-            status.setText(Boolean.getBoolean("spotify.update.offline")?"Verificação desativada.":running?"Verificando versões…":failed?"Não foi possível verificar. Tente novamente em instantes.":result==null||result.status==UpdateCatalog.Status.DISABLED?"Nenhuma publicação disponível para esta versão.":result.status==UpdateCatalog.Status.AVAILABLE?"Nova versão: "+result.version:"Você está atualizado.");
+            status.setText(Boolean.getBoolean("spotify.update.offline")?"Verificação desativada.":running?"Verificando versões…":failed?"Não foi possível verificar. Tente novamente em instantes.":result==null||result.status==UpdateCatalog.Status.DISABLED?"Nenhuma publicação disponível para esta versão.":result.status==UpdateCatalog.Status.AVAILABLE?(result.preview?"Nova preview: ":"Nova versão: ")+result.version:result.preview?"Você está na preview atual.":"Você está atualizado.");
+            note.setText(result!=null&&result.preview?"Preview: builds de teste no GitHub Actions.":"Atualize manualmente pela plataforma de mods.");
+            links.get("github").setLabel(result!=null&&result.preview?"Builds de teste":"GitHub");
             boolean available=!running&&result!=null&&result.status==UpdateCatalog.Status.AVAILABLE;
             for(Map.Entry<String,Button> e:links.entrySet())e.getValue().setVisible(available&&result.links.containsKey(e.getKey()));
             retry.setEnabled(!Boolean.getBoolean("spotify.update.offline")&&!running&&(!attempted||System.nanoTime()-lastAttempt>=TimeUnit.SECONDS.toNanos(30)));
@@ -76,7 +83,9 @@ final class UpdateClient {
             int i=0;for(Button b:links.values())if(b.visible()){
                 int start=i*w/count,end=++i*w/count;b.layout(new Rect(x+start,y,Math.max(0,end-start-2),22));
             }
-            retry.layout(new Rect(x,r.bottom()-48,w,22));
+            int half=Math.max(0,(w-4)/2);
+            retry.layout(new Rect(x,r.bottom()-48,half,22));
+            testNotice.layout(new Rect(x+half+4,r.bottom()-48,Math.max(0,w-half-4),22));
             back.layout(new Rect(x,r.bottom()-22,w,22));
         }
         @Override protected void draw(UiRenderBackend b,Theme t){b.rect(bounds(),t.background);}

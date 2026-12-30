@@ -58,7 +58,7 @@ Comandos de uso comum:
 - HUD de posição unificada, quatro formatos predefinidos (Compacto, Faixa, Card e Simples), tamanhos e formatos personalizados, edição por elemento, perfis, cores HEX/RGB e importação/exportação de aparência em JSON.
 - O HUD respeita F1; os overlays dos menus e chat usam a mesma âncora. Controle de áudio e renderização têm recursos limitados e caches temporários, com limpeza ao desconectar.
 - Preferências e credenciais ficam em `config/spotify-mod/`. Não compartilhe a pasta nem o arquivo de credenciais; exporte apenas perfis de aparência. Nome do dispositivo e qualidade de áudio se aplicam na próxima conexão.
-- As salas usam a UI compartilhada por padrão, com o estilo do player clássico (paleta, botões compactos e disposição de conteúdos). Quando o player compartilhado é ativado, as salas adotam o mesmo tema moderno; `-Dspotify.ui.classicRooms=true` restaura as telas clássicas. O player, configurações, editor HUD, atalhos e autorização compartilhados permanecem opt-in via `-Dspotify.ui.sharedPlayer=true`. Consulte o [progresso da UI](docs/ui/README.md). Paridade visual e desempenho em hardware real ainda precisam de aceitação.
+- As salas usam a UI compartilhada por padrão, com a fonte, os botões nativos, o fundo do jogo e os campos de texto no estilo do player clássico. Quando o player compartilhado é ativado, as salas adotam o mesmo tema moderno; `-Dspotify.ui.classicRooms=true` restaura as telas clássicas. O player, configurações, editor HUD, atalhos e autorização compartilhados permanecem opt-in via `-Dspotify.ui.sharedPlayer=true`. Consulte o [progresso da UI](docs/ui/README.md). Paridade visual e desempenho em hardware real ainda precisam de aceitação.
 
 ## Salas de música
 
@@ -72,14 +72,14 @@ O cliente depende de APIs não oficiais que podem mudar ou ficar indisponíveis.
 
 ## Atualizações do mod
 
-As duas versões verificam periodicamente um catálogo público de versões do projeto, sem login Spotify e sem bloquear o jogo. Quando há uma versão mais recente compatível, aparece um aviso; abra **Verificar atualizações** nas configurações ou use `/spotify updates`. Os links oficiais de Modrinth, CurseForge e GitHub aparecem apenas quando cadastrados para uma publicação real. Nenhum JAR é baixado ou instalado pelo mod. O catálogo ainda está desativado porque a publicação nas lojas não foi iniciada. Veja [distribuição e notificações](docs/multiversion.md#notificações-de-novas-versões).
+As duas versões verificam periodicamente um catálogo público de versões do projeto, sem login Spotify e sem bloquear o jogo. Quando há uma versão mais recente compatível, aparece um aviso; abra **Verificar atualizações** nas configurações ou use `/spotify updates`. Os links oficiais de Modrinth, CurseForge e GitHub aparecem apenas quando cadastrados para uma publicação real. Nenhum JAR é baixado ou instalado pelo mod. O catálogo oficial permanece desativado enquanto não houver publicações; o catálogo de previews acompanha os builds de teste no GitHub Actions. A partir da versão 0.1.1, a tela inclui o botão **Testar aviso** (simulação local) para conferir a notificação mesmo sem uma versão mais recente. Veja [distribuição e notificações](docs/multiversion.md#notificações-de-novas-versões).
 
 ## Reportar um problema
 
 Nas configurações, escolha **Reportar erro**, ou use `/spotify report`. Em algumas falhas do mod aparece um aviso sugerindo o comando; ele não abre a tela nem transmite dados sozinho.
 
 1. Descreva o ocorrido e como reproduzir.
-2. Escolha **Revisar relatório**. Confira nome Minecraft, versão, estado Premium (ou não verificado), seu relato e até 16 eventos técnicos recentes do mod. Use a roda do mouse ou Tab/setas para ler a prévia.
+2. Escolha **Revisar relatório**. Confira nome Minecraft, versão, estado Premium (ou não verificado), seu relato e até 16 eventos técnicos recentes do mod e, se marcado, o trecho recente do arquivo `logs/latest.log`, filtrado antes da confirmação. Use a roda do mouse ou Tab/setas para ler a prévia.
 3. Escolha **Confirmar envio** somente se concordar com a transmissão ao Discord da equipe. Você também pode voltar, editar ou cancelar.
 
 O relatório não inclui arquivo `latest.log`, chat, credenciais, conteúdo de músicas nem mensagens brutas das exceções. Há filtragem de provável informação sensível, mas evite inserir dados pessoais manualmente. O intervalo mínimo entre envios é de 30 segundos, sempre mediante confirmação. O servidor exige um desafio criptográfico temporário por relatório; a defesa reduz abuso, mas não garante exclusividade de clientes públicos. O webhook permanece exclusivamente no servidor; o envio exige que o coordenador esteja atualizado e configurado. Consulte [privacidade, limites e configuração](docs/ERROR-REPORTS.md).

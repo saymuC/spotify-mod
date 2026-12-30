@@ -102,7 +102,9 @@ Never upload from pull requests; never publish unsupported versions or expose ke
 
 O cliente consulta o arquivo público `distribution/updates.json` na branch `main` do repositório oficial via HTTPS, sem redirecionamento, credenciais, identificadores do jogador ou dependência do coordenador. A consulta ocorre em background ao entrar em um mundo, repete após seis horas (30 minutos após falha) e pode ser solicitada manualmente a cada 30 segundos. Cada nova versão é anunciada uma vez por execução do jogo. Uma resposta ausente, inválida ou incompatível não impede jogar. A tela mostra a situação, a versão instalada e os links disponíveis; não baixa, executa ou substitui arquivos. Para desabilitar as consultas (inclusive em fixtures offline), use `-Dspotify.update.offline=true` nos argumentos JVM.
 
-O catálogo começa desativado (`enabled: false`, lista vazia). Depois que os JARs oficiais forem aprovados e **efetivamente publicados**, uma PR de publicação deve habilitar o catálogo e adicionar as entradas correspondentes. Exemplo de estrutura (versões e slugs são apenas ilustrativos):
+O catálogo alternativo `distribution/updates-preview.json` permite notificar novas versões de teste sem publicar nas lojas. Está habilitado para a versão 0.1.1 nas duas variantes e aponta exclusivamente para os builds do repositório no GitHub Actions (o download de artefatos pode exigir login). Ao alterar `mod_version` em uma PR com builds aprovados, mantenha as duas entradas de preview iguais; a validação do CI rejeita divergências. Não confunda preview com publicação oficial. Clientes 0.1.0 consultam apenas o catálogo oficial; instale a versão 0.1.1 uma vez para ter a nova lógica. Para testar o toast sem uma atualização real, use **Testar aviso** em `/spotify updates`. A simulação não altera a versão instalada nem o catálogo.
+
+O catálogo de publicações oficiais começa desativado (`enabled: false`, lista vazia). Depois que os JARs oficiais forem aprovados e **efetivamente publicados**, uma PR de publicação deve habilitar o catálogo e adicionar as entradas correspondentes. Exemplo de estrutura (versões e slugs são apenas ilustrativos):
 
 ```json
 {

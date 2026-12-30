@@ -11,6 +11,7 @@ import java.util.UUID;
 
 final class FabricClientPlatform extends ClientPlatform {
     private Minecraft mc(){return Minecraft.getInstance();}
+    @Override Path gameDir(){return FabricLoader.getInstance().getGameDir();}
     @Override Path configDir(){return FabricLoader.getInstance().getConfigDir();}
     @Override SpotifyService spotify(){return SpotifyModClient.spotify();}
     @Override void execute(Runnable task){mc().execute(task);}
@@ -31,6 +32,7 @@ final class FabricClientPlatform extends ClientPlatform {
     @Override void refreshRooms(){if(mc().screen instanceof MusicRoomsScreen screen)screen.changed();else if(mc().screen instanceof ClassicMusicRoomsScreen classic)classic.changed();}
     @Override void openRooms(Object parent){mc().setScreen(Boolean.getBoolean("spotify.ui.classicRooms")?new ClassicMusicRoomsScreen((Screen)parent):new MusicRoomsScreen((Screen)parent));}
     @Override void notice(String message){SpotifyModClient.showToast(Component.literal(message));}
+    @Override void updateNotice(String message){notice(message);if(mc().player!=null)mc().gui.getChat().addMessage(Component.literal("[Spotify] "+message));}
     @Override boolean hasCover(String key){return CoverTextures.has(key);}
     @Override void putCover(String key,byte[] data){CoverTextures.put(key,data);}
 }

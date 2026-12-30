@@ -36,7 +36,7 @@ public class ForgeUiHost extends GuiScreen {
     }
     @Override public void initGui(){
         if(scene==null)scene=new UiScene(root);
-        if(atlas==null)try{
+        if(atlas==null&&theme!=Theme.CLASSIC_MENU)try{
             atlas=mc.getTextureManager().getDynamicTextureLocation("sui_font",new DynamicTexture(ImageIO.read(new ByteArrayInputStream(SharedFont.png()))));
         }catch(IOException ex){throw new IllegalStateException("Cannot decode embedded SUI font",ex);}
         Keyboard.enableRepeatEvents(true);
@@ -44,11 +44,12 @@ public class ForgeUiHost extends GuiScreen {
     }
     protected java.util.Map<String,ResourceLocation> images(){return Collections.emptyMap();}
     @Override public void drawScreen(int x,int y,float partialTicks){
-        if(scene==null||atlas==null)return;
+        if(scene==null||atlas==null&&theme!=Theme.CLASSIC_MENU)return;
         long start=probe==null?0:System.nanoTime();
         try{
+            if(theme==Theme.CLASSIC_MENU)drawDefaultBackground();
             scene.mouseMove(x,y);
-            try(ForgeUiBackend backend=new ForgeUiBackend(mc,atlas,images())){scene.render(backend,theme);}
+            try(ForgeUiBackend backend=new ForgeUiBackend(mc,atlas,images(),theme==Theme.CLASSIC_MENU)){scene.render(backend,theme);}
         }finally{if(probe!=null)probe.record(System.nanoTime()-start);}
     }
     @Override protected void mouseClicked(int x,int y,int b){if(scene!=null)scene.mouseDown(x,y,b);}

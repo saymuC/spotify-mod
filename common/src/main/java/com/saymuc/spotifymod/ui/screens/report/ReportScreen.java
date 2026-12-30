@@ -14,35 +14,41 @@ import java.util.function.Consumer;
 /** A report is never dispatched until a separate explicit confirmation after reviewing the snapshot. */
 public final class ReportScreen extends UiNode {
     public interface Actions {
-        List<String> review(String description);
+        void review(String description,boolean includeLog,Consumer<List<String>> done);
         void send(Consumer<String> result);
         void close();
     }
     private final Actions actions;
+    private final java.util.function.ToIntFunction<String> measure;
     private final Label title=new Label("Reportar erro",Label.Role.HEADING).fit();
     private final Label status=new Label("",Label.Role.MUTED).fit();
     private final Button primary,back;
     private final TextField description=new TextField(700,false,c->true,v->{});
+    private final Toggle log=new Toggle("Incluir logs/latest.log (filtrado)",true,v->{});
     private ScrollColumn body;
     private List<String> review;
-    private boolean sending,finished;
+    private boolean preparing,sending,finished;
     private int wrappedWidth=-1;
-    public ReportScreen(Actions actions){
-        this.actions=Objects.requireNonNull(actions);
+    public ReportScreen(Actions actions){this(actions,s->SharedFont.width(s,Theme.DEFAULT.body));}
+    public ReportScreen(Actions actions,java.util.function.ToIntFunction<String> measure){
+        this.actions=Objects.requireNonNull(actions);this.measure=Objects.requireNonNull(measure);
         description.setPlaceholder("O que aconteceu? Como reproduzir?");
         primary=new Button("Revisar relatório",Button.Kind.PRIMARY,this::next);
         back=new Button("Cancelar",Button.Kind.SECONDARY,this::back);
         add(title);add(status);add(back);add(primary);build();
     }
     private void next(){
-        if(sending||finished)return;
+        if(preparing||sending||finished)return;
         if(review==null){
             if(description.value().trim().isEmpty()){status.setText("Descreva o problema antes de continuar.");return;}
-            try{review=actions.review(description.value());}
-            catch(RuntimeException ex){status.setText("Não foi possível preparar o relatório.");return;}
-            if(review==null){status.setText("Relatório indisponível.");return;}
-            status.setText("Revise os dados abaixo. Nenhum envio foi feito.");
-            build();primary.setLabel("Confirmar envio");back.setLabel("Editar / cancelar");
+            preparing=true;primary.setEnabled(false);back.setEnabled(false);description.setEnabled(false);log.setEnabled(false);
+            status.setText("Preparando diagnóstico e log...");
+            try{actions.review(description.value(),log.checked(),lines->{
+                preparing=false;primary.setEnabled(true);back.setEnabled(true);description.setEnabled(true);log.setEnabled(true);
+                if(lines==null){status.setText("Não foi possível preparar o relatório.");return;}
+                review=lines;status.setText("Revise os dados abaixo. Nenhum envio foi feito.");
+                build();primary.setLabel("Confirmar envio");back.setLabel("Editar / cancelar");
+            });}catch(RuntimeException ex){preparing=false;primary.setEnabled(true);back.setEnabled(true);description.setEnabled(true);log.setEnabled(true);status.setText("Não foi possível preparar o relatório.");}
         }else{
             sending=true;primary.setEnabled(false);back.setEnabled(false);status.setText("Enviando relatório...");
             try{actions.send(result->{
@@ -52,19 +58,19 @@ public final class ReportScreen extends UiNode {
         }
     }
     private void back(){
-        if(sending)return;
+        if(preparing||sending)return;
         if(review!=null&&!finished){review=null;status.setText("");primary.setLabel("Revisar relatório");back.setLabel("Cancelar");build();}
         else actions.close();
     }
     private void build(){
-        if(body!=null){if(description.parent()==body)body.remove(description);remove(body);}
+        if(body!=null){if(description.parent()==body)body.remove(description);if(log.parent()==body)body.remove(log);remove(body);}
         remove(back);remove(primary);body=new ScrollColumn();add(body);add(back);add(primary);
         if(review==null){
             append("Envie um relato voluntário para a equipe do mod.",Label.Role.BODY);
-            append("Inclui nome Minecraft, status Premium e diagnóstico do mod.",Label.Role.MUTED);
-            append("Não inclua senhas, links privados ou dados pessoais.",Label.Role.MUTED);
+            append("Inclui nome, versão, Premium e diagnóstico do mod.",Label.Role.MUTED);
+            append("O log pode conter dados pessoais. Confira a prévia; desmarque para não anexar.",Label.Role.MUTED);
             append("Nada é enviado sem sua confirmação.",Label.Role.BODY);
-            body.append(description,30);
+            body.append(description,30);body.append(log,28);
         }else{
             body.enableKeyboardScroll();
             append("Prévia do relatório • destino: Discord da equipe",Label.Role.HEADING);
@@ -73,13 +79,13 @@ public final class ReportScreen extends UiNode {
             for(String line:review){
                 if(line.isEmpty()){body.append(new Label("",Label.Role.MUTED),10);continue;}
                 // Enough lines to show all bounded diagnostic text; no silent ellipsis in the preview.
-                for(String part:TextFlow.wrap(line,width,Math.max(1,line.codePointCount(0,line.length())),s->SharedFont.width(s,Theme.DEFAULT.body)))
+                for(String part:TextFlow.wrap(line,width,Math.max(1,line.codePointCount(0,line.length())),measure))
                     body.append(new Label(part,Label.Role.BODY),18);
             }
         }
     }
     private void append(String message,Label.Role role){
-        for(String line:TextFlow.wrap(message,Math.max(32,wrappedWidth),message.length(),s->SharedFont.width(s,Theme.DEFAULT.body)))
+        for(String line:TextFlow.wrap(message,Math.max(32,wrappedWidth),message.length(),measure))
             body.append(new Label(line,role),role==Label.Role.HEADING?22:18);
     }
     @Override protected void layoutChildren(){

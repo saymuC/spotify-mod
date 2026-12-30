@@ -18,6 +18,7 @@ public final class Toggle extends UiNode {
     @Override public boolean focusable(){return enabled();}
     @Override public void activate(){if(enabled()){checked=!checked;changed.accept(checked);}}
     @Override protected void draw(UiRenderBackend b,Theme t){
+        if(b.nativeButton(bounds(),label+": "+(checked?"Sim":"Não"),enabled(),hovered()||focused()||pressed(),checked))return;
         Rect r=bounds().inset(4);
         if(focused())b.roundedRect(bounds(),t.radius,t.primary);
         b.roundedRect(bounds().inset(focused()?2:0),t.radius,t.surface);

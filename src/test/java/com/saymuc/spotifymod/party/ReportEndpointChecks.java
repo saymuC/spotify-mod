@@ -52,7 +52,10 @@ public final class ReportEndpointChecks {
         AtomicInteger deliveries=new AtomicInteger();
         AtomicReference<ReportPayload> captured=new AtomicReference<>();
         ReportPayload input=new ReportPayload(1,"Fixture","PREMIUM","FABRIC_1.21.11","0.1.0","Falha @everyone token: example-secret",
-            List.of(new ReportPayload.Diagnostic(1000,"LOGIN","java.io.IOException",List.of("com.saymuc.spotifymod.client.SpotifyService#login:42"))));
+            List.of(new ReportPayload.Diagnostic(1000,"LOGIN","java.io.IOException",List.of("com.saymuc.spotifymod.client.SpotifyService#login:42"))),"[12:34:56] [ERROR]: Connection reset\naccess_token=secret-fixture\n");
+        var oldJson=GSON.toJsonTree(input).getAsJsonObject();oldJson.remove("latestLog");
+        var oldReport=GSON.fromJson(oldJson,ReportPayload.class).normalized();
+        eq("",oldReport.latestLog());eq(1,JsonParser.parseString(DiscordReportSink.embed(oldReport)).getAsJsonObject().getAsJsonArray("attachments").size());
         String body=GSON.toJson(input);
         try(var relay=new RoomRelay(new InetSocketAddress("127.0.0.1",0),"",dir.resolve("bans.txt"),clock::get,true,report->{
             captured.set(report);return deliveries.incrementAndGet()!=2;
@@ -87,6 +90,10 @@ public final class ReportEndpointChecks {
             var embed=JsonParser.parseString(DiscordReportSink.embed(captured.get())).getAsJsonObject();
             eq(0,embed.getAsJsonObject("allowed_mentions").getAsJsonArray("parse").size());
             eq(1,embed.getAsJsonArray("embeds").size());
+            eq(2,embed.getAsJsonArray("attachments").size());
+            if(!captured.get().latestLog().contains("Connection reset")||captured.get().latestLog().contains("secret-fixture"))throw new AssertionError("log redaction");
+            String multipart=new String(DiscordReportSink.multipart(captured.get(),"fixture-boundary"),StandardCharsets.UTF_8);
+            if(!multipart.contains("filename=\"latest.log\"")||!multipart.contains("Connection reset")||multipart.contains("secret-fixture"))throw new AssertionError("log attachment missing or unfiltered");
             eq(429,send(port,body));eq(1,deliveries.get());
             clock.addAndGet(30_000);
             var failed=ticket(port,body);

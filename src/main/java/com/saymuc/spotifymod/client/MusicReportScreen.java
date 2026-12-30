@@ -7,6 +7,6 @@ import net.minecraft.client.gui.screens.Screen;
 
 final class MusicReportScreen extends FabricUiHost {
     MusicReportScreen(Screen parent){
-        super(parent,ErrorReportClient.view(()->Minecraft.getInstance().setScreen(parent)),Theme.DEFAULT,1);
+        super(parent,ErrorReportClient.view(()->Minecraft.getInstance().setScreen(parent),s->Theme.playerMenu()==Theme.CLASSIC_MENU?Minecraft.getInstance().font.width(s.replace('§','?')):com.saymuc.spotifymod.ui.typography.SharedFont.width(s,Theme.DEFAULT.body)),Theme.playerMenu(),1);
     }
 }
