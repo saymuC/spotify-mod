@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Fail closed on production changes outside the reviewed unified UI scope."""
+import argparse
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SHARED = "common/src/main/java/com/saymuc/spotifymod/ui/"
+ALLOWED_PREFIXES = (
+    SHARED, "docs/ui/", "src/test/java/com/saymuc/spotifymod/ui/",
+    "src/main/java/com/saymuc/spotifymod/ui/platform/",
+    "versions/forge-1.8.9/src/main/java/com/saymuc/spotifymod/ui/platform/",
+)
+ALLOWED_FILES = {
+    "scripts/check-ui-scope.py", "scripts/check-ui-core.sh",
+    ".github/workflows/ui-core.yml",
+}
+FORBIDDEN = re.compile(r"\b(?:net\s*\.\s*(?:minecraft|minecraftforge|fabricmc)|org\s*\.\s*lwjgl|java\s*\.\s*(?:net|io|nio\s*\.\s*file)|com\s*\.\s*saymuc\s*\.\s*spotifymod\s*\.\s*(?:party|client))\s*\.")
+
+
+def allowed(path):
+    return path in ALLOWED_FILES or path.startswith(ALLOWED_PREFIXES)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("base")
+    parser.add_argument("head")
+    args = parser.parse_args()
+    # --no-renames reports both old and new paths, including protected file deletes.
+    diff = subprocess.check_output(
+        ["git", "diff", "--no-renames", "--name-only", "-z", args.base, args.head],
+        cwd=ROOT,
+    )
+    violations = [f"Out-of-scope file: {p}" for p in diff.decode().split("\0") if p and not allowed(p)]
+    files = subprocess.check_output(
+        ["git", "ls-tree", "-r", "--name-only", "-z", args.head, "--", SHARED], cwd=ROOT
+    ).decode().split("\0")
+    for file in files:
+        if not file.endswith(".java"):
+            continue
+        content = subprocess.check_output(
+            ["git", "show", f"{args.head}:{file}"], cwd=ROOT
+        ).decode("utf-8")
+        if FORBIDDEN.search(content):
+            violations.append(f"Forbidden dependency in shared UI: {file}")
+    if violations:
+        print("\n".join(violations), file=sys.stderr)
+        return 1
+    print("PASS: unified UI change scope and shared dependency isolation")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

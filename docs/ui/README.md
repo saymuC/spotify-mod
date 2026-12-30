@@ -1,0 +1,26 @@
+# Spotify UI Core (SUI)
+
+The master plan is the owner's supplied brief. This round establishes a Java 8-compatible
+retained UI foundation without replacing any game screen or changing audio/Party behavior.
+The existing screens remain the default and fallback. No dependencies or release workflow
+are introduced.
+
+| Round | Scope | Acceptance |
+|---|---|---|
+| 1 | 00–02: audit, tokens, core; initial controls and motion primitives | Offline checks, isolation guard, baseline fixtures inventoried |
+| 2 | 03–05: game backends, common glyph assets, remaining controls and accessibility | Real both-client graphical tests, geometry and pixel comparisons |
+| 3 | 06–07: room discovery and active room | Existing commands only; all Party flows and offline visual fixtures |
+| 4 | 08–09: music navigation and HUD/settings | Preserve all existing capabilities and preference schema |
+| 5 | 10–11: final certification and cleanup | Benchmarks, parity, player acceptance, both packaged JARs |
+
+Each round uses a separate reviewed PR, with small logical commits where practical.
+No merge, deployment, or release is performed by the UI developer. Do not call a stage
+certified if its real-client checks are missing.
+
+- [Owner's master plan](MASTER-PLAN.md)
+- [Current audit](CURRENT-UI-AUDIT.md)
+- [Design system](DESIGN-SYSTEM.md)
+- [Architecture](UI-ARCHITECTURE.md)
+- [Component catalogue](COMPONENT-CATALOG.md)
+- [Testing and evidence](TESTING.md)
+- [Domain isolation](adr/004-domain-isolation.md)
