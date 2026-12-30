@@ -48,6 +48,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                         "Missing native Spotify key mapping");
             });
 
+            testSharedUi(context);
             context.runOnClient(client->{
                 var notices=(ConnectionFeedback)field("connectionFeedback");
                 var generation=((java.util.concurrent.atomic.AtomicLong)field("worldGeneration")).get();
@@ -949,6 +950,31 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             try{Thread.sleep(20);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new AssertionError(ex);}
         }while(System.nanoTime()<deadline);
         throw new AssertionError(message+": expected menu/carried/slot0/slot1 "+List.of(expectedMenu,carried,slot0,slot1)+", got "+actual);
+    }
+
+    private static void testSharedUi(ClientGameTestContext context) {
+        var oldScale=context.computeOnClient(client->client.options.guiScale().get());
+        context.runOnClient(client->client.options.guiScale().set(2));
+        var clicks=new java.util.concurrent.atomic.AtomicInteger();
+        var preview=new com.saymuc.spotifymod.ui.screens.ComponentPreview(clicks::incrementAndGet);
+        context.setScreen(()->new com.saymuc.spotifymod.ui.platform.FabricUiHost(null,preview.root,
+                com.saymuc.spotifymod.ui.theme.Theme.DEFAULT,1));
+        context.waitForScreen(com.saymuc.spotifymod.ui.platform.FabricUiHost.class);
+        cursor(context,1,1);
+        context.takeScreenshot("spotify-sui-catalogue");
+        // Real GLFW interaction, shared coordinates, physical release activates once.
+        var r=context.computeOnClient(client->preview.action.bounds());
+        cursor(context,r.x+r.width/2.0,r.y+r.height/2.0);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        check(clicks.get()==1,"SUI real click must activate exactly once");
+        context.getInput().pressKey(GLFW.GLFW_KEY_TAB);
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        // Focus has moved away from the action. Enter cannot repeat the click.
+        check(clicks.get()==1,"SUI tab focus did not advance");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitForScreen(null);
+        context.runOnClient(client->client.options.guiScale().set(oldScale));
     }
 
     private static void clickButton(ClientGameTestContext context, String label) {

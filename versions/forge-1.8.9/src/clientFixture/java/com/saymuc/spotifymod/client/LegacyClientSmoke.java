@@ -32,6 +32,8 @@ public final class LegacyClientSmoke {
     private Minecraft mc;
     private int phase,delay,format;
     private boolean done;
+    private final java.util.concurrent.atomic.AtomicInteger suiClicks=new java.util.concurrent.atomic.AtomicInteger();
+    private com.saymuc.spotifymod.ui.screens.ComponentPreview sui;
     private static final int HUD_ACCENT=0x65D6A4;
     @Mod.EventHandler public void init(FMLInitializationEvent event){
         mc=Minecraft.getMinecraft();
@@ -97,6 +99,28 @@ public final class LegacyClientSmoke {
         if(phase==8){shot("settings");ForgeKeys.onPress(Keyboard.KEY_F7,true);require(mc.currentScreen instanceof LegacyRoomsScreen,"rooms key");phase++;return;}
         if(phase==9){
             shot("rooms");require(!ForgeSpotifyMod.service().isConnected(),"fixture performed authentication");
+            sui=new com.saymuc.spotifymod.ui.screens.ComponentPreview(suiClicks::incrementAndGet);
+            mc.displayGuiScreen(new com.saymuc.spotifymod.ui.platform.ForgeUiHost(null,sui.root,
+                    com.saymuc.spotifymod.ui.theme.Theme.DEFAULT,1));
+            phase++;return;
+        }
+        if(phase==10){
+            shot("sui-catalogue");
+            BufferedImage rendered=ImageIO.read(mc.mcDataDir.toPath().resolve("screenshots/spotify-sui-catalogue.png").toFile());
+            int green=0;
+            for(int y=0;y<rendered.getHeight();y++)for(int x=0;x<rendered.getWidth();x++)
+                if((rendered.getRGB(x,y)&0xffffff)==0x1ed760)green++;
+            require(green>=20,"SUI catalogue missing accent pixels");
+            // Dispatch actual host methods with shared logical coordinates, not a backend mock.
+            Object host=mc.currentScreen;
+            com.saymuc.spotifymod.ui.layout.Rect b=sui.action.bounds();
+            java.lang.reflect.Method down=host.getClass().getDeclaredMethod("mouseClicked",int.class,int.class,int.class);
+            java.lang.reflect.Method up=host.getClass().getDeclaredMethod("mouseReleased",int.class,int.class,int.class);
+            down.setAccessible(true);up.setAccessible(true);
+            down.invoke(host,b.x+b.width/2,b.y+b.height/2,0);
+            up.invoke(host,b.x+b.width/2,b.y+b.height/2,0);
+            require(suiClicks.get()==1,"SUI host click did not dispatch once");
+            mc.displayGuiScreen(null);
             Files.write(mc.mcDataDir.toPath().resolve("fixture-pass.txt"),"PASS: actual Forge client, offline world, HUD presets and framebuffer HUD pixels in inventory, chat and pause; editor, settings and rooms opened\n".getBytes(StandardCharsets.UTF_8));
             done=true;mc.shutdown();
         }

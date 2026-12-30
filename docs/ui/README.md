@@ -1,7 +1,6 @@
 # Spotify UI Core (SUI)
 
-The master plan is the owner's supplied brief. This round establishes a Java 8-compatible
-retained UI foundation without replacing any game screen or changing audio/Party behavior.
+The master plan is the owner's supplied brief. Rounds 1–2 establish a Java 8-compatible retained UI foundation, shared typography, and optional game hosts without replacing any production screen or changing audio/Party behavior.
 The existing screens remain the default and fallback. No dependencies or release workflow
 are introduced.
 

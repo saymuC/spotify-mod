@@ -82,7 +82,10 @@ public final class UiScene {
         UiNode next = target(x, y);
         setHover(next); setFocus(next);
         capture = next;
-        if (capture != null) capture.pressed(true);
+        if (capture != null) {
+            capture.pressed(true);
+            capture.pointerDown(viewport.logicalX(x),viewport.logicalY(y));
+        }
         return capture != null;
     }
     public boolean mouseUp(double x, double y, int button) {
@@ -117,6 +120,19 @@ public final class UiScene {
     }
     public boolean keyInput(int key, boolean shift, boolean control) {
         return prepare() && focus != null && focus.keyInput(key, shift, control);
+    }
+    public boolean paste(String text) {return prepare()&&focus!=null&&focus.paste(text);}
+    public String selectionForClipboard(){return prepare()&&focus!=null?focus.selectionForClipboard():null;}
+    public boolean cutSelection(){return prepare()&&focus!=null&&focus.cutSelection();}
+    public boolean scroll(double screenX,double screenY,double rows) {
+        if (!prepare() || !Double.isFinite(rows) || rows==0) return false;
+        return scroll(root,viewport.logicalX(screenX),viewport.logicalY(screenY),rows);
+    }
+    private boolean scroll(UiNode n,double x,double y,double rows) {
+        if (!n.visible() || !n.enabled() || !n.bounds().contains(x,y)) return false;
+        List<UiNode> children=n.children();
+        for(int i=children.size()-1;i>=0;i--) if(scroll(children.get(i),x,y,rows)) return true;
+        return n.scroll(rows);
     }
     public void close() {
         cancelCapture(); setHover(null); setFocus(null); closed = true;

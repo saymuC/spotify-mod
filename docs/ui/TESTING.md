@@ -15,3 +15,18 @@
 
 Current tests use a fake recording backend, checking clip/transform balance and
 that render never triggers an action. This is not proof of graphics parity or FPS.
+
+## Round 2
+Both existing client smoke harnesses open the same ComponentPreview, capture
+`spotify-sui-catalogue.png`, and exercise host click routing. Fabric uses its real
+GLFW fixture; Forge dispatches mouse methods in the actual client. Offline checks
+cover glyph advances/fallback, atlas header, scissor math, virtual item reuse,
+mask/clipboard, navigation and component fixture sizes. The real-client screenshots
+must be inspected and compared; no claim of SSIM >=0.99 or target frame budgets yet.
+
+The new catalogue parity job downloads both real-client screenshot artifacts,
+verifies the known panel proportions and accent pixel presence, saves normalized
+crops, and reports global RGB SSIM against the 0.99 target. SSIM is initially
+diagnostic while GPU rasterization is calibrated; run the comparator with
+`--minimum .99` to enforce the strict threshold. The full matrix and local
+performance evidence are still pending.
