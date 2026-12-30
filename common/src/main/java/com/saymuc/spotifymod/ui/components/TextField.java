@@ -4,6 +4,8 @@ import com.saymuc.spotifymod.ui.core.UiNode;
 import com.saymuc.spotifymod.ui.input.UiKey;
 import com.saymuc.spotifymod.ui.layout.Rect;
 import com.saymuc.spotifymod.ui.render.UiRenderBackend;
+import com.saymuc.spotifymod.ui.render.TextStyle;
+import com.saymuc.spotifymod.ui.typography.SharedFont;
 import com.saymuc.spotifymod.ui.theme.Theme;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -18,6 +20,7 @@ public final class TextField extends UiNode {
     private final Consumer<String> changed;
     private String value = "";
     private int caret, anchor;
+    private TextStyle renderedStyle=Theme.DEFAULT.body;
     public TextField(int limit, boolean masked, IntPredicate accepts, Consumer<String> changed) {
         if (limit < 1) throw new IllegalArgumentException("invalid max length");
         this.maxCodePoints = limit; this.masked = masked;
@@ -43,6 +46,28 @@ public final class TextField extends UiNode {
         caret = anchor = start + replacement.length();
         if (!next.equals(value)) { value = next; changed.accept(value); }
         return true;
+    }
+    @Override public void pointerDown(double x,double y){
+        Rect inner=bounds().inset(Theme.SM);
+        int currentWidth=SharedFont.width(display(value.substring(0,caret)),renderedStyle);
+        double local=x-inner.x+Math.max(0,currentWidth-inner.width+1);
+        int at=0, width=0;
+        while(at<value.length()){
+            int cp=value.codePointAt(at);
+            int advance=SharedFont.advance(SharedFont.glyph(masked?'•':cp,renderedStyle.bold),renderedStyle);
+            if(local<width+advance/2.0)break;
+            width+=advance;at+=Character.charCount(cp);
+        }
+        caret=anchor=at;
+    }
+    @Override public boolean paste(String text){
+        if(!enabled()||text==null||text.length()>(long)maxCodePoints*2||
+                !text.codePoints().allMatch(this::allowed))return false;
+        return replace(start(),end(),text);
+    }
+    @Override public String selectionForClipboard(){return masked||!enabled()||caret==anchor?null:value.substring(start(),end());}
+    @Override public boolean cutSelection(){
+        return !masked&&enabled()&&caret!=anchor&&replace(start(),end(),"");
     }
     @Override public boolean textInput(int cp) {
         if (!enabled() || !allowed(cp)) return false;
@@ -76,6 +101,7 @@ public final class TextField extends UiNode {
         return out.toString();
     }
     @Override protected void draw(UiRenderBackend backend, Theme theme) {
+        renderedStyle=theme.body;
         Rect b = bounds();
         backend.roundedRect(b, Theme.RADIUS, focused() ? theme.primary : theme.border);
         backend.roundedRect(b.inset(1), Theme.RADIUS, theme.surface);

@@ -43,6 +43,8 @@ public abstract class UiNode {
             if (n == child) throw new IllegalArgumentException("component cycle");
         children.add(child); child.parent = this; invalidateLayout();
     }
+    /** Reorder existing children without detaching their focus/capture state. */
+    protected final void orderChildren(java.util.Comparator<UiNode> order) { children.sort(order); }
     public final boolean remove(UiNode child) {
         if (!children.remove(child)) return false;
         child.parent = null;
@@ -75,6 +77,11 @@ public abstract class UiNode {
         } finally { backend.popClip(); }
     }
     protected abstract void draw(UiRenderBackend backend, Theme theme);
+    public void pointerDown(double x,double y) { }
+    public boolean paste(String text) { return false; }
+    public String selectionForClipboard() { return null; }
+    public boolean cutSelection() { return false; }
+    public boolean scroll(double rows) { return false; }
     public boolean focusable() { return false; }
     public void activate() { }
     public boolean textInput(int codePoint) { return false; }
