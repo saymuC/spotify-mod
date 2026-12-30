@@ -15,6 +15,9 @@ public final class ReportChecks {
         check(report.diagnostics().get(0).frames().size()==1,"frames allowlisted");
         check(report.diagnosticsText().contains("PLAYBACK")&&!report.diagnosticsText().contains("private"),"structured log");
         String unicode="🎵".repeat(700);check(ReportPayload.cleanDescription(unicode).codePointCount(0,ReportPayload.cleanDescription(unicode).length())==700,"Unicode size");
+        ReportDiagnostics.recordAttempt(ReportPayload.Event.LOGIN);
+        check(ReportDiagnostics.snapshot().size()==1&&ReportDiagnostics.snapshot().get(0).event().equals("LOGIN"),"in-flight login in report");
+        check(!ReportDiagnostics.pollNotice(1),"attempt alone is not an error notification");
         for(int n=0;n<40;n++)ReportDiagnostics.record(ReportPayload.Event.CONFIG,new IllegalStateException("not to be sent"));
         check(ReportDiagnostics.snapshot().size()==16,"bounded ring");
         check(!ReportDiagnostics.snapshot().toString().contains("not to be sent"),"no exception messages");

@@ -69,6 +69,11 @@ public final class LegacyClientSmoke {
             require(Arrays.asList(mc.gameSettings.keyBindings).contains(ForgeKeys.Action.OPEN.mapping),"native keybind missing");
             ForgeSpotifyMod.prefs().update(p->PlayerPreferences.DEFAULT.withLyrics(true).withPosition(true,new PlayerPreferences.Position(0,0)));
             require(CoreLog.LOGGER.isInfoEnabled(),"private logger not configured");
+            // The real LaunchWrapper classloader delegates org.apache.logging.* to its parent.
+            Class<?> factory=Class.forName("com.saymuc.spotifymod.internal.org.slf4j.LoggerFactory");
+            Object loggerFactory=factory.getMethod("getILoggerFactory").invoke(null);
+            require(loggerFactory.getClass().getName().equals("com.saymuc.spotifymod.internal.org.apache.logging.slf4j.Log4jLoggerFactory"),
+                "librespot SLF4J provider must resolve inside Forge, not fall back to NOP");
             require("4".equals(ForgeKeys.label(ForgeKeys.Action.PREVIOUS)),"compact numpad label");
             int originalKey=ForgeKeys.Action.VOLUME_DOWN.mapping.getKeyCode();
             ForgeKeys.Action.VOLUME_DOWN.mapping.setKeyCode(Keyboard.KEY_MINUS);

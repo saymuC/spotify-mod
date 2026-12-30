@@ -441,7 +441,7 @@ public final class SpotifyService {
                         connectionNotice(generation,ConnectionFeedback.Event.FAILED);
                     }
                     // Log the exception type, not credential bodies or authorization data.
-                    if(!retry)ReportDiagnostics.record(ReportPayload.Event.CONNECTION,ex);
+                    if(!retry)ReportDiagnostics.record(ReportPayload.Event.CONNECTION,ex.getCause() instanceof LinkageError?ex.getCause():ex);
                     CoreLog.LOGGER.warn("Spotify stored-session recovery attempt {} failed ({}); retry={}",
                             attempt.number(),ex.getClass().getSimpleName(),retry);
                 }
@@ -515,6 +515,8 @@ public final class SpotifyService {
         long generation=worldGeneration.get();
         if(!credentialsFile().isFile()){if(onComplete!=null)onComplete.accept(null);return;}
         connectionNotice(generation,ConnectionFeedback.Event.CONNECTING);
+        connectionStatus="Conectando ao Spotify...";
+        ReportDiagnostics.recordAttempt(ReportPayload.Event.LOGIN);
         submit(()->{
             try{
                 loginStoredBlocking(generation);
@@ -522,6 +524,7 @@ public final class SpotifyService {
                     if(generation!=worldGeneration.get())return null;
                     if(player==null||recovery.disconnected())throw new IOException("Spotify session not established");
                     transport.established(transportClock.getAsLong());
+                    connectionStatus="";
                     connectionNotice(generation,ConnectionFeedback.Event.CONNECTED);
                 }
             }catch(Exception ex){
@@ -530,6 +533,7 @@ public final class SpotifyService {
                 synchronized(transport){
                     if(generation!=worldGeneration.get())return null;
                     if(!StoredLoginFailures.retryable(ex))throw ex;
+                    ReportDiagnostics.record(ReportPayload.Event.LOGIN,ex);
                     transport.initialFailure(transportClock.getAsLong());recovery.dropped();
                     connectionStatus="Conexão instável — tentando novamente";
                     connectionNotice(generation,ConnectionFeedback.Event.RECONNECTING);
@@ -538,7 +542,12 @@ public final class SpotifyService {
             }
             return null;
         },error->{
-            if(error!=null){ReportDiagnostics.record(ReportPayload.Event.LOGIN,error);connectionNotice(generation,ConnectionFeedback.Event.FAILED);}
+            if(error!=null){
+                ReportDiagnostics.record(ReportPayload.Event.LOGIN,error.getCause() instanceof LinkageError?error.getCause():error);
+                connectionStatus="Falha ao conectar — use Reconectar";
+                CoreLog.LOGGER.warn("Spotify initial login failed ({})",error.getCause() instanceof LinkageError?error.getCause().getClass().getSimpleName():error.getClass().getSimpleName());
+                connectionNotice(generation,ConnectionFeedback.Event.FAILED);
+            }
             if(onComplete!=null)onComplete.accept(error);
         });
     }
@@ -915,13 +924,13 @@ public final class SpotifyService {
 		loadGate.end();
 		try {
 			if (oldPlayer != null) oldPlayer.close();
-		} catch (Exception ex) {
-			CoreLog.LOGGER.warn("Error closing Spotify player", ex);
+		} catch (Exception | LinkageError ex) {
+			CoreLog.LOGGER.warn("Error closing Spotify player ({})", ex.getClass().getSimpleName());
 		} finally {
 			try {
 				if (oldSession != null) oldSession.close();
-			} catch (Exception ex) {
-				CoreLog.LOGGER.warn("Error closing Spotify session", ex);
+			} catch (Exception | LinkageError ex) {
+				CoreLog.LOGGER.warn("Error closing Spotify session ({})", ex.getClass().getSimpleName());
 			}
 		}
 	}
@@ -936,8 +945,14 @@ public final class SpotifyService {
 				work.call();
 			} catch (Exception ex) {
 				error = ex;
-			}
-			if(error!=null&&generation==worldGeneration.get())ReportDiagnostics.record(ReportPayload.Event.OPERATION,error);
+			} catch (LinkageError ex) {
+                // Library incompatibilities are not transient network failures. Don't leave a
+                // GUI callback waiting forever or report a partially initialized player as connected.
+                if(session!=null||player!=null)closeConnection();
+                error=linkageFailure(ex);
+            }
+			if(error!=null&&generation==worldGeneration.get())ReportDiagnostics.record(ReportPayload.Event.OPERATION,
+                error.getCause() instanceof LinkageError?error.getCause():error);
             if (error != null && onComplete == null)
 				CoreLog.LOGGER.warn("Spotify operation failed", error);
 			if (onComplete != null) {
@@ -947,17 +962,30 @@ public final class SpotifyService {
 		});
 	}
 
-	private void loginStoredBlocking(long generation) throws Exception {
+    private static IllegalStateException linkageFailure(LinkageError ex){
+        return new IllegalStateException("Biblioteca Spotify incompatível com esta instalação do mod.",ex);
+    }
+
+    private void loginStoredBlocking(long generation) throws Exception {
         if(generation!=worldGeneration.get()||session!=null)return;
         File credentials=credentialsFile();
         if(!credentials.isFile())throw new java.io.FileNotFoundException("Stored Spotify credentials unavailable");
-        Session connected=storedConnector.connect(credentials);
-        if(generation!=worldGeneration.get()){
-            connected.close();return;
+        try{
+            CoreLog.LOGGER.info("Spotify saved-session login started");
+            Session connected=storedConnector.connect(credentials);
+            if(generation!=worldGeneration.get()){
+                connected.close();return;
+            }
+            session=connected;
+            CoreLog.LOGGER.info("Spotify session authenticated; initializing player");
+            finishLogin();
+        }catch(LinkageError ex){
+            if(session!=null||player!=null)closeConnection();
+            throw linkageFailure(ex);
+        }catch(Exception ex){
+            if(session!=null||player!=null)closeConnection();
+            throw ex;
         }
-        session=connected;
-        try{finishLogin();}
-        catch(Exception ex){closeConnection();throw ex;}
     }
 
 	private void loginBlocking(Consumer<String> onAuthUrl) throws Exception {
@@ -1060,6 +1088,7 @@ public final class SpotifyService {
             }
         });
         player = new Player(playerConf, session);
+        CoreLog.LOGGER.info("Spotify player constructed");
 		player.addEventsListener(new PlaybackEvents());
 		// Default to 20% so the mod doesn't blast at the account's previous volume.
 		player.setVolume(Player.VOLUME_MAX * 20 / 100);
