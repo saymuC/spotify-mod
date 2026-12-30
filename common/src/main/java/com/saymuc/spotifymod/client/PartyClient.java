@@ -56,7 +56,7 @@ final class PartyClient {
         relayEpoch=response.epoch();relayLastResponse=now();relayUnhealthy=false;relayMessage="";
         receive(response.snapshot());
     }
-    private void relayFailure(String message){if(relayMessage.isBlank()&&active())notice(message);relayMessage=message;advertisedPremium=null;}
+    private void relayFailure(String message){if(relayMessage.isBlank()){com.saymuc.spotifymod.report.ReportDiagnostics.record(com.saymuc.spotifymod.report.ReportPayload.Event.ROOM_CONNECTION,null);if(active())notice(message);}relayMessage=message;advertisedPremium=null;}
 
     Snapshot snapshot(){return snapshot;}
     Room room(){return snapshot==null?null:snapshot.room();}

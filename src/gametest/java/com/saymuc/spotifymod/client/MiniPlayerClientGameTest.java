@@ -999,6 +999,10 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             context.runOnClient(client->client.setScreen(new SharedMusicLoginScreen(client.screen,"https://example.invalid/offline-fixture")));
             context.waitForScreen(SharedMusicLoginScreen.class);
             cursor(context,1,1);context.takeScreenshot("spotify-sui-login");
+            context.runOnClient(client->client.setScreen(new MusicReportScreen(client.screen)));
+            context.waitForScreen(MusicReportScreen.class);
+            context.takeScreenshot("spotify-sui-report");
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicLoginScreen.class);
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicHudScreen.class);
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicSettingsScreen.class);
             context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(SharedMusicPlayerScreen.class);

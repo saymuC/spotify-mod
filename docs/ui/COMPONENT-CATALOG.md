@@ -30,3 +30,7 @@ The remaining component catalogue in the master plan is not implemented yet.
 Remaining: modal, tabs, dropdowns, tooltips, richer flex sizing, sliders, keybind
 capture and animation integration across all controls. Reduced motion primitive
 exists but preference saving, scaling and theme controls are not exposed yet.
+
+## Report review
+
+`ScrollColumn.enableKeyboardScroll()` opts a read-only preview into the focus order; Up/Down scroll and Home/End reach its boundaries. `ReportScreen` uses presentation callbacks only, and sends only after a separate confirm action.

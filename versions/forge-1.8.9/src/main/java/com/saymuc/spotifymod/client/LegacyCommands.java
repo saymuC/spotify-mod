@@ -12,7 +12,7 @@ import java.util.List;
 final class LegacyCommands extends CommandBase {
     static void register(){ClientCommandHandler.instance.registerCommand(new LegacyCommands());}
     @Override public String getCommandName(){return "spotify";}
-    @Override public String getCommandUsage(ICommandSender sender){return "/spotify <login|ui|settings|hud|play|pause|resume|next|previous|volume|rooms>";}
+    @Override public String getCommandUsage(ICommandSender sender){return "/spotify <login|ui|settings|hud|play|pause|resume|next|previous|volume|rooms|report>";}
     @Override public int getRequiredPermissionLevel(){return 0;}
     @Override public void processCommand(ICommandSender sender,String[] args)throws CommandException{
         if(args.length==0)throw new CommandException(getCommandUsage(sender));
@@ -25,6 +25,7 @@ final class LegacyCommands extends CommandBase {
             });break;
             case "ui":ForgeSpotifyMod.openNextTick(()->mc.displayGuiScreen(SharedLegacyPlayerScreen.select(null)));break;
             case "settings":ForgeSpotifyMod.openNextTick(()->mc.displayGuiScreen(SharedLegacySettingsScreen.select(null)));break;
+            case "report":ForgeSpotifyMod.openNextTick(()->mc.displayGuiScreen(new LegacyReportScreen(null)));break;
             case "rooms":ForgeSpotifyMod.openNextTick(()->PartyClient.get().open(null));break;
             case "hud":requireAllowed(service);ForgeSpotifyMod.prefs().update(p->p.withHud(!p.hudEnabled()));break;
             case "play":
@@ -42,7 +43,7 @@ final class LegacyCommands extends CommandBase {
         }
     }
     @Override public List<String> addTabCompletionOptions(ICommandSender sender,String[] args,net.minecraft.util.BlockPos pos){
-        return args.length==1?getListOfStringsMatchingLastWord(args,"login","ui","settings","hud","play","pause","resume","next","previous","volume","rooms"):java.util.Collections.emptyList();
+        return args.length==1?getListOfStringsMatchingLastWord(args,"login","ui","settings","hud","play","pause","resume","next","previous","volume","rooms","report"):java.util.Collections.emptyList();
     }
     private static void requireAllowed(SpotifyService service)throws CommandException{
         if(!service.playerMenusAllowed())throw new CommandException("Spotify Premium ou uma sala de música é necessário.");

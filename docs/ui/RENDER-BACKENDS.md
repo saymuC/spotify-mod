@@ -27,3 +27,5 @@ screen links to it; the scope guard permits only the two exact client test harne
 in addition to existing UI-only paths. Existing game surfaces remain unchanged.
 No benchmark establishes real GPU/CPU performance yet. The adapter is new code
 and needs full CI (including graphical launches) before migration.
+
+Both hosts now map Up/Down to shared input for the focusable report preview; Home/End reach its edges.

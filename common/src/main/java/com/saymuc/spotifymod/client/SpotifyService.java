@@ -1,5 +1,7 @@
 package com.saymuc.spotifymod.client;
 
+import com.saymuc.spotifymod.report.ReportDiagnostics;
+import com.saymuc.spotifymod.report.ReportPayload;
 import com.google.gson.JsonObject;
 import com.google.protobuf.ByteString;
 import com.spotify.metadata.Metadata;
@@ -173,6 +175,14 @@ public final class SpotifyService {
     boolean hasPremium(){
         Session current=session;
         return player!=null&&current!=null&&"premium".equalsIgnoreCase(current.getUserAttribute("type",""));
+    }
+    String reportPremium(){
+        Session current=session;
+        if(current==null)return "UNKNOWN";
+        try{
+            String type=current.getUserAttribute("type","");
+            return "premium".equalsIgnoreCase(type)?"PREMIUM":"free".equalsIgnoreCase(type)?"NON_PREMIUM":"UNKNOWN";
+        }catch(RuntimeException ex){return "UNKNOWN";}
     }
     boolean playerMenusAllowed(){return hasPremium()||PartyClient.get().active()||!state().uri().isEmpty()&&session==null;}
     PlaybackState viewState(){return PartyClient.get().guestState(state());}
@@ -431,6 +441,7 @@ public final class SpotifyService {
                         connectionNotice(generation,ConnectionFeedback.Event.FAILED);
                     }
                     // Log the exception type, not credential bodies or authorization data.
+                    if(!retry)ReportDiagnostics.record(ReportPayload.Event.CONNECTION,ex);
                     CoreLog.LOGGER.warn("Spotify stored-session recovery attempt {} failed ({}); retry={}",
                             attempt.number(),ex.getClass().getSimpleName(),retry);
                 }
@@ -527,7 +538,7 @@ public final class SpotifyService {
             }
             return null;
         },error->{
-            if(error!=null)connectionNotice(generation,ConnectionFeedback.Event.FAILED);
+            if(error!=null){ReportDiagnostics.record(ReportPayload.Event.LOGIN,error);connectionNotice(generation,ConnectionFeedback.Event.FAILED);}
             if(onComplete!=null)onComplete.accept(error);
         });
     }
@@ -656,7 +667,8 @@ public final class SpotifyService {
 				result = active == null || active != session || generation!=worldGeneration.get() || recovery.disconnected() || active.reconnecting()
 						? LookupResult.failure() : lookup.run(active);
 			} catch (Exception ex) {
-				CoreLog.LOGGER.warn("Spotify lookup failed", ex);
+				ReportDiagnostics.record(ReportPayload.Event.LOOKUP,ex);
+                CoreLog.LOGGER.warn("Spotify lookup failed", ex);
 				result = LookupResult.failure();
 			}
 			LookupResult<SearchItem> answer = result;
@@ -925,7 +937,8 @@ public final class SpotifyService {
 			} catch (Exception ex) {
 				error = ex;
 			}
-			if (error != null && onComplete == null)
+			if(error!=null&&generation==worldGeneration.get())ReportDiagnostics.record(ReportPayload.Event.OPERATION,error);
+            if (error != null && onComplete == null)
 				CoreLog.LOGGER.warn("Spotify operation failed", error);
 			if (onComplete != null) {
 				Exception result = error;
@@ -1155,7 +1168,8 @@ public final class SpotifyService {
 		public void onPlaybackFailed(Player player, Exception ex) {
 			if (player != SpotifyService.this.player) return;
 			failPendingPlaylist(player,ex);
-			CoreLog.LOGGER.warn("Spotify playback failed: uri={}, reconnecting={}",intendedUri,recovery.disconnected(),ex);
+			ReportDiagnostics.record(ReportPayload.Event.PLAYBACK,ex);
+            CoreLog.LOGGER.warn("Spotify playback failed: uri={}, reconnecting={}",intendedUri,recovery.disconnected(),ex);
             if(!userPaused)recovery.failed(intendedUri,state.get().positionMs(),System.nanoTime());
             connectionStatus=recovery.exhausted()?"Falha na reprodução — reconecte":"Falha de áudio — aguardando recuperação";
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));

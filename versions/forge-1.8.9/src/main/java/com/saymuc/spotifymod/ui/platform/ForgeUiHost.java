@@ -82,6 +82,8 @@ public class ForgeUiHost extends GuiScreen {
         switch(key){
             case Keyboard.KEY_BACK:return UiKey.BACKSPACE;
             case Keyboard.KEY_DELETE:return UiKey.DELETE;
+            case Keyboard.KEY_UP:return UiKey.UP;
+            case Keyboard.KEY_DOWN:return UiKey.DOWN;
             case Keyboard.KEY_LEFT:return UiKey.LEFT;
             case Keyboard.KEY_RIGHT:return UiKey.RIGHT;
             case Keyboard.KEY_HOME:return UiKey.HOME;

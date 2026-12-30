@@ -1,341 +1,127 @@
 # Spotify Mod
 
-Play your Spotify library inside the Minecraft client, using your real Spotify account.
+Player Spotify integrado ao Minecraft, com miniplayer personalizável, letras sincronizadas, biblioteca, busca e salas de música. Usa a conta do próprio jogador e um cliente Spotify Connect não oficial ([librespot-java](https://github.com/librespot-org/librespot-java)). Não é afiliado ao Spotify, à Mojang ou à Microsoft.
 
-A Fabric client-side mod that embeds [librespot-java](https://github.com/librespot-org/librespot-java)
-(an unofficial Spotify Connect client) and exposes playback through an in-game player and `/spotify` commands.
+## Instalação e compatibilidade
 
-## Requirements
+| Minecraft | Loader | Java para jogar | Estado |
+|---|---|---|---|
+| 1.21.11 | Fabric + Fabric API para esta versão | 21 | Alvo principal |
+| 1.8.9 | Forge 11.15.1.2318 (sem Fabric API) | 8 atualizado | Prévia de compatibilidade |
 
-- **Spotify Premium** — the account used must be Premium, otherwise streaming is blocked.
-- **JDK 25 or newer to run Gradle.** Fabric Loom for Minecraft 1.21.11 refuses to load on Java 21,
-  even though the mod itself is compiled for Java 21. Set `JAVA_HOME` to a JDK 25+ install, or configure your local Gradle JVM.
-- Minecraft **1.21.11** + Fabric Loader and [Fabric API](https://modrinth.com/mod/fabric-api) to play.
+Use o JAR correspondente ao seu Minecraft/loader. Outras versões ainda não são certificadas. A reprodução direta via Spotify Connect requer Premium; não há garantia de áudio para todas as faixas em salas com convidados sem Premium. Consulte [fontes autorizadas](docs/ROOM-AUTHORIZED-AUDIO.md).
 
-## Build
+1. Coloque o JAR do alvo correto em `mods/` do perfil de jogo.
+2. Abra um mundo, pressione **O** ou execute `/spotify ui`.
+3. Use `/spotify login`, autorize no navegador e retorne ao jogo. A sessão pode reconectar automaticamente nos próximos mundos.
+4. Use **F7** para salas de música, ou **M** para alternar o miniplayer.
 
-```bash
-./gradlew build      # output: build/libs/spotify-mod-<version>.jar
-./gradlew runClient  # launch a dev client with the mod
-```
+## Atalhos e comandos
 
-In IntelliJ: open the folder as a Gradle project, set the Gradle JVM to a JDK 25+ install.
+Todos os 11 atalhos são configuráveis nas configurações do mod e nos controles do Minecraft.
 
+| Tecla padrão | Ação |
+|---|---|
+| O | Abrir/fechar player |
+| M | Alternar miniplayer |
+| Enter numérico | Posicionar HUD |
+| 6 numérico | Próxima faixa |
+| 4 numérico | Reiniciar faixa; dois toques em até 400 ms voltam à anterior |
+| 5 numérico | Pausar/retomar |
+| 8 numérico | Alternar reprodução aleatória |
+| + / − numéricos | Volume ±5 pontos percentuais (aliases = / −) |
+| Decimal numérico | Alternar letras/volume (alias .) |
+| F7 | Abrir salas |
 
-## Usage
+Os aliases de pontuação só se aplicam aos atalhos originais; a tecla personalizada tem precedência. A digitação em campos não deve acionar atalhos de transporte.
 
-Run these client-side (single player or on a server):
+Comandos de uso comum:
 
-```
-/spotify ui                        # open player (default key: O)
-/spotify login                     # opens a screen to open/copy the auth link; approve once, then it stores credentials
-/spotify play spotify:track:<id>   # or a playlist/album URI, or an open.spotify.com link
+```text
+/spotify ui
+/spotify login
+/spotify play spotify:track:<id>
 /spotify pause
 /spotify resume
 /spotify next
-/spotify previous                  # one press restarts, a second within 400ms skips back
-/spotify settings                  # preferences and keybindings
-/spotify hud                       # toggle now-playing HUD
+/spotify previous
 /spotify volume <0-100>
+/spotify settings
+/spotify hud
+/spotify report
 ```
 
-Credentials and the track cache are stored in `<game dir>/config/spotify-mod/`.
+## Interface e preferências
 
-After the first `/spotify login`, the mod reconnects automatically every time you enter a world
-using the saved credentials. If that saved login stops working, it asks you to run `/spotify login`
-again.
+- Player com pesquisa, biblioteca, playlists, fila, controle de volume, progresso e letras. A seleção e a navegação são mantidas durante o mundo e descartadas ao sair.
+- HUD de posição unificada, quatro formatos predefinidos (Compacto, Faixa, Card e Simples), tamanhos e formatos personalizados, edição por elemento, perfis, cores HEX/RGB e importação/exportação de aparência em JSON.
+- O HUD respeita F1; os overlays dos menus e chat usam a mesma âncora. Controle de áudio e renderização têm recursos limitados e caches temporários, com limpeza ao desconectar.
+- Preferências e credenciais ficam em `config/spotify-mod/`. Não compartilhe a pasta nem o arquivo de credenciais; exporte apenas perfis de aparência. Nome do dispositivo e qualidade de áudio se aplicam na próxima conexão.
+- As salas usam a UI compartilhada por padrão; `-Dspotify.ui.classicRooms=true` restaura as telas clássicas. O player, configurações, editor HUD, atalhos e autorização compartilhados permanecem opt-in via `-Dspotify.ui.sharedPlayer=true`. Consulte o [progresso da UI](docs/ui/README.md). Paridade visual e desempenho em hardware real ainda precisam de aceitação.
 
-## Mini-player and controls
+## Salas de música
 
-The HUD appears while a track is active, honors Minecraft's hide-HUD setting (F1),
-and uses three layouts (compact, wide strip, card) and three sizes (small, medium,
-large), with compact/small as the unobtrusive default. The same panel is available in world-interaction screens, including
-inventory, chests, crafting menus, signs, books and the Escape pause menu. All use the
-same normalized position and active profile. Drag its top handle to move it, or any
-border/corner to resize it (60–155%, also limited by viewport). The controls display
-the actual current key binding and the progress strip displays elapsed/total time.
-Long captions wrap and page rather than silently clipping words. The full player
-screen stays fixed: O toggles it (except while typing), X closes it, and the current
-search/playlist/scroll is preserved until you leave the world. Open a playlist and
-select the small play button for ordered playback or the shuffle button for a randomized queue.
-  The active song has a green title and animated bars (visual, not PCM audio analysis).
-  Leaving a world closes the local Spotify session; stored credentials are preserved.
+Abra **F7** para descobrir salas, criar uma sala ou entrar em uma existente. O host controla reprodução, permissões, fila e participantes; o suporte a PIN, amigos e convites depende das opções da sala. O coordenador HTTPS integrado permite compartilhar estado sem instalar o mod no servidor; o Fabric também possui transporte nativo quando o servidor o suporta. O Forge usa o coordenador.
 
-### Personalize the miniplayer
+O protocolo de salas é v6: mantenha clientes e coordenador compatíveis. O serviço gratuito pode demorar a acordar; reinícios encerram salas em memória. O coordenador recebe identidade aleatória por instalação, nome de jogador e dados da sala; nunca recebe tokens Spotify ou áudio.
 
-Press Numpad Enter (or **Posicionar HUD** in settings) and click the pencil on
-the panel. The studio highlights the panel in a central canvas:
-- Left checkboxes hide/show any element, preserving its last stored position. Click the name or preview to select it.
-- Click and drag an element to move it; drag its yellow lower-right handle to
-  resize it. Arrow keys precisely nudge the selected element.
-- Cycle six palettes. The inline color fields edit the selected element foreground/background using six-digit HEX or quick swatches. **Painel** selects panel colors. Changes update the preview and autosave. **Restaurar** restores the current format geometry.
-- **Perfis** lets you create, select, name, and label up to 24 profiles with
-  a custom emoji/symbol. Copy JSON to the clipboard to share, or copy another
-  user's JSON and select **Colar JSON** to import as a separate profile.
-- Deletion requires confirmation; deleting the last profile creates a clean default.
-  Edits autosave periodically while dragging and when released or leaving the screen.
-  Renderer fonts may display some emoji as fallback glyphs; the Unicode text is saved.
+A sincronização compartilha metadados e estado, não garante que todos os ouvintes tenham acesso ao áudio. Cada cliente precisa de uma fonte autorizada; não é necessário compartilhar credenciais. Não use o mod para contornar restrições de acesso ou direitos de terceiros.
 
-**Formatos do miniplayer** also lets you create named custom canvases, starting with no visible elements. Add elements with the checkboxes, move/resize the parent in the studio and edit foreground/background colors using the RGB honeycomb, hue strip, saturation/brightness square or HEX. Custom formats autosave and can be copied/imported as appearance-only JSON. The parent is bounded to 96–320 × 52–240 logical pixels; elements remain relative to the panel. The chat keeps the gameplay HUD visible without capturing chat input.
+O cliente depende de APIs não oficiais que podem mudar ou ficar indisponíveis. Use por sua própria conta e risco, observando os termos aplicáveis.
 
-Lyrics for the native queue's next track are prefetched when lyrics are enabled; current and upcoming lookups use separate workers with a 32-entry, five-minute in-memory cache (30 seconds for transient failures). Disconnect discards the cache. The native AP ping deadline is 130 seconds (120 + 10 seconds of grace). If native reconnection has not succeeded after 90 seconds, the mod replaces the stored session once, retrying transient I/O errors after 10, 30 and 60 seconds (four attempts total per outage). Initial stored login failures use the same budget. Each successful reconnection resets the budget; leaving the world or explicitly reconnecting invalidates queued attempts. The player retains the previous volume, shuffle and eligible playback position across replacement attempts; room playback remains controlled by the room. A load exceeding 45 seconds uses the separate bounded playback recovery. Starting a playlist replenishes one upcoming track at a time to reduce Connect state requests. These measures cannot prevent upstream rate limits or guarantee an audio stream during a network outage.
+## Reportar um problema
 
-Shortcut labels can be hidden globally in Settings or in the studio with **Painel → Rótulos globais**; select an individual transport button and use **Rótulo da tecla** to override it per format. Hidden labels do not disable the bindings, and the icon uses the full button height. Profile JSON includes the per-element choices, not the global preference.
+Nas configurações, escolha **Reportar erro**, ou use `/spotify report`. Em algumas falhas do mod aparece um aviso sugerindo o comando; ele não abre a tela nem transmite dados sozinho.
 
-Connection toasts are queued until the world is visible and deduplicated during native reconnections. Playlist reads retry transient HTTP 502/503/504/408 and recognized socket errors at most twice, never HTTP 429 or authentication errors. Failed library rows retain a clickable placeholder; after repeated failures the remaining metadata requests stop, and partial results are not cached. A native autoplay panic at the end of a track during reconnection schedules a bounded attempt to advance the original context after transport recovery, not to replay the finished track.
+1. Descreva o ocorrido e como reproduzir.
+2. Escolha **Revisar relatório**. Confira nome Minecraft, versão, estado Premium (ou não verificado), seu relato e até 16 eventos técnicos recentes do mod. Use a roda do mouse ou Tab/setas para ler a prévia.
+3. Escolha **Confirmar envio** somente se concordar com a transmissão ao Discord da equipe. Você também pode voltar, editar ou cancelar.
 
-The **Simples** format defaults to a transparent panel with cover, title, seek bar and animated bars. All four formats share the editor, with independent saved geometry and color overrides per format. Playlist metadata is cached in RAM for three minutes (up to 24 entries / 12,000 rows), never partial errors, and cleared at disconnect.
+O relatório não inclui arquivo `latest.log`, chat, credenciais, conteúdo de músicas nem mensagens brutas das exceções. Há filtragem de provável informação sensível, mas evite inserir dados pessoais manualmente. O intervalo mínimo entre envios é de 30 segundos, sempre mediante confirmação. O servidor exige um desafio criptográfico temporário por relatório; a defesa reduz abuso, mas não garante exclusividade de clientes públicos. O webhook permanece exclusivamente no servidor; o envio exige que o coordenador esteja atualizado e configurado. Consulte [privacidade, limites e configuração](docs/ERROR-REPORTS.md).
 
-Profile JSON is versioned, bounded and validates types. It includes only appearance
-and metadata, not credentials, device name or keybindings. Old independent menu
-positions migrate to the existing HUD anchor.
+## Compilação e testes
 
-All nine shortcuts are configurable in both **Spotify → Configurações → Atalhos / teclas**
-and **Minecraft → Options → Controls → Key Binds**. Both edit the exact same
-native key mappings, persisted by Minecraft in `options.txt`.
+Na raiz, use JDK 25+ para executar Gradle/Fabric (o mod é destinado ao Java 21):
 
-| Default | Action |
+```bash
+./gradlew clean build
+./gradlew runClient
+./gradlew runClientGameTest
+```
+
+Para Forge, use JDK 17 para Gradle e tenha Java 8 instalado para a verificação do JAR:
+
+```bash
+bash versions/forge-1.8.9/gradlew -p versions/forge-1.8.9 clean build
+bash versions/forge-1.8.9/gradlew -p versions/forge-1.8.9 -PlegacySmoke legacyClientSmoke
+```
+
+Os JARs são produzidos em `build/libs/` e `versions/forge-1.8.9/build/libs/`. Use o artefato remapeado, não um JAR de fontes/dev. Consulte [multi-versão](docs/multiversion.md) para etapas de distribuição e pré-requisitos.
+
+```bash
+bash scripts/check-core.sh
+bash scripts/check-ui-core.sh
+python scripts/test-prepare-distribution.py
+python scripts/test-ui-evidence.py
+```
+
+O CI executa builds, verificações de arquivos/bytecode, testes e fixtures gráficas. Testes offline não comprovam reprodução real, desempenho em hardware nem entrega real de relatórios ao Discord. [Checklist de aceitação](docs/TESTING.md).
+
+## Arquitetura e documentação
+
+| Diretório | Responsabilidade |
 |---|---|
-| O | Open / close full Spotify UI |
-| M | Toggle mini-player HUD |
-| Numpad Enter | Move HUD (drag handle; R resets; Esc to return) |
-| Numpad 6 | Next |
-| Numpad 4 | Restart track; double press within 400 ms = previous |
-| Numpad 5 | Pause / resume |
-| Numpad + / - or = / - | Volume up / down (5 percentage points) |
-| Numpad decimal or . | Toggle lyrics / volume caption |
+| `common/src/main/java` | Serviço Spotify, preferências, HUD, UI compartilhada, protocolo de salas e relatórios |
+| `src/main/java` | Adaptador Fabric |
+| `versions/forge-1.8.9` | Adaptador Forge e empacotamento legado |
+| `src/relay/java` | Coordenador das salas e encaminhamento seguro de relatórios |
+| `distribution/` | Manifesto de alvos; publicação automática desativada |
+| `scripts/` | Verificações de regressão, evidências e preparação de distribuição |
 
-Playback bindings are handled during gameplay and applicable menus when they do not conflict with native bindings or text input. The open binding also closes the full player when not typing.
-The punctuation aliases apply only to the original bindings; a custom physical key takes precedence. For compact keyboards, rebind the other number pad shortcuts in either controls menu.
+- [Arquitetura multi-versão](docs/multiversion.md)
+- [Relatórios de erro](docs/ERROR-REPORTS.md)
+- [Testes e aceitação](docs/TESTING.md)
+- [UI compartilhada, histórico e plano](docs/ui/README.md)
+- [Fontes de áudio autorizadas](docs/ROOM-AUTHORIZED-AUDIO.md)
 
-Preferences are stored in `config/spotify-mod/config.json`, for example:
-
-```json
-{
-  "deviceName": "Minecraft (Spotify Mod)",
-  "audioQuality": "NORMAL",
-  "hudEnabled": true,
-  "screenPlayerEnabled": true,
-  "lyricsEnabled": true,
-  "format": "COMPACT",
-  "size": "SMALL",
-  "hudPosition": {"x": 1.0, "y": 0.0},
-  "screenPosition": {"x": 1.0, "y": 0.0}
-}
-```
-
-Quality: `NORMAL`, `HIGH`, `VERY_HIGH`. Formats: `COMPACT`, `WIDE`, `CARD`.
-Size presets: `SMALL`, `MEDIUM`, `LARGE`; the active profile stores a continuous scale and appearance overrides in `hudProfiles`. Position fractions range from 0 to 1 and
-are clamped to available GUI space after window/GUI scale changes.
-Device name and audio quality apply on the next connection; use the
-explicit **Reconectar** button in settings to apply them immediately.
-Changing settings never edits `credentials.json`. Corrupt configs are backed up
-before defaults are saved.
-
-## Architecture
-
-- `SpotifyService`: session lifetime, playback, scheduling and events.
-- `SpotifyBrowser`: search, library, playlist metadata and browser networking.
-- `SpotifyScreen`: UI and stale-response guards.
-- `MiniPlayers` / `MiniPlayerPanel`: Fabric HUD and world screen hooks, shared rendering.
-- `PanelLayout` / `PanelPointer`: shared scaled geometry and captured pointer input.
-- `ConfigFile` / `PreferencesStore`: validated JSON, atomic asynchronous persistence.
-- `SpotifyKeys`: shared native mappings and playback shortcuts.
-- `CoverCache` / `CoverTextures`: bounded resource lifetime and render-thread texture registration.
-- `Playhead`, `SpotifyUri` and `LookupResult`: independently testable behavior.
-
-## Testing and builds
-
-- Run `bash scripts/check-core.sh` for offline behavioral checks (JDK 21+).
-- Run `./gradlew clean build` for full compilation, JUnit tests and packaging (JDK 25+).
-- The GitHub Actions workflow attempts a build on Windows and Linux and uploads test reports and JAR artifacts.
-- See [runtime acceptance checklist](docs/TESTING.md) for the real Minecraft and Spotify Premium checks.
-- Keep `config/spotify-mod/credentials.json` private; do not commit or share it.
-
-## Unofficial Spotify endpoints
-
-Playback (librespot) and browsing use Spotify's internal, undocumented APIs: Pathfinder
-(`api-partner.spotify.com`) for search, spclient for the library and metadata, and
-`clienttoken.spotify.com` for the client token. Spotify does not support any of these, so any of
-them may change or start refusing requests without notice. When that happens a feature degrades
-gracefully instead of breaking the mod: failed or partial searches and library lookups report their status without claiming that no results exist. A search that starts failing with HTTP 412 means Spotify rotated a persisted-query
-hash; copy the new hashes into `SpotifyBrowser.TABS`.
-
-## Disclaimer
-
-librespot is an unofficial, reverse-engineered implementation of the Spotify Connect protocol;
-Spotify has never supported third-party clients. Using it may violate the Spotify Terms of Service.
-Use at your own risk, with your own account.
-
-## Salas de música (experimental)
-
-Abra **Salas de música** pelo ESC, player ou **F7** (configurável no mod e
-nos Controles do Minecraft). O protocolo de salas v6 exige versões compatíveis.
-
-### Coordenação automática das salas
-
-- A distribuição é preparada para conectar automaticamente a um coordenador HTTPS
-  público. O jogador não precisa informar endereço, chave ou instalar um servidor.
-- O endereço oficial é incorporado ao JAR de ambas as versões pelo
-  `gradle.properties`; mantenedores podem substituí-lo no build com
-  `-ProomCoordinatorUrl=https://dominio-do-servico` (sem caminho).
-  Nenhuma configuração é necessária para os jogadores. O plano gratuito pode
-  demorar para iniciar após inatividade; reinícios encerram salas em memória.
-- O coordenador recebe somente identidade aleatória por instalação, nome de exibição,
-  fila, metadados e comandos. Nunca recebe áudio nem tokens Spotify. A identidade é
-  gerada e persistida automaticamente em `config/spotify-mod/room-identity.txt`.
-  O nome Minecraft e o indicador Premium não são provas de identidade/assinatura.
-- Salas são listadas por servidor/mundo; a aba Amigos também inclui salas com amigos em outros servidores. São
-  temporárias. Os limites são 256 participantes simultâneos, polling de 1 s
-  durante a sala, 2 s no diretório e timeout de 15 s.
-
-#### Hospedagem (somente para o mantenedor do projeto)
-
-O `Dockerfile.coordinator` executa o serviço Java independente, com a porta
-fornecida pela plataforma (`PORT`), modo público sem chave compartilhada e
-health check `GET /healthz`. Use uma plataforma com HTTPS e limite de
-requisições/corpo na borda. O serviço limita novas identidades e requisições
-por identidade. Um único processo é necessário enquanto o estado das salas
-for em memória; reinícios encerram as salas. Um volume persistente é necessário
-para conservar banimentos. A implantação HTTPS e a URL final são requisitos
-para distribuir o JAR com salas globais realmente disponíveis.
-
-### Reprodução nas salas
-
-O Host precisa de uma sessão Spotify Premium. O servidor recebe a indicação de
-produto do cliente, não uma prova criptográfica de Premium. Cada ouvinte Premium
-usa a própria sessão Spotify e mantém a busca, biblioteca e playlists Spotify,
-inclusive na sala. Criar uma sala importa a música atual, posição e estado de
-pausa/reprodução de forma atômica, sem parar/recarregar a faixa.
-
-Convidados sem Premium podem entrar, acompanhar metadados, editar HUD e sugerir
-faixas por link Spotify. Não podem usar o player fora da sala nem hospedar.
-O título, artista, duração, progresso e capa pública vêm dos metadados da sala,
-independentemente da conta ou do resultado do decodificador. As letras sincronizadas
-são buscadas a partir desses metadados pelo serviço LRCLIB existente, quando
-disponíveis. O relógio das letras acompanha a posição compartilhada da sala. A
-próxima faixa da fila é pré-consultada com o cache existente (até 32 entradas,
-5 minutos; falhas por 30 segundos; limpo ao sair do mundo). Capas/ letras
-indisponíveis não bloqueiam áudio ou metadados.
-
-#### Streaming direto para convidados
-
-O convidado sem Spotify Premium resolve a faixa da sala localmente pelo yt-dlp
-integrado: ele pesquisa pelo título e artista que viajam nos metadados da sala e
-extrai o melhor áudio disponível, sem configuração do jogador. Assim o convidado
-ouve as mesmas músicas do Host, não apenas um catálogo restrito. Um catálogo
-local autorizado ou um endpoint de mídia configurados pelo administrador têm
-prioridade; sem eles a busca do yt-dlp é o padrão. O FFmpeg decodifica MP3, Ogg/Opus,
-WebM/Opus, M4A/AAC compatível com streaming, FLAC e WAV via pipe, sem acesso
-à rede, URL ou arquivo arbitrário. O caminho MP3 local/endpoint mantém LavaPlayer
-como decoder leve, com FFmpeg como fallback antes do primeiro frame.
-O cache LRU é limitado a 128 seleções de fonte por cinco minutos, sem áudio.
-Os JARs CI incluem yt-dlp e FFmpeg 7.1.6 para Windows e Linux x86-64, verificados
-por SHA-256 e extraídos sob demanda, sem download de ferramentas ou alteração do PATH.
-O coordenador transporta apenas metadados e a linha do tempo, nunca áudio ou tokens.
-Usuários Premium continuam usando sua própria sessão Spotify.
-Veja [fontes de áudio do convidado](docs/ROOM-AUTHORIZED-AUDIO.md).
-
-Para uma distribuição gerenciada sem configuração manual dos convidados, o
-administrador pode montar os dois JARs com
-`-ProomAudioEndpoint=https://audio.example.org/stream` (substitua pela origem
-autorizada real). Nenhuma credencial deve ser incluída no JAR. O launcher
-gerenciado também pode provisionar `SPOTIFY_MOD_ROOM_RELAY_URL` e
-`SPOTIFY_MOD_ROOM_RELAY_KEY` no processo do jogo; a identidade individual é
-gerada e persistida na primeira execução. A chave não deve ser publicada.
-
-Alternativamente, configure uma vez em cada cliente convidado (ou distribua a
-configuração com o modpack, após os jogadores concordarem com a origem) no arquivo
-`config/spotify-mod/room-audio.json`:
-
-```json
-{"endpoint":"https://audio.example.org/stream"}
-```
-
-Substitua a URL de exemplo pelo seu serviço autorizado real. A variável
-`SPOTIFY_MOD_ROOM_AUDIO_ENDPOINT` no processo do jogo pode sobrescrever essa
-configuração. Reinicie o jogo após a configuração. Não coloque tokens ou
-credenciais na URL; o endpoint é escolhido localmente, nunca por uma sala.
-
-**Contrato do serviço de mídia:**
-
-- GET para o endpoint com parâmetros URL-encoded `uri` (identificador da
-  gravação Spotify), `title`, `artist`, `durationMs` e `startMs` (posição
-  solicitada). Apenas metadados da faixa/posição são enviados. O provedor é
-  responsável por encontrar a gravação correta e verificar sua licença.
-- Responda HTTP 200 com `Content-Type: audio/mpeg` (MP3 independente, mono ou
-  stereo, até 48 kHz) e cabeçalhos `X-Room-Track-Uri`,
-  `X-Room-Duration-Ms`, `X-Room-Start-Ms` (posição real da primeira amostra).
-  A posição inicial deve ser igual ou anterior à solicitada. Se o provedor não
-  suportar seek, pode retornar a partir de zero; o cliente descarta frames até
-  a posição desejada, com tempo limitado. A faixa deve ter a mesma gravação e
-  duração compatível; a declaração do provedor não comprova a identidade
-  acústica da gravação.
-- Responda 404/403/451 se a gravação estiver indisponível/restrita. Não use
-  redirecionamentos; somente HTTPS, com HTTP em 127.0.0.1 para desenvolvimento.
-- Limites: até 60 minutos e 160 MiB de dados recebidos por conexão; buffer
-  de entrada 32 KiB, PCM por frame, saída JavaSound de aproximadamente 125 ms.
-  Até três tentativas em falhas transitórias; acesso negado ou dados
-  incompatíveis encerram a tentativa. **Tentar áudio** permite retomar
-  explicitamente depois de uma falha. Mute, pausa e saída fecham a conexão;
-  troca de posição/track cancela a conexão antiga e abre na posição correta.
-- As salas mantêm somente metadados e posição Spotify, independentemente da
-  fonte do convidado. Os jogadores não selecionam uma fonte durante o jogo.
-  Atualize todos os clientes e o servidor Fabric/coordenador: protocolo v6.
-
-O Host consulta metadados das sugestões por link/URI e aplica a permissão da fila.
-O servidor é autoridade sobre capacidade, PIN, fila, aprovação, administração,
-timestamps monotônicos e reserva de reconexão. A expulsão bloqueia reentrada por
-10 s; transferência exige indicação Premium e conexão ativa; o banimento persiste
-por host e mundo (modo nativo) ou coordenador. Sem sucessor elegível, a sala fecha.
-No modo nativo, servidores dedicados precisam de online-mode.
-
-Os testes verificam modelo, importação de faixa, decodificação de seis formatos de áudio sintético
-em PCM, a busca por título/artista do convidado (isolamento de argumentos do yt-dlp e mídia
-transmitida), streaming HTTP de loopback até uma saída simulada, controles, falhas,
-cancelamento e cliente Minecraft com fixtures, incluindo capa, título, artista,
-letras sincronizadas e pré-busca da próxima faixa sem conta conectada. Isso não comprova reprodução
-online de um catálogo real, Spotify Premium, saída sonora de um dispositivo
-físico ou sincronização de várias pessoas pela internet. A origem da busca,
-a disponibilidade do coordenador e o mixer local precisam de validação real.
-
-### Editor e recuperação
-
-Selecione um elemento no editor e use **Sem fundo** para deixá-lo transparente
-sem alterar sua visibilidade, geometria ou controles. O fundo transparente é
-preservado em perfis e JSON. **RGB** abre a paleta flutuante (HSV e hexágonos) no
-próprio editor; a prévia muda imediatamente. ESC fecha apenas a paleta.
-
-O transporte Spotify pode sofrer timeouts independentes do Minecraft. O cliente
-define 10 segundos de tolerância para o ping do access point (120 + 10 segundos,
-como no default.toml da librespot). Respeita a reconexão nativa por 90 segundos;
-depois tenta substituir a sessão armazenada, com até três novas tentativas em
-10, 30 e 60 segundos após falhas transitórias. A primeira conexão com credenciais
-salvas usa o mesmo orçamento de quatro tentativas; erros de autenticação,
-certificados inválidos e arquivo indisponível não causam novas tentativas.
-Não inicia OAuth automaticamente nem remove credenciais. A cada reconexão
-bem-sucedida o orçamento é renovado; sair do mundo cancela o trabalho pendente.
-O canal Dealer (WebSocket) da dependência 52a8c24215 tem ping a cada 30 segundos,
-prazo de resposta fixo de 3 segundos e reconexão após 10 segundos; não oferece
-configuração ou listener público de desconexão do Dealer. Esta alteração não
-modifica a dependência nem seu temporizador. Uma operação interna bloqueada
-pela biblioteca ainda pode atrasar o worker. Falhas externas não podem ser
-impedidas nem a reprodução garantida.
-
-Diagnóstico em `logs/latest.log`: `Socket timed out. Reconnecting...` significa
-prazo do ping AP vencido; `Failed reading packet!` indica erro de leitura do
-transporte, não identifica por si só a causa; `Did not receive ping in 3 seconds`
-é o temporizador do Dealer. `Spotify stored-session recovery attempt N/4` e
-`retry=true/false` distinguem as novas tentativas do mod e o limite final.
-
-## Multi-version development
-
-See [architecture, builds and acceptance gates](docs/multiversion.md).
-The Forge 1.8.9 port is a compatibility preview, not a published or parity-certified release.
-Distribution automation is deliberately disabled; the future target matrix is in
-[`distribution/targets.json`](distribution/targets.json).
-
-
-### Animação e alinhamento do HUD
-
-A letra sincronizada utiliza a mesma transição temporal do player completo, com texto contido na caixa; cada elemento com texto permite alinhamento padrão, esquerda, centro ou direita, preservado em cada perfil/formato. Ambas as versões usam a mesma geometria e renderizador.
+Não coloque segredos, credenciais, logs de jogadores ou URLs privadas em commits, issues ou artefatos. Alterações devem ser revisadas por PR; merge, deploy e publicação são etapas separadas.

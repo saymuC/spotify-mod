@@ -37,7 +37,7 @@ public final class ForgeSpotifyMod {
         ForgeClientPlatform.initializeLogger();
         ClientPlatform.install(new ForgeClientPlatform());
         var dir=ClientPlatform.get().configDir().resolve("spotify-mod");
-        prefs=new PreferencesStore(dir.resolve("config.json"),e->CoreLog.LOGGER.warn("Config save failed",e));
+        prefs=new PreferencesStore(dir.resolve("config.json"),e->{com.saymuc.spotifymod.report.ReportDiagnostics.record(com.saymuc.spotifymod.report.ReportPayload.Event.CONFIG,e);CoreLog.LOGGER.warn("Config save failed",e);});
         service=new SpotifyService(dir.toFile(),prefs::get);
         ForgeKeys.register();LegacyCommands.register();
         MinecraftForge.EVENT_BUS.register(this);
@@ -57,7 +57,7 @@ public final class ForgeSpotifyMod {
         Runnable screenAction=NEXT_SCREEN.getAndSet(null);
         if(!world)return;
         if(screenAction!=null)screenAction.run();
-        service.tick();PartyClient.get().tick();
+        service.tick();PartyClient.get().tick();ErrorReportClient.notice();
         var notice=service.pollConnectionNotice();if(notice!=null)ClientPlatform.get().notice(switch(notice){
             case CONNECTING->"Conectando ao Spotify...";case CONNECTED->"Conectado: "+service.displayName();
             case RETRYING,RECONNECTING,STILL_RECONNECTING->"Conexão instável. Reconectando...";

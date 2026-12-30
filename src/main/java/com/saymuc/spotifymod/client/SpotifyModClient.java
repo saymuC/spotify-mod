@@ -25,7 +25,7 @@ public class SpotifyModClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		var stateDir = FabricLoader.getInstance().getConfigDir().resolve("spotify-mod");
 		preferences = new PreferencesStore(stateDir.resolve("config.json"),
-				ex -> SpotifyMod.LOGGER.warn("Could not read or write Spotify preferences", ex));
+				ex -> {com.saymuc.spotifymod.report.ReportDiagnostics.record(com.saymuc.spotifymod.report.ReportPayload.Event.CONFIG,ex);SpotifyMod.LOGGER.warn("Could not read or write Spotify preferences", ex);});
 		spotify = new SpotifyService(stateDir.toFile(), preferences::get);
 		ClientPlatform.install(new FabricClientPlatform());
 		registerCommands();
@@ -38,6 +38,7 @@ public class SpotifyModClient implements ClientModInitializer {
 			spotify.tick();
             PartyClient.get().tick();
             showConnectionNotice(client);
+            if(client.player!=null&&client.level!=null)ErrorReportClient.notice();
 			SpotifyKeys.tick(client, spotify, preferences);
 			if (MiniPlayers.needsCover(client, spotify, preferences.get())) spotify.ensureCover();
 			if (MiniPlayers.needsLyrics(client, spotify, preferences.get())) spotify.ensureLyrics();
@@ -74,6 +75,10 @@ public class SpotifyModClient implements ClientModInitializer {
 							Minecraft.getInstance().setScreen(SharedMusicSettingsScreen.select(null));
 							return 1;
 						}))
+                        .then(ClientCommandManager.literal("report").executes(ctx -> {
+                            Minecraft.getInstance().setScreen(new MusicReportScreen(null));
+                            return 1;
+                        }))
 						.then(ClientCommandManager.literal("hud").executes(ctx -> {
 							if(!spotify.playerMenusAllowed()){ctx.getSource().sendError(Component.literal("Spotify Premium ou uma sala de música é necessário."));return 0;}
 							preferences.update(p -> p.withHud(!p.hudEnabled()));

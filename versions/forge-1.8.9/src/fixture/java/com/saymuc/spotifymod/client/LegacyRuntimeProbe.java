@@ -6,6 +6,8 @@ import java.util.Collections;
 import com.saymuc.spotifymod.party.RoomProtocol;
 import com.saymuc.spotifymod.party.RoomManager;
 import com.saymuc.spotifymod.party.RelayWire;
+import com.saymuc.spotifymod.report.ReportProof;
+import com.saymuc.spotifymod.report.ReportSendGate;
 import java.util.UUID;
 
 /** Runs on actual Java 8 against the final remapped artifact, not the development classes. */
@@ -38,6 +40,15 @@ public final class LegacyRuntimeProbe {
         require(manager.execute(guest,RoomProtocol.Command.of(RoomProtocol.Action.JOIN).target(id).settings(null,0,null,"")).isEmpty(),"join room");
         require(manager.snapshot(guest,"",0).room().members().size()==2,"both members");
         require(RelayWire.token("fixture",RelayWire.endpoint("http://localhost:8080")).length()==64,"relay token derivation");
+        String hash=ReportProof.hash("fixture".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String ticket="90000.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa."+hash+
+            ".bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        String proof=ReportProof.solve(ticket);
+        require(ReportProof.verify(ticket,proof),"report proof on Java 8");
+        ReportSendGate reportGate=new ReportSendGate();
+        require(reportGate.begin(0)==0,"report first admission");reportGate.finish();
+        require(reportGate.begin(29_000_000_000L)==1&&reportGate.begin(30_000_000_000L)==0,"report cooldown on Java 8");
+        reportGate.finish();
         TransportWatchdog transport=new TransportWatchdog();
         require(transport.dropped(0),"transport drop");
         TransportWatchdog.Attempt attempt=transport.claim(TransportWatchdog.TIMEOUT);

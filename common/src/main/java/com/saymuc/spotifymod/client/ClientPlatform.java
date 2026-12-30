@@ -18,6 +18,8 @@ abstract class ClientPlatform {
     abstract boolean inWorld();
     abstract UUID playerId();
     abstract String playerName();
+    abstract String reportPlatform();
+    abstract String reportVersion();
     abstract String roomScope();
     abstract boolean nativeRooms();
     abstract void sendNativeRoom(String json);

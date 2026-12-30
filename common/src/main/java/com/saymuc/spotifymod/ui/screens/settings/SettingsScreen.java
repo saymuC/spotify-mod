@@ -15,7 +15,7 @@ public final class SettingsScreen extends UiNode {
     private final ScrollColumn form=new ScrollColumn();
     private final TextField search,device;
     private final Label deviceLabel=new Label("Nome do dispositivo (próxima conexão)",Label.Role.MUTED);
-    private final Label audio=new Label("Conta e áudio",Label.Role.HEADING),hud=new Label("Miniplayer e aparência",Label.Role.HEADING),keys=new Label("Atalhos",Label.Role.HEADING);
+    private final Label audio=new Label("Conta e áudio",Label.Role.HEADING),hud=new Label("Miniplayer e aparência",Label.Role.HEADING),keys=new Label("Atalhos",Label.Role.HEADING),support=new Label("Suporte",Label.Role.HEADING);
     private final Map<Action,Button> controls=new EnumMap<>(Action.class);
     private final Map<Action,String> terms=new EnumMap<>(Action.class);
     private final Button close;
@@ -34,6 +34,7 @@ public final class SettingsScreen extends UiNode {
         append(Action.POSITION,"Posicionar HUD arrastar redimensionar");
         append(Action.PROFILES,"Perfis JSON importar exportar");
         form.append(keys,24);append(Action.KEYS,"Atalhos / teclas conflitos");
+        form.append(support,24);append(Action.REPORT,"Reportar erro logs suporte diagnóstico");
         add(form);
         close=new Button("Salvar e voltar",Button.Kind.PRIMARY,()->invoke(Action.CLOSE));add(close);update();
     }
@@ -41,7 +42,7 @@ public final class SettingsScreen extends UiNode {
         terms.put(action,term);Button button=new Button(term,Button.Kind.SECONDARY,()->invoke(action));controls.put(action,button);form.append(button,28);
     }
     private void invoke(Action action){
-        if(action!=Action.QUALITY&&action!=Action.RECONNECT&&action!=Action.KEYS&&action!=Action.CLOSE&&!state.available)return;
+        if(action!=Action.QUALITY&&action!=Action.RECONNECT&&action!=Action.KEYS&&action!=Action.CLOSE&&action!=Action.REPORT&&!state.available)return;
         save();actions.action(action);update();
     }
     public void save(){actions.saveDevice(draft);draft=actions.state().device;if(!device.value().equals(draft))device.setValue(draft);}
@@ -59,19 +60,20 @@ public final class SettingsScreen extends UiNode {
         controls.get(Action.POSITION).setLabel("Posicionar HUD");
         controls.get(Action.PROFILES).setLabel("Perfis");
         controls.get(Action.KEYS).setLabel("Atalhos / teclas");
-        for(Map.Entry<Action,Button> e:controls.entrySet())e.getValue().setEnabled(state.available||e.getKey()==Action.QUALITY||e.getKey()==Action.RECONNECT||e.getKey()==Action.KEYS);
+        controls.get(Action.REPORT).setLabel("Reportar erro");
+        for(Map.Entry<Action,Button> e:controls.entrySet())e.getValue().setEnabled(state.available||e.getKey()==Action.QUALITY||e.getKey()==Action.RECONNECT||e.getKey()==Action.KEYS||e.getKey()==Action.REPORT);
     }
     private static String on(boolean b){return b?"Sim":"Não";}
     private void filter(){
         String q=query.trim().toLowerCase(Locale.ROOT);
         boolean showDevice=q.isEmpty()||"nome dispositivo conta".contains(q);deviceLabel.setVisible(showDevice);device.setVisible(showDevice);
-        boolean a=showDevice,h=false,k=false;
+        boolean a=showDevice,h=false,k=false,s=false;
         for(Map.Entry<Action,Button> e:controls.entrySet()){
             boolean visible=(terms.get(e.getKey())+" "+e.getValue().label()).toLowerCase(Locale.ROOT).contains(q);
             e.getValue().setVisible(visible);
-            if(visible)switch(e.getKey()){case QUALITY:case RECONNECT:a=true;break;case KEYS:k=true;break;default:h=true;}
+            if(visible)switch(e.getKey()){case QUALITY:case RECONNECT:a=true;break;case KEYS:k=true;break;case REPORT:s=true;break;default:h=true;}
         }
-        audio.setVisible(a);hud.setVisible(h);keys.setVisible(k);
+        audio.setVisible(a);hud.setVisible(h);keys.setVisible(k);support.setVisible(s);
     }
     @Override protected void layoutChildren(){
         Rect r=bounds().inset(6);int w=Math.min(420,r.width),x=r.x+(r.width-w)/2;

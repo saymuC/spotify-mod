@@ -17,6 +17,8 @@ final class FabricClientPlatform extends ClientPlatform {
     @Override boolean inWorld(){return mc().getConnection()!=null;}
     @Override UUID playerId(){return mc().player==null?null:mc().player.getUUID();}
     @Override String playerName(){return mc().player==null?"Jogador":mc().player.getName().getString();}
+    @Override String reportPlatform(){return "FABRIC_1.21.11";}
+    @Override String reportVersion(){return FabricLoader.getInstance().getModContainer("spotify-mod").map(m->m.getMetadata().getVersion().getFriendlyString()).orElse("unknown");}
     @Override String roomScope(){
         var data=mc().getCurrentServer();
         if(data!=null)return com.saymuc.spotifymod.party.RelayWire.multiplayerScope(data.ip);
