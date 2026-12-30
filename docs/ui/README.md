@@ -1,8 +1,7 @@
 # Spotify UI Core (SUI)
 
 The master plan is the owner's supplied brief. Rounds 1–2 establish a Java 8-compatible retained UI foundation, shared typography, and optional game hosts without replacing any production screen or changing audio/Party behavior.
-The existing screens remain the default and fallback. No dependencies or release workflow
-are introduced.
+Round 3 migrates music rooms to the shared UI by default, retaining the classic screens as an explicit fallback. No dependencies or release workflow are introduced.
 
 | Round | Scope | Acceptance |
 |---|---|---|
@@ -21,5 +20,6 @@ certified if its real-client checks are missing.
 - [Design system](DESIGN-SYSTEM.md)
 - [Architecture](UI-ARCHITECTURE.md)
 - [Component catalogue](COMPONENT-CATALOG.md)
+- [Music rooms migration](PARTY-UX.md)
 - [Testing and evidence](TESTING.md)
 - [Domain isolation](adr/004-domain-isolation.md)

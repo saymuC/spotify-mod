@@ -57,7 +57,7 @@ final class ForgeKeys {
         if(mc.theWorld==null)return false;
         switch(a){
             case OPEN:mc.displayGuiScreen(mc.currentScreen instanceof LegacyPlayerScreen?null:new LegacyPlayerScreen(mc.currentScreen));return true;
-            case ROOMS:if(mc.currentScreen instanceof LegacyRoomsScreen)mc.displayGuiScreen(null);else PartyClient.get().open(mc.currentScreen);return true;
+            case ROOMS:if((mc.currentScreen instanceof LegacyRoomsScreen||mc.currentScreen instanceof ClassicLegacyRoomsScreen))mc.displayGuiScreen(null);else PartyClient.get().open(mc.currentScreen);return true;
             default:break;
         }
         if(!service.playerMenusAllowed())return false;

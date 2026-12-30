@@ -650,11 +650,9 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 context.waitForScreen(MusicRoomsScreen.class);
                 context.waitFor(client->PartyClient.get().snapshot()!=null&&PartyClient.get().viaRelay()&&PartyClient.get().snapshot().rooms().stream().anyMatch(r->r.id().equals(room.id())&&r.sameServer()),200);
                 // Exercise the actual directory widgets, including both filters.
-                context.waitFor(client->client.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                    .anyMatch(b->b.getMessage().getString().equals("Entrar")&&b.active),120);
+                context.waitFor(client->client.screen instanceof MusicRoomsScreen rooms&&sharedButton(rooms.root(),"Entrar")!=null,120);
                 clickButton(context,"Amigos");
-                context.runOnClient(client->check(client.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                    .noneMatch(b->b.getMessage().getString().equals("Entrar")),"Non-friend appeared in friends directory"));
+                context.runOnClient(client->check(sharedButton(((MusicRoomsScreen)client.screen).root(),"Entrar")==null,"Non-friend appeared in friends directory"));
                 clickButton(context,"Servidor");
                 clickButton(context,"Entrar");
                 context.waitFor(client->PartyClient.get().active(),200);
@@ -667,8 +665,7 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
                 context.runOnClient(client->{
                     check(PartyClient.get().localGuest(),"Guest routing incorrect");
                     check(PartyClient.get().room().current().track().uri().equals(uri),"Guest audio replaced Spotify metadata");
-                    check(client.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                        .noneMatch(b->b.getMessage().getString().equals("Abrir vídeo")),"Unexpected browser player");
+                    check(sharedButton(((MusicRoomsScreen)client.screen).root(),"Abrir vídeo")==null,"Unexpected browser player");
                 });
                 context.takeScreenshot("spotify-external-relay-room");
                 clickButton(context,"Abrir player");context.waitForScreen(SpotifyScreen.class);
@@ -977,8 +974,20 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
         context.runOnClient(client->client.options.guiScale().set(oldScale));
     }
 
+    private static com.saymuc.spotifymod.ui.components.Button sharedButton(com.saymuc.spotifymod.ui.core.UiNode node,String label) {
+        if(!node.visible()||!node.enabled())return null;
+        if(node instanceof com.saymuc.spotifymod.ui.components.Button b&&b.label().equals(label)&&b.focusable()&&!b.bounds().empty())return b;
+        for(var child:node.children()){var found=sharedButton(child,label);if(found!=null)return found;}
+        return null;
+    }
+
     private static void clickButton(ClientGameTestContext context, String label) {
+        context.waitFor(client->!(client.screen instanceof MusicRoomsScreen rooms)||sharedButton(rooms.root(),label)!=null,120);
         double[] pos = context.computeOnClient(client -> {
+            if(client.screen instanceof MusicRoomsScreen rooms){
+                var button=sharedButton(rooms.root(),label);var r=button.bounds();
+                return new double[]{r.x+r.width/2.0,r.y+r.height/2.0};
+            }
             Button button = client.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
                     .filter(b -> b.getMessage().getString().equals(label)).findFirst().orElseThrow();
             return new double[]{button.getX() + button.getWidth() / 2.0, button.getY() + button.getHeight() / 2.0};

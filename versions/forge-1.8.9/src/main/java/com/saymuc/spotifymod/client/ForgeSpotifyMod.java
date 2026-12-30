@@ -159,7 +159,8 @@ public final class ForgeSpotifyMod {
         if(Keyboard.getEventKeyState()&&!Keyboard.isRepeatEvent()&&!(event.gui instanceof GuiChat)&&
                 !(event.gui instanceof GuiScreenBook)&&!(event.gui instanceof GuiEditSign)&&
                 !(event.gui instanceof LegacyScreen screen&&screen.typing())&&
-                (event.gui instanceof LegacyPlayerScreen||event.gui instanceof LegacyRoomsScreen||visible(event.gui)
+                !(event.gui instanceof LegacyRoomsScreen sui&&sui.typing())&&
+                (event.gui instanceof LegacyPlayerScreen||event.gui instanceof LegacyRoomsScreen||event.gui instanceof ClassicLegacyRoomsScreen||visible(event.gui)
                     ||event.gui instanceof GuiIngameMenu&&ForgeKeys.action(Keyboard.getEventKey())==ForgeKeys.Action.ROOMS)&&
                 ForgeKeys.onPress(Keyboard.getEventKey(),true))event.setCanceled(true);
     }

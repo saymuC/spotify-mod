@@ -7,6 +7,8 @@ import com.saymuc.spotifymod.ui.input.UiKey;
 import com.saymuc.spotifymod.ui.layout.*;
 import com.saymuc.spotifymod.ui.render.*;
 import com.saymuc.spotifymod.ui.theme.Theme;
+import com.saymuc.spotifymod.ui.screens.party.PartyScreen;
+import com.saymuc.spotifymod.ui.screens.party.PartyView;
 import java.util.*;
 
 /** Dependency-free deterministic checks, compiled with --release 8. */
@@ -21,7 +23,7 @@ public final class UiCoreChecks {
         catch (IllegalArgumentException expected) { checks++; }
     }
     public static void main(String[] args) {
-        layout(); caching(); input(); text(); render(); motion(); contrast(); range(); roundTwo();
+        layout(); caching(); input(); text(); render(); motion(); contrast(); range(); roundTwo(); party();
         System.out.println("PASS: " + checks + " shared UI core assertions (Java 8 bytecode target)");
     }
     private static void layout() {
@@ -208,6 +210,89 @@ public final class UiCoreChecks {
             check(!backend.texts.contains("1234"),"preview PIN remains masked");
         }
     }
+    private static final class PartyActions implements PartyView.Actions {
+        final List<PartyView.Intent> sent=new ArrayList<>();
+        UUID response;
+        int close,refresh,player,control;
+        public UUID send(PartyView.Intent intent){sent.add(intent);response=UUID.randomUUID();return response;}
+        public void refresh(){refresh++;}
+        public boolean control(PartyView.Action action,long value){control++;return true;}
+        public boolean suggest(String text){return !text.isEmpty();}
+        public void player(){player++;}
+        public void close(){close++;}
+        public void guestAudio(){}
+    }
+    private static <T extends UiNode> T find(UiNode n,Class<T> type,java.util.function.Predicate<T> pred){
+        if(!n.visible())return null;
+        if(type.isInstance(n)&&pred.test(type.cast(n)))return type.cast(n);
+        for(UiNode child:n.children()){T found=find(child,type,pred);if(found!=null)return found;}
+        return null;
+    }
+    private static Button partyButton(PartyScreen screen,String label){return find(screen,Button.class,b->b.label().equals(label));}
+    private static void press(PartyScreen screen,UiScene scene,String label){
+        scene.render(new FakeBackend(),Theme.DEFAULT);
+        Button b=partyButton(screen,label);check(b!=null&&b.focusable(),"button "+label);
+        Rect r=b.bounds();double x=r.x+r.width/2.0,y=r.y+r.height/2.0;
+        check(scene.mouseDown(x,y,0),"press "+label);check(scene.mouseUp(x,y,0),"release "+label);
+        scene.render(new FakeBackend(),Theme.DEFAULT);
+    }
+    private static PartyView.Row room(UUID id,String name,boolean friend,boolean locked,boolean full){
+        return new PartyView.Row(id,name,"Host",friend,true,locked,full,true,false);
+    }
+    private static void party(){
+        PartyActions a=new PartyActions();PartyView.State st=new PartyView.State();st.available=true;st.ready=true;
+        UUID publicRoom=UUID.randomUUID(),lockedRoom=UUID.randomUUID(),fullRoom=UUID.randomUUID();
+        st.rooms=Arrays.asList(room(publicRoom,"Pública",false,false,false),room(lockedRoom,"Amigo",true,true,false),room(fullRoom,"Lotada",false,false,true));
+        PartyScreen screen=new PartyScreen(a,st);UiScene scene=new UiScene(screen);scene.resize(640,360,1);
+        scene.render(new FakeBackend(),Theme.DEFAULT);
+        check(partyButton(screen,"Entrar")!=null,"directory populated");
+        check(partyButton(screen,"Lotada")!=null&&!partyButton(screen,"Lotada").focusable(),"full disabled");
+        press(screen,scene,"Amigos");check(partyButton(screen,"Lotada")==null,"friends filter");
+        press(screen,scene,"Entrar");eq("JOIN",screen.pageName());
+        press(screen,scene,"Entrar");eq(0,a.sent.size());
+        TextField pin=find(screen,TextField.class,f->true);pin.setValue("1234");
+        press(screen,scene,"Entrar");eq(1,a.sent.size());eq(lockedRoom,a.sent.get(0).target);eq("1234",a.sent.get(0).pin);
+        press(screen,scene,"Entrar");eq(1,a.sent.size());check(screen.pending(),"pending suppresses double submit");
+        st.response=UUID.randomUUID();screen.update(st);check(screen.pending(),"unrelated response");
+        st.response=a.response;st.error="PIN inválido";screen.update(st);check(!screen.pending(),"correlated failure");
+        press(screen,scene,"Cancelar");press(screen,scene,"Servidor");
+        press(screen,scene,"Entrar");eq(publicRoom,a.sent.get(1).target);
+        st.room=publicRoom;st.name="Minha sala";st.host=true;st.capacity=8;st.occupancy=1;st.duration=180000;st.position=12000;st.error="";st.response=a.response;
+        st.queue=Collections.singletonList(new PartyView.Row(UUID.randomUUID(),"Teste","Artista",false,true,false,false,true,false));
+        screen.update(st);eq("ACTIVE",screen.pageName());check(!screen.pending(),"joined");
+        scene.render(new FakeBackend(),Theme.DEFAULT);
+        press(screen,scene,"Próxima");eq(1,a.control);
+        press(screen,scene,"Remover");eq(PartyView.Action.REMOVE,a.sent.get(2).action);
+        st.response=a.response;screen.update(st);
+        press(screen,scene,"Sair");press(screen,scene,"Encerrar para todos");eq("CONFIRM",screen.pageName());
+        press(screen,scene,"Cancelar");eq(3,a.sent.size());press(screen,scene,"Sair");press(screen,scene,"Encerrar para todos");press(screen,scene,"Confirmar");
+        eq(PartyView.Action.CLOSE,a.sent.get(3).action);check(a.sent.get(3).flag,"explicit close confirmation");
+        st.room=null;st.host=false;st.response=a.response;screen.update(st);eq("BROWSE",screen.pageName());
+        press(screen,scene,"Fechar");eq(1,a.close);eq(4,a.sent.size());
+        press(screen,scene,"+ Criar sala");eq("CREATE",screen.pageName());
+        press(screen,scene,"Criar sala");eq(PartyView.Action.CREATE,a.sent.get(4).action);eq(8,a.sent.get(4).capacity);
+        st.available=false;screen.update(st);check(!screen.pending(),"disconnect clears pending");
+        st.available=true;st.room=publicRoom;st.host=false;st.guest=true;st.permission=PartyView.Permission.DENY;
+        st.audio="Faixa indisponível";st.guestConfigured=true;st.guestRetry=true;
+        PartyScreen guest=new PartyScreen(a,st);UiScene guestScene=new UiScene(guest);guestScene.resize(427,240,1);
+        FakeBackend guestBackend=new FakeBackend();guestScene.render(guestBackend,Theme.DEFAULT);
+        eq("ACTIVE",guest.pageName());check(partyButton(guest,"+ Faixa")!=null&&!partyButton(guest,"+ Faixa").focusable(),"guest denied");
+        check(partyButton(guest,"Próxima")==null,"no guest transport");
+        check(partyButton(guest,"Tentar áudio").focusable(),"guest retry");
+        check(guestBackend.texts.contains("Faixa indisponível"),"local audio separate from membership");
+        press(guest,guestScene,"Salas");TextField search=find(guest,TextField.class,f->true);
+        Rect sr=search.bounds();guestScene.mouseDown(sr.x+8,sr.y+8,0);guestScene.mouseUp(sr.x+8,sr.y+8,0);guestScene.paste("Amigo");
+        guestScene.render(new FakeBackend(),Theme.DEFAULT);press(guest,guestScene,"Jogadores");press(guest,guestScene,"Voltar");press(guest,guestScene,"Salas");
+        eq("Amigo",find(guest,TextField.class,f->true).value());
+        st.room=null;st.guest=false;screen.update(st);
+
+        for(int[] size:new int[][]{{320,240},{427,240},{640,360},{1280,720}}){
+            st.available=true;st.room=publicRoom;st.host=true;screen.update(st);scene.resize(size[0],size[1],1);
+            scene.render(new FakeBackend(),Theme.DEFAULT);
+            check(partyButton(screen,"Sair")!=null,"visible leave at "+size[0]);
+        }
+    }
+
     private static final class FakeBackend implements UiRenderBackend {
         int depth, lastTextColor, lastFill;
         final Deque<Rect> clips=new ArrayDeque<>();

@@ -74,7 +74,7 @@ public final class SpotifyKeys {
         if(client.player==null||client.level==null)return false;
         if(client.screen!=null) {
             return glfwAction==GLFW.GLFW_REPEAT&&((client.screen instanceof SpotifyScreen&&Action.OPEN.mapping.matches(event))
-                    ||((client.screen instanceof SpotifyScreen||client.screen instanceof MusicRoomsScreen)&&Action.ROOMS.mapping.matches(event)))&&!(client.screen.getFocused() instanceof EditBox);
+                    ||((client.screen instanceof SpotifyScreen||client.screen instanceof MusicRoomsScreen||client.screen instanceof ClassicMusicRoomsScreen)&&Action.ROOMS.mapping.matches(event)))&&!(client.screen.getFocused() instanceof EditBox)&&!(client.screen instanceof MusicRoomsScreen sui&&sui.typing());
         }
         Action matched=actionFor(event,Action.values());
         if(matched==null)return false;

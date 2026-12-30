@@ -34,9 +34,9 @@ final class ForgeClientPlatform extends ClientPlatform {
     // Legacy rooms use the distributor-provisioned coordinator. Never send unknown plugin packets.
     boolean nativeRooms(){return false;}
     void sendNativeRoom(String json){throw new IllegalStateException("No native room protocol on this client");}
-    boolean roomScreenOpen(){return mc().currentScreen instanceof LegacyRoomsScreen||mc().currentScreen instanceof LegacyRoomsScreen.People||mc().currentScreen instanceof LegacyRoomsScreen.Invites||mc().currentScreen instanceof LegacyRoomsScreen.RoomConfig||mc().currentScreen instanceof LegacyRoomsScreen.CreateRoom||mc().currentScreen instanceof LegacyRoomsScreen.JoinRoom;}
-    void refreshRooms(){/* The screen reads immutable snapshots when drawn. */}
-    void openRooms(Object parent){mc().displayGuiScreen(new LegacyRoomsScreen((GuiScreen)parent));}
+    boolean roomScreenOpen(){return mc().currentScreen instanceof LegacyRoomsScreen||mc().currentScreen instanceof ClassicLegacyRoomsScreen||mc().currentScreen instanceof ClassicLegacyRoomsScreen.People||mc().currentScreen instanceof ClassicLegacyRoomsScreen.Invites||mc().currentScreen instanceof ClassicLegacyRoomsScreen.RoomConfig||mc().currentScreen instanceof ClassicLegacyRoomsScreen.CreateRoom||mc().currentScreen instanceof ClassicLegacyRoomsScreen.JoinRoom;}
+    void refreshRooms(){if(mc().currentScreen instanceof LegacyRoomsScreen screen)screen.changed();}
+    void openRooms(Object parent){mc().displayGuiScreen(Boolean.getBoolean("spotify.ui.classicRooms")?new ClassicLegacyRoomsScreen((GuiScreen)parent):new LegacyRoomsScreen((GuiScreen)parent));}
     void notice(String msg){
         if(mc().thePlayer!=null)mc().thePlayer.addChatMessage(new ChatComponentText("[Spotify] "+msg));
         notice=msg;noticeUntil=System.nanoTime()+4_000_000_000L;

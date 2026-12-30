@@ -25,9 +25,9 @@ final class FabricClientPlatform extends ClientPlatform {
     }
     @Override boolean nativeRooms(){return ClientPlayNetworking.canSend(RoomPackets.Request.TYPE);}
     @Override void sendNativeRoom(String json){ClientPlayNetworking.send(new RoomPackets.Request(json));}
-    @Override boolean roomScreenOpen(){return mc().screen instanceof MusicRoomsScreen;}
-    @Override void refreshRooms(){if(mc().screen instanceof MusicRoomsScreen screen)screen.changed();}
-    @Override void openRooms(Object parent){mc().setScreen(new MusicRoomsScreen((Screen)parent));}
+    @Override boolean roomScreenOpen(){return mc().screen instanceof MusicRoomsScreen||mc().screen instanceof ClassicMusicRoomsScreen;}
+    @Override void refreshRooms(){if(mc().screen instanceof MusicRoomsScreen screen)screen.changed();else if(mc().screen instanceof ClassicMusicRoomsScreen classic)classic.changed();}
+    @Override void openRooms(Object parent){mc().setScreen(Boolean.getBoolean("spotify.ui.classicRooms")?new ClassicMusicRoomsScreen((Screen)parent):new MusicRoomsScreen((Screen)parent));}
     @Override void notice(String message){SpotifyModClient.showToast(Component.literal(message));}
     @Override boolean hasCover(String key){return CoverTextures.has(key);}
     @Override void putCover(String key,byte[] data){CoverTextures.put(key,data);}

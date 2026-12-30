@@ -22,13 +22,15 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Opt-in host for shared screens; no Party/audio lifecycle calls. */
-public final class FabricUiHost extends Screen {
+public class FabricUiHost extends Screen {
     private static final AtomicInteger IDS=new AtomicInteger();
     private final Screen parent;
     private final UiNode root;
     private final Theme theme;
     private final double scale;
     private UiScene scene;
+    public boolean typing(){return scene!=null&&scene.typing();}
+    public UiNode root(){return root;}
     private Identifier atlas;
     private final Set<Integer> held=new HashSet<>();
     public FabricUiHost(Screen parent,UiNode root,Theme theme,double scale){
@@ -45,10 +47,11 @@ public final class FabricUiHost extends Screen {
         }
         scene.resize(width,height,scale);
     }
+    protected java.util.Map<String,Identifier> images(){return Collections.emptyMap();}
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partialTick){
         if(scene==null||atlas==null)return;
         scene.mouseMove(mouseX,mouseY);
-        scene.render(new FabricUiBackend(g,atlas,Collections.emptyMap()),theme);
+        scene.render(new FabricUiBackend(g,atlas,images()),theme);
     }
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean doubleClick){return scene!=null&&scene.mouseDown(e.x(),e.y(),e.button());}
     @Override public boolean mouseReleased(MouseButtonEvent e){return scene!=null&&scene.mouseUp(e.x(),e.y(),e.button());}
