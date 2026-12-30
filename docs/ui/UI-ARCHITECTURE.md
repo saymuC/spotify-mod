@@ -25,3 +25,5 @@ immutable snapshots and delegates explicit user actions to existing public metho
 No domain imports in this first shared core.
 
 Round 2 adds real platform hosts/backends, fixed-height VirtualList, bounded history, scroll dispatch and TextField clipboard/caret controls. Full layout measurement, modal and tab focus rules, shared preferences, animation integration, and domain view models remain work for subsequent migration. See RENDER-BACKENDS.md for the platform details. Production screens remain unchanged.
+
+The shared `ReportScreen` holds presentation state only. Its client binding snapshots and sanitizes the diagnostic; only the explicit confirmation callback can initiate a network request. See [reporting](../ERROR-REPORTS.md).

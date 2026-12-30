@@ -1,5 +1,7 @@
 # Round 6 — remaining shared workflows and certification gates
 
+> Historical round record. For the current implementation and acceptance status, see [UI overview](README.md); for reporting, see [error reports](../ERROR-REPORTS.md).
+
 This round continues steps 09–11. It is not a declaration that the master
 plan's acceptance checklist has passed.
 

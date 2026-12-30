@@ -121,7 +121,10 @@ final class RoomAudioPlayback {
                 try{state=State.BUFFERING;play(generation);break;}
                 catch(Exception failure){
                     if(!current(generation))break;
-                    if(failure instanceof Unavailable||attempt==MAX_ATTEMPTS-1){state=State.UNAVAILABLE;break;}
+                    if(failure instanceof Unavailable||attempt==MAX_ATTEMPTS-1){
+                        com.saymuc.spotifymod.report.ReportDiagnostics.record(com.saymuc.spotifymod.report.ReportPayload.Event.ROOM_AUDIO,failure);
+                        state=State.UNAVAILABLE;break;
+                    }
                     state=State.RETRYING;long retry=clock.getAsLong()+(2000L<<attempt);
                     try{while(current(generation)&&clock.getAsLong()<retry)waitBriefly();}
                     catch(InterruptedException e){Thread.currentThread().interrupt();return;}

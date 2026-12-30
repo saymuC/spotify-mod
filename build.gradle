@@ -24,7 +24,11 @@ sourceSets {
             'com/saymuc/spotifymod/party/RelayWire.java',
             'com/saymuc/spotifymod/party/RoomManager.java',
             'com/saymuc/spotifymod/party/RoomProtocol.java',
-            'com/saymuc/spotifymod/party/RoomBans.java'
+            'com/saymuc/spotifymod/party/RoomBans.java',
+            'com/saymuc/spotifymod/party/ReportEndpoint.java',
+            'com/saymuc/spotifymod/party/DiscordReportSink.java',
+            'com/saymuc/spotifymod/report/ReportPayload.java',
+            'com/saymuc/spotifymod/report/ReportRateGate.java'
     }
 }
 

@@ -29,7 +29,7 @@ public final class UiCoreChecks {
         catch (IllegalArgumentException expected) { checks++; }
     }
     public static void main(String[] args) {
-        layout(); caching(); input(); text(); render(); motion(); contrast(); range(); roundTwo(); party(); keyboardForms(); sharedPlayer(); sharedSettings(); sharedHud(); sharedEditors(); certification(); benchmarks();
+        layout(); caching(); input(); text(); render(); motion(); contrast(); range(); roundTwo(); party(); keyboardForms(); sharedPlayer(); sharedSettings(); sharedHud(); sharedEditors(); certification(); reportConsent(); benchmarks();
         System.out.println("PASS: " + checks + " shared UI core assertions (Java 8 bytecode target)");
     }
     private static void layout() {
@@ -405,6 +405,10 @@ public final class UiCoreChecks {
         TextField filter=find(screen,TextField.class,t->t.value().isEmpty());check(scene.focusNode(filter)&&scene.paste("atalhos"),"settings search");
         check(button(screen,"Qualidade: Normal")==null,"filter hides unrelated controls");
         activate(scene,button(screen,"Atalhos / teclas"));eq(SettingsView.Action.KEYS,calls.get(calls.size()-1));
+        st.available=false;screen.update();
+        check(scene.focusNode(filter), "search accessible without login");
+        scene.keyInput(UiKey.SELECT_ALL,false,true);scene.paste("reportar");
+        activate(scene,button(screen,"Reportar erro"));eq(SettingsView.Action.REPORT,calls.get(calls.size()-1));scene.close();
     }
 
     private static void sharedHud(){
@@ -522,6 +526,30 @@ public final class UiCoreChecks {
         }
     }
 
+    private static void reportConsent(){
+        int[] calls={0,0,0};
+        com.saymuc.spotifymod.ui.screens.report.ReportScreen screen=new com.saymuc.spotifymod.ui.screens.report.ReportScreen(
+            new com.saymuc.spotifymod.ui.screens.report.ReportScreen.Actions(){
+                public List<String> review(String text){calls[0]++;return Collections.nCopies(32,text);}
+                public void send(java.util.function.Consumer<String> result){calls[1]++;result.accept("Enviado");}
+                public void close(){calls[2]++;}
+            });
+        UiScene scene=new UiScene(screen);scene.resize(320,240,1);
+        activate(scene,button(screen,"Revisar relatório"));eq(0,calls[0]);eq(0,calls[1]);
+        TextField input=find(screen,TextField.class,t->true);
+        check(scene.focusNode(input)&&scene.paste("Falha de teste"),"report description accessible");
+        activate(scene,button(screen,"Revisar relatório"));eq(1,calls[0]);eq(0,calls[1]);
+        ScrollColumn preview=find(screen,ScrollColumn.class,t->true);
+        check(scene.focusNode(preview)&&scene.keyInput(UiKey.END,false,false),"keyboard reaches end of report");
+        scene.render(new FakeBackend(),Theme.DEFAULT);
+        check(scene.keyInput(UiKey.HOME,false,false),"keyboard returns to report start");
+        activate(scene,button(screen,"Editar / cancelar"));eq(0,calls[1]);
+        eq("Falha de teste",input.value());
+        activate(scene,button(screen,"Revisar relatório"));eq(2,calls[0]);
+        activate(scene,button(screen,"Confirmar envio"));eq(1,calls[1]);
+        button(screen,"Concluído").activate();eq(1,calls[1]);
+        activate(scene,button(screen,"Fechar"));eq(1,calls[2]);scene.close();
+    }
     private static void benchmarks(){
         com.saymuc.spotifymod.ui.screens.ComponentPreview catalogue=new com.saymuc.spotifymod.ui.screens.ComponentPreview(()->{throw new AssertionError("render command");});
         UiScene menu=new UiScene(catalogue.root);menu.resize(640,360,1);

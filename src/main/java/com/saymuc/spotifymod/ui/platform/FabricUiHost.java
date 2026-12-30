@@ -86,6 +86,8 @@ public class FabricUiHost extends Screen {
         switch(k){
             case GLFW.GLFW_KEY_BACKSPACE:return UiKey.BACKSPACE;
             case GLFW.GLFW_KEY_DELETE:return UiKey.DELETE;
+            case GLFW.GLFW_KEY_UP:return UiKey.UP;
+            case GLFW.GLFW_KEY_DOWN:return UiKey.DOWN;
             case GLFW.GLFW_KEY_LEFT:return UiKey.LEFT;
             case GLFW.GLFW_KEY_RIGHT:return UiKey.RIGHT;
             case GLFW.GLFW_KEY_HOME:return UiKey.HOME;

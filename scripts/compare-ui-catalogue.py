@@ -11,7 +11,7 @@ from PIL import Image
 PANEL = (25, 28, 32)
 ACCENT = (30, 215, 96)
 
-SCREENS = ("catalogue", "player", "settings", "hud", "hud-elements", "keys", "login")
+SCREENS = ("catalogue", "player", "settings", "hud", "hud-elements", "keys", "login", "report")
 
 
 def locate(directory, name="catalogue"):

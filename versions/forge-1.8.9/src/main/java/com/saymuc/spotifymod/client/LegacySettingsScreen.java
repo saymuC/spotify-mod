@@ -23,6 +23,7 @@ final class LegacySettingsScreen extends LegacyScreen {
         button("Keybinds",x+102,y+96,98,()->{saveDevice();mc.displayGuiScreen(new Bindings(this));});
         button("Reconectar",x,y+120,98,()->{saveDevice();var screen=new LegacyPlayerScreen(this);mc.displayGuiScreen(screen);screen.login(true);});
         button("Salvar / voltar",x+102,y+120,98,()->{saveDevice();back();});
+        button("Reportar erro",x,y+144,200,()->{saveDevice();mc.displayGuiScreen(new LegacyReportScreen(this));});
     }
     private void saveDevice(){if(device!=null)store.update(p->p.withDevice(device.getText(),p.audioQuality()));}
     @Override public void onGuiClosed(){saveDevice();super.onGuiClosed();}

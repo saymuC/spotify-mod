@@ -1,5 +1,7 @@
 # Baseline: audit of main at f884ac2655aa890c13ee617aa7b8e5215a78031c
 
+> Historical round record. For the current implementation and acceptance status, see [UI overview](README.md); for reporting, see [error reports](../ERROR-REPORTS.md).
+
 The common source set is included in both builds; modern classes target Java 21;
 Forge builds on Java 17 and downgrades/remaps to Java 8. Existing CI uses JDK 25 for
 the modern build and Java 8 + 17 for legacy. The UI core itself must be Java 8 source/APIs.

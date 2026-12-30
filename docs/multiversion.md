@@ -1,6 +1,6 @@
 # Multi-version architecture and release preparation
 
-This PR introduces a shared source module plus isolated game adapters. It is **not** a release.
+The project uses a shared source module plus isolated game adapters. The Forge target is a compatibility preview, not a certified release.
 Do not install the 1.8.9 port in production until its packaged JVM and graphical client
 acceptance gates pass. Keep Java 8 updated; Minecraft 1.8.9/Forge is an old platform.
 
@@ -48,10 +48,10 @@ Keep existing authorized audio endpoints only; no new audio distribution mechani
 - [ ] Measure FPS/frame time and memory with/without HUD on a low-end 1.8.9 client;
   geometry microbenchmarks alone do not prove game performance.
 
-The initial legacy UI uses a simple native layout for menus; the shared HUD is the source of
-visual parity. Friends, invitations, room settings and queue controls have initial screens,
-but require graphical and relay testing. Remaining items include native Forge room transport,
-full graphical test coverage, advanced menu parity and client performance measurement. Do not mark these items as implemented or tested
+Both loaders now use the shared music-room screen by default; shared player, settings, HUD,
+element editing, shortcuts and authorization are opt-in. The error-report screen uses the shared UI
+on both loaders. Native Forge room transport, full visual parity and client performance measurement
+remain outstanding. Do not mark these items as implemented or tested
 until verified.
 
 ## Graphical fixture
@@ -59,7 +59,7 @@ Run `bash versions/forge-1.8.9/gradlew -p versions/forge-1.8.9 -PlegacySmoke leg
 with Java 8 and 17 installed (use Xvfb with software OpenGL in Linux CI).
 The fixture is in a separate test-only mod loaded against the downgraded development
 JAR, creates a flat world, uses synthetic metadata and a generated cover, and captures
-screenshots of all five HUD formats, chat, inventory, pause, editor, settings and rooms.
+screenshots of all five HUD formats (including Custom), chat, inventory, pause, editor, settings, rooms and reporting.
 It does not authenticate or fetch any music. A successful run is not full interaction
 or production-launcher certification.
 

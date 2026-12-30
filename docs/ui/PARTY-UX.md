@@ -1,5 +1,7 @@
 # Round 3 — shared music rooms (steps 06–07)
 
+> Historical round record. For the current implementation and acceptance status, see [UI overview](README.md); for reporting, see [error reports](../ERROR-REPORTS.md).
+
 The production entrypoints on Fabric and Forge now host the same retained
 `PartyScreen` and presentation-only `PartyView`. `PartyUiBinding` translates
 existing snapshots and intents; the original PartyClient, protocol, server,

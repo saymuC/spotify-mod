@@ -18,6 +18,7 @@ final class SharedMusicSettingsScreen extends FabricUiHost {
             case FORMAT,STUDIO,PROFILES -> mc.setScreen(new SharedMusicHudScreen(current));
             case POSITION -> mc.setScreen(new HudEditorScreen(current));
             case KEYS -> mc.setScreen(new SharedMusicKeysScreen(current));
+            case REPORT -> mc.setScreen(new MusicReportScreen(current));
             case RECONNECT -> SpotifyModClient.reconnectFromSettings(current);
             case CLOSE -> current.onClose();
             default -> {}

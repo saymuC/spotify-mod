@@ -2,7 +2,7 @@
 
 A guest without Spotify Premium follows the room timeline, while the host continues to play with their own Premium session. Guest audio is decoded locally. No Spotify audio, credentials or audio bytes are relayed between participants.
 
-By default the guest resolves the room track through the bundled yt-dlp: it searches by the track's title and artist and streams the first matching audio result. This lets a listener without Premium hear the same song the host plays instead of a small fixed catalogue. The title/artist only ever becomes one search term after `--`, so room metadata can never select a URL, a path or an extractor option. No shell, cookies, plugins, playlist or downloaded media file is used, and the extracted bytes are capped.
+By default the guest resolves the room track through the bundled yt-dlp: it searches by the track's title and artist and streams the first matching audio result. Metadata matching is best-effort: it does not guarantee the identical recording, availability or authorization. Only use sources for which the listener has the necessary access and rights. The title/artist only ever becomes one search term after `--`, so room metadata can never select a URL, a path or an extractor option. No shell, cookies, plugins, playlist or downloaded media file is used, and the extracted bytes are capped.
 
 Two optional, locally trusted sources keep priority when an administrator configures them: an exact recording catalogue and an approved audio endpoint. They are additive; without them the yt-dlp search is the default. A URI or metadata alone never authorizes a different recording through those sources.
 

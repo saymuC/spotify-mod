@@ -25,6 +25,8 @@ final class ForgeClientPlatform extends ClientPlatform {
     boolean inWorld(){return mc().theWorld!=null&&mc().thePlayer!=null;}
     UUID playerId(){return mc().thePlayer==null?null:mc().thePlayer.getUniqueID();}
     String playerName(){return mc().thePlayer==null?"Jogador":mc().thePlayer.getName();}
+    String reportPlatform(){return "FORGE_1.8.9";}
+    String reportVersion(){var mod=net.minecraftforge.fml.common.Loader.instance().getIndexedModList().get("spotify-mod");return mod==null?"unknown":mod.getVersion();}
     String roomScope(){
         var data=mc().getCurrentServerData();
         if(data!=null)return com.saymuc.spotifymod.party.RelayWire.multiplayerScope(data.serverIP);

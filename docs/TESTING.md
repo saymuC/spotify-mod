@@ -10,7 +10,7 @@ steps succeed. Passing these checks does **not** demonstrate live Spotify playba
 
 ## HUD and input regression checks
 
-The offline suite tests all nine format/size combinations at 30 viewport
+The offline suite tests format/size combinations at 30 viewport
 sizes and three placements, hit testing, progress seeking, drag capture and
 clamping, key-repeat suppression, previous double-tap timing and immutable
 preferences, custom profile CRUD, geometry bounds, hidden-element restoration, common
@@ -43,7 +43,7 @@ Keep credentials and tokens out of screenshots and logs.
 | Temporary image failure | Restore the network and wait for retry; cover can load again |
 | Mode switching | Start a slow library request, switch to search before completion; no stale rows |
 | Spotify service failure | Search / library / playlist show errors; game remains responsive |
-| HUD formats and scale | Toggle M, cycle all 9 format/size combinations; verify F1 hides it, cover, title, progress, lyrics and no duplicated overlay |
+| HUD formats and scale | Toggle M, cycle all five format options and all size presets; verify F1 hides it, cover, title, progress, lyrics and no duplicated overlay |
 | Playlist playback | Open a playlist and click ▶; hear multiple tracks in order, then click the shuffle button and check the randomized queue; verify actual audio and next/previous |
 | Volume | Use ordinary =/− and number pad +/−, slider and mini-player controls; check Spotify device volume, audio level and displayed percentage, including 0%, 100% and rapid changes |
 | Session UI | Search, scroll, open a playlist, close O and reopen O; state stays in the same world and resets on leaving; typing O in a search field must not close the UI |
@@ -70,7 +70,7 @@ test on pull requests and manual runs, using Fabric's documented network
 synchronizer workaround to avoid runner-only world-load stalls. The test mod injects
 an offline playback snapshot, generated cover texture and synchronized lyric
 fixture, exercises native key input, settings edits and in-mod rebinds,
-both-way key mapping visibility, all format/size combinations, F1 hiding,
+both-way key mapping visibility, format/size combinations, F1 hiding,
 real pointer drags and resize in the HUD editor and inventory, the pause menu,
 studio pencil, checkbox restoration, palette changes, profile creation, JSON clipboard
 import/export and delete confirmation, and a server-backed chest's actual slot/pointer safety.
@@ -78,3 +78,21 @@ Screenshots and logs are uploaded. No Spotify credentials are used; audio,
 live Spotify interactions and render FPS still require the runtime checklist.
 
 Additional regression coverage: RGB overrides/legacy JSON, exact FIFO/shuffled track queue including duplicate tracks, animated indicator bounds, raw punctuation key input and disconnect clearing the local playback snapshot. The live Spotify audio/queue behavior remains a manual Premium-account check.
+
+
+## Error-report acceptance (both loaders)
+
+Offline checks cover data sanitization, capped diagnostics, rate limits, explicit consent,
+keyboard preview navigation and a local HTTP endpoint using a mock delivery sink.
+Real-client fixtures open the screen without sending data. For manual testing:
+
+- Open **Reportar erro** via settings and command without Spotify login.
+- Enter a synthetic description, review, cancel/edit and verify no message arrives.
+- Trigger a controlled mod failure, verify only a suggestion appears; no automatic upload.
+- After deploying the configured coordinator, confirm one synthetic report; verify the
+  Discord embed, attachment, player and Premium state, and the in-game confirmation.
+- Use a disabled coordinator for unavailable-service feedback. Do not spam a real webhook.
+- Test Tab / arrow keys and mouse scrolling at 320×240; check all preview data is readable.
+
+See [report configuration and privacy](ERROR-REPORTS.md). Live delivery remains a
+manual acceptance gate and must not use real credentials in CI.

@@ -21,6 +21,13 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -
     src/test/java/"$pkg"/RoomCreateSeedChecks.java
 java -cp "$out" com.saymuc.spotifymod.client.RoomCreateSeedChecks
 
+# Privacy and rate limits are dependency-free; real HTTP ingress uses the relay JUnit test.
+report=com/saymuc/spotifymod/report
+java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -d "$out" \
+    common/src/main/java/"$report"/{ReportPayload,ReportDiagnostics,ReportRateGate}.java \
+    src/test/java/"$report"/ReportChecks.java
+java -cp "$out" com.saymuc.spotifymod.report.ReportChecks
+
 java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -cp "$out" -d "$out" \
     common/src/main/java/"$pkg"/RoomAudioPlayback.java \
     src/test/java/"$pkg"/RoomAudioPlaybackChecks.java
@@ -40,4 +47,3 @@ else
     java -cp "$out" com.saymuc.spotifymod.client.RoomAuthorizedCatalogChecks
 fi
 java -cp "$out" com.saymuc.spotifymod.client.RoomVideoSearchChecks
-

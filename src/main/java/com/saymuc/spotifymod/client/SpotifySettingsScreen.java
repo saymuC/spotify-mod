@@ -63,7 +63,8 @@ final class SpotifySettingsScreen extends Screen {
             store.update(p->p.withShortcutLabels(!p.shortcutLabelsEnabled()));refresh();
         }).bounds(x+half+4,y+130,w-half-4,20).build());
         addRenderableWidget(Button.builder(Component.literal("Salvar e voltar"), b -> onClose())
-                .bounds(x,y+154,w,20).build());
+                .bounds(x+half+4,y+154,w-half-4,20).build());
+        addRenderableWidget(Button.builder(Component.literal("Reportar erro"),b->{saveName();minecraft.setScreen(new MusicReportScreen(this));}).bounds(x,y+154,half,20).build());
         refresh();
     }
 

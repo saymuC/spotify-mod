@@ -3,7 +3,8 @@ FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 RUN mvn -q dependency:copy -Dartifact=com.google.code.gson:gson:2.11.0 -DoutputDirectory=/build/lib
 COPY common/src/main/java/com/saymuc/spotifymod/party/ ./common/
-COPY src/relay/java/com/saymuc/spotifymod/party/RoomRelay.java ./common/
+COPY common/src/main/java/com/saymuc/spotifymod/report/ ./common/
+COPY src/relay/java/com/saymuc/spotifymod/party/ ./common/
 RUN mkdir -p /build/classes && javac --release 21 -cp /build/lib/gson-2.11.0.jar -d /build/classes /build/common/*.java
 FROM eclipse-temurin:21-jre
 WORKDIR /app

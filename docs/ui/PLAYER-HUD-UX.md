@@ -1,5 +1,7 @@
 # Round 4 — shared player, settings and HUD appearance (steps 08–09)
 
+> Historical round record. For the current implementation and acceptance status, see [UI overview](README.md); for reporting, see [error reports](../ERROR-REPORTS.md).
+
 ## Keyboard regression from PR #29
 
 At a 320×240 logical GUI viewport the PIN toggle was completely outside the

@@ -38,12 +38,17 @@ public final class RoomRelay implements AutoCloseable {
         this(address,key,bans,clock,false);
     }
     RoomRelay(InetSocketAddress address,String key,Path bans,LongSupplier clock,boolean publicMode)throws IOException{
+        this(address,key,bans,clock,publicMode,null);
+    }
+    RoomRelay(InetSocketAddress address,String key,Path bans,LongSupplier clock,boolean publicMode,ReportEndpoint.Sink reports)throws IOException{
         if(address.getAddress()==null||!publicMode&&!address.getAddress().isLoopbackAddress())throw new IllegalArgumentException("Bind to loopback; expose via HTTPS reverse proxy.");
         this.publicMode=publicMode;this.clock=clock;this.accessKey=key==null?new byte[0]:key.getBytes(StandardCharsets.UTF_8);
         rooms=new RoomManager(clock,new RoomBans(bans));
         server=HttpServer.create(address,64);
         http=new ThreadPoolExecutor(4,4,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(64),new ThreadPoolExecutor.AbortPolicy());
         server.setExecutor(http);server.createContext("/v1/room",this::handle);
+        var reportEndpoint=new ReportEndpoint(reports,clock);
+        server.createContext("/v1/report",reportEndpoint::handle);
         server.createContext("/healthz",x->{try(x){reply(x,"GET".equals(x.getRequestMethod())?200:405,"{}");}});
     }
     public void start(){server.start();ticker.scheduleAtFixedRate(this::expire,250,250,TimeUnit.MILLISECONDS);}
@@ -127,7 +132,8 @@ public final class RoomRelay implements AutoCloseable {
         String key=publiclyHosted?"":System.getenv("SPOTIFY_ROOM_RELAY_KEY");
         if(!publiclyHosted&&(key==null||key.length()<16))throw new IllegalArgumentException("Set SPOTIFY_ROOM_RELAY_KEY (at least 16 characters).");
         RoomRelay service=new RoomRelay(new InetSocketAddress(publiclyHosted?"0.0.0.0":"127.0.0.1",port),key,
-                Path.of("spotify-room-bans.txt"),()->System.nanoTime()/1_000_000,publiclyHosted);
+                Path.of("spotify-room-bans.txt"),()->System.nanoTime()/1_000_000,publiclyHosted,
+                DiscordReportSink.fromEnvironment(System.getenv("SPOTIFY_ERROR_REPORT_WEBHOOK")));
         Runtime.getRuntime().addShutdownHook(new Thread(service::close));service.start();
         System.out.println("Music rooms coordinator listening on port "+service.port()+"; HTTPS termination required for public deployment.");
     }

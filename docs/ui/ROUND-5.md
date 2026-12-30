@@ -1,5 +1,7 @@
 # Round 5 — granular HUD editing, native shortcuts and regression preparation
 
+> Historical round record. For the current implementation and acceptance status, see [UI overview](README.md); for reporting, see [error reports](../ERROR-REPORTS.md).
+
 This round continues steps 08–09 and prepares step 10; it is not the final
 certification of steps 10–11.
 
