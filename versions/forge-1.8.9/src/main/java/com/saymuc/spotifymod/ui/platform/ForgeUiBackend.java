@@ -25,6 +25,7 @@ public final class ForgeUiBackend implements UiRenderBackend, AutoCloseable {
     private final Minecraft mc;
     private final ResourceLocation font;
     private final Map<String,ResourceLocation> images;
+    private final boolean nativeControls;
     private final ClipTransform transform=new ClipTransform();
     private final Deque<Rect> clips=new ArrayDeque<>();
     private final boolean previousScissor;
@@ -36,7 +37,10 @@ public final class ForgeUiBackend implements UiRenderBackend, AutoCloseable {
     private final int oldTextureId,srcRgb,dstRgb,srcAlpha,dstAlpha;
     private final float oldR,oldG,oldB,oldA;
     public ForgeUiBackend(Minecraft mc,ResourceLocation font,Map<String,ResourceLocation> images){
-        this.mc=mc;this.font=font;this.images=images;
+        this(mc,font,images,false);
+    }
+    public ForgeUiBackend(Minecraft mc,ResourceLocation font,Map<String,ResourceLocation> images,boolean nativeControls){
+        this.mc=mc;this.font=font;this.images=images;this.nativeControls=nativeControls;
         scaleFactor=new ScaledResolution(mc).getScaleFactor();
         previousScissor=GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
         IntBuffer box=INTS.get();box.clear();GL11.glGetInteger(GL11.GL_SCISSOR_BOX,box);
@@ -48,6 +52,29 @@ public final class ForgeUiBackend implements UiRenderBackend, AutoCloseable {
         srcAlpha=GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);dstAlpha=GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
         FloatBuffer color=FLOATS.get();color.clear();GL11.glGetFloat(GL11.GL_CURRENT_COLOR,color);
         oldR=color.get(0);oldG=color.get(1);oldB=color.get(2);oldA=color.get(3);
+    }
+    @Override public boolean nativeControls(){return nativeControls;}
+    private String literal(String text){return text.replace('§','?');}
+    @Override public boolean nativeButton(Rect b,String label,boolean active,boolean highlight,boolean selected){
+        if(!nativeControls)return false;
+        if(b.empty())return true;
+        String text=com.saymuc.spotifymod.ui.typography.TextFlow.fit(literal(label),Math.max(0,b.width-6),mc.fontRendererObj::getStringWidth);
+        // The vanilla 1.8.9 button atlas is 200x20; tile its middle for wide form controls.
+        int h=Math.min(20,b.height),y=b.y+(b.height-h)/2;
+        int state=!active?0:highlight||selected?2:1,sy=46+state*20+(20-h)/2;
+        GlStateManager.enableTexture2D();GlStateManager.enableBlend();GlStateManager.color(1,1,1,1);
+        mc.getTextureManager().bindTexture(new ResourceLocation("textures/gui/widgets.png"));
+        int edge=Math.min(2,b.width/2);
+        if(edge>0)Gui.drawModalRectWithCustomSizedTexture(b.x,y,0,sy,edge,h,256,256);
+        for(int x=edge;x<b.width-edge;){
+            int part=Math.min(196,b.width-edge-x);
+            Gui.drawModalRectWithCustomSizedTexture(b.x+x,y,2,sy,part,h,256,256);x+=part;
+        }
+        if(edge>0)Gui.drawModalRectWithCustomSizedTexture(b.right()-edge,y,200-edge,sy,edge,h,256,256);
+        int color=!active?0xffa0a0a0:highlight||selected?0xffffffA0:0xffe0e0e0;
+        mc.fontRendererObj.drawStringWithShadow(text,b.x+(b.width-mc.fontRendererObj.getStringWidth(text))/2f,
+            y+(h-mc.fontRendererObj.FONT_HEIGHT)/2f,color);
+        return true;
     }
     public void pushTransform(){transform.push();GlStateManager.pushMatrix();}
     public void popTransform(){GlStateManager.popMatrix();transform.pop();}
@@ -62,6 +89,7 @@ public final class ForgeUiBackend implements UiRenderBackend, AutoCloseable {
     }
     public void text(String text,int x,int y,TextStyle style){
         if(text.isEmpty())return;
+        if(nativeControls){mc.fontRendererObj.drawString(literal(text),x,y,style.color);return;}
         GlStateManager.enableTexture2D();GlStateManager.enableBlend();GlStateManager.disableAlpha();
         GlStateManager.tryBlendFuncSeparate(770,771,1,0);
         GlStateManager.color(1,1,1,1);
@@ -79,8 +107,8 @@ public final class ForgeUiBackend implements UiRenderBackend, AutoCloseable {
         });
         tess.draw();GlStateManager.disableBlend();
     }
-    public int textWidth(String text,TextStyle style){return SharedFont.width(text,style);}
-    public int lineHeight(TextStyle style){return SharedFont.lineHeight(style);}
+    public int textWidth(String text,TextStyle style){return nativeControls?mc.fontRendererObj.getStringWidth(literal(text)):SharedFont.width(text,style);}
+    public int lineHeight(TextStyle style){return nativeControls?mc.fontRendererObj.FONT_HEIGHT:SharedFont.lineHeight(style);}
     public void image(String key,Rect r){
         ResourceLocation id=images.get(key);if(id==null||r.empty())return;
         GlStateManager.enableTexture2D();GlStateManager.color(1,1,1,1);

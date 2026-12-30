@@ -13,10 +13,11 @@ A tela exige relato não vazio, revisão da cópia sanitizada e confirmação se
 | Versão | Loader/Minecraft e versão do mod |
 | Relato | Até 700 caracteres Unicode; filtragem de conteúdo potencialmente sensível |
 | Diagnóstico | Até 16 eventos em RAM, timestamp UTC, categoria, tipo da exceção e até quatro frames do próprio mod |
+| latest.log (opcional, marcado inicialmente) | Trecho das últimas linhas do log ativo da instância, limitado a 96 KiB e 1.200 linhas após filtragem |
 
-Não são coletados arquivos de log completos, mensagens de exceção, chat, nome da conta Spotify, senha, PIN, credenciais, histórico de músicas, conteúdo de áudio ou caminhos de sistema do stack trace. O texto livre passa por filtros de URLs, tokens, e-mails, IPs, UUIDs e caminhos comuns no cliente e servidor. Isso não garante detectar qualquer informação pessoal; revise a prévia e não digite segredos.
+O cliente lê apenas `logs/latest.log` na instância atual, em uma thread de fundo, até 192 KiB do final do arquivo. Não lê arquivos comprimidos, outros logs, credenciais, pastas de outros perfis ou links simbólicos. Tenta omitir linhas que pareçam conter chat, tokens, senhas, PINs, credenciais e dados de conexão; filtra URLs, e-mails, IPs, UUIDs, caminhos comuns e alguns tokens. Mantém timestamps, mensagens técnicas e stack traces quando não contêm padrões sensíveis. A filtragem é heurística: dados de outros mods e informações pessoais ainda podem aparecer. **Revise a prévia inteira e desmarque a opção de log se não quiser compartilhá-lo.** O relatório não é enviado antes da confirmação. O servidor normaliza o trecho novamente; versões antigas continuam compatíveis sem o campo de log.
 
-O coordenador recebe a requisição HTTPS; o Discord recebe um embed verde com título, jogador, Premium, versão, relato, quantidade de eventos, timestamp e o anexo `diagnostico.txt`. Menções são desativadas e formatação do usuário é escapada. Só disponibilize o canal a pessoas autorizadas; defina uma política de retenção e remova relatórios após resolver o problema. Não há banco de dados de relatórios no coordenador. O provedor de hospedagem pode registrar metadados de conexão conforme suas próprias políticas.
+O coordenador recebe a requisição HTTPS; o Discord recebe um embed verde com título, jogador, Premium, versão, relato, quantidade de eventos, timestamp e os anexos `diagnostico.txt` e, quando autorizado e disponível, `latest.log` (trecho filtrado, não o arquivo integral). Menções são desativadas e formatação do usuário é escapada. Só disponibilize o canal a pessoas autorizadas; defina uma política de retenção e remova relatórios após resolver o problema. Não há banco de dados de relatórios no coordenador. O provedor de hospedagem pode registrar metadados de conexão conforme suas próprias políticas.
 
 ## Configuração do responsável (Render)
 
@@ -29,7 +30,7 @@ Sem segredo válido, o endpoint responde 503 e o restante do coordenador continu
 
 ## Contrato operacional
 
-- Após a confirmação, o cliente solicita um desafio em `GET /v1/report/challenge` com o hash do corpo, calcula uma prova de trabalho SHA-256 de custo limitado em uma thread de fundo e envia `POST /v1/report`, JSON versão 1, até 32 KiB, tamanho declarado obrigatório; sem query.
+- Após a confirmação, o cliente solicita um desafio em `GET /v1/report/challenge` com o hash do corpo, calcula uma prova de trabalho SHA-256 de custo limitado em uma thread de fundo e envia `POST /v1/report`, JSON versão 1, até 640 KiB (log limitado separadamente a 96 KiB), tamanho declarado obrigatório; sem query.
 - O desafio é assinado com chave aleatória exclusiva do processo servidor, vinculado aos bytes exatos do relatório, expira em 90 segundos e não pode autorizar uma segunda entrega. Clientes antigos sem desafio são rejeitados. Não exige configuração adicional no Render.
 - O HttpServer encerra requisições incompletas com prazo de 5 segundos (verificação a cada segundo); duas leituras em andamento no máximo, separadas do único encaminhamento ao Discord. O encaminhamento só começa após leitura, hash, prova e validação do conteúdo.
 - Normalização e validação novamente no servidor. Entrega em uma única operação concorrente, sem fila ilimitada.
@@ -41,6 +42,6 @@ Sem segredo válido, o endpoint responde 503 e o restante do coordenador continu
 
 ## Testes
 
-`scripts/check-core.sh`: sanitização, diagnóstico, notificação e limites. JUnit `ReportEndpointTest`: servidor HTTP local com destino simulado (não envia a Discord), códigos de resposta, embed, bloqueio de menções, desafio falsificado/expirado/reutilizado, corpo adulterado, intervalo e socket com corpo incompleto enquanto outro relatório é entregue. `scripts/check-ui-core.sh`: consentimento, edição/cancelamento, envio único e navegação por teclado em 320×240. A verificação de JARs e as fixtures reais cobrem a presença/abertura da tela nos dois loaders; a prova e o intervalo também fazem parte do probe do JAR legado em Java 8.
+`scripts/check-core.sh`: sanitização do relato e do log, leitura limitada, ausência de arquivo, links simbólicos, diagnóstico, notificação e limites. JUnit `ReportEndpointTest`: servidor HTTP local com destino simulado (não envia a Discord), códigos de resposta, embed e anexo latest.log, bloqueio de menções, desafio falsificado/expirado/reutilizado, corpo adulterado, intervalo e socket com corpo incompleto enquanto outro relatório é entregue. `scripts/check-ui-core.sh`: consentimento, edição/cancelamento, envio único e navegação por teclado em 320×240. A verificação de JARs e as fixtures reais cobrem a presença/abertura da tela nos dois loaders; a prova e o intervalo também fazem parte do probe do JAR legado em Java 8.
 
 A entrega real e a aparência no canal precisam de um teste do proprietário após merge, configuração e deploy do servidor com o novo protocolo, usando JAR igualmente atualizado. Não use o webhook real em testes automatizados.

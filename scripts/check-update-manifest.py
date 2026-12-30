@@ -13,7 +13,7 @@ LINKS = {
     "github": ("github.com", r"/saymuC/spotify-mod/releases(?:/tag/[A-Za-z0-9._-]+)?/?"),
 }
 
-def validate(catalog, targets):
+def validate(catalog, targets, preview=False):
     if set(catalog) != {"schema", "enabled", "releases"} or type(catalog["schema"]) is not int or catalog["schema"] != 1 or type(catalog["enabled"]) is not bool:
         raise ValueError("Invalid catalog schema")
     if not isinstance(catalog["releases"], list) or catalog["enabled"] != bool(catalog["releases"]):
@@ -30,14 +30,20 @@ def validate(catalog, targets):
         if not VERSION.fullmatch(release["version"]) or not isinstance(release["links"], dict) or not release["links"]:
             raise ValueError("Invalid version or missing links")
         for name, url in release["links"].items():
-            host, pattern = LINKS.get(name, ("", r"(?!)"))
+            host, pattern = (("github.com", r"/saymuC/spotify-mod/actions") if name == "github" else ("", r"(?!)")) if preview else LINKS.get(name, ("", r"(?!)"))
             parsed = urlsplit(url)
             if parsed.scheme != "https" or parsed.netloc != host or parsed.query or parsed.fragment or not re.fullmatch(pattern, parsed.path) or any(p in (".", "..") for p in parsed.path.split("/")):
                 raise ValueError("Invalid release URL")
 
 if __name__ == "__main__":
-    file = ROOT / "distribution/updates.json"
-    if file.stat().st_size > 32768:
-        raise ValueError("Update catalog too large")
-    validate(json.loads(file.read_text(encoding="utf-8")), json.loads((ROOT / "distribution/targets.json").read_text(encoding="utf-8"))["targets"])
+    targets = json.loads((ROOT / "distribution/targets.json").read_text(encoding="utf-8"))["targets"]
+    version = next(line.split("=", 1)[1].strip() for line in (ROOT / "gradle.properties").read_text(encoding="utf-8").splitlines() if line.startswith("mod_version="))
+    for name, preview in (("updates.json", False), ("updates-preview.json", True)):
+        file = ROOT / "distribution" / name
+        if file.stat().st_size > 32768:
+            raise ValueError("Update catalog too large")
+        catalog = json.loads(file.read_text(encoding="utf-8"))
+        validate(catalog, targets, preview)
+        if preview and catalog["enabled"] and ({r["target"] for r in catalog["releases"]} != {t["id"] for t in targets} or any(r["version"] != version for r in catalog["releases"])):
+            raise ValueError("Preview versions must match mod_version for both targets")
     print("PASS: public update manifest matches the supported distribution targets")

@@ -315,6 +315,7 @@ public final class UiCoreChecks {
         check(scene.tab(false),"first tab");
         for(int i=0;i<12&&!protection.focused();i++)check(scene.tab(false),"forward traversal");
         check(protection.focused(),"offscreen protection reachable via Tab");
+        FakeBackend nativeBackend=new FakeBackend();nativeBackend.nativeMode=true;scene.render(nativeBackend,Theme.CLASSIC_MENU);check(nativeBackend.nativeButtons>2,"native skin renders room form controls");
         eq(protection.bounds(),protection.bounds().intersect(sc.bounds()));check(scene.enter()&&protection.checked(),"enable with Enter");
         check(scene.tab(false),"PIN field next");
         TextField pin=find(screen,TextField.class,f->f.focused());check(pin!=null,"PIN focused and visible");
@@ -536,10 +537,10 @@ public final class UiCoreChecks {
     }
 
     private static void reportConsent(){
-        int[] calls={0,0,0};
+        int[] calls={0,0,0};boolean[] attached={false};
         com.saymuc.spotifymod.ui.screens.report.ReportScreen screen=new com.saymuc.spotifymod.ui.screens.report.ReportScreen(
             new com.saymuc.spotifymod.ui.screens.report.ReportScreen.Actions(){
-                public List<String> review(String text){calls[0]++;return Collections.nCopies(32,text);}
+                public void review(String text,boolean includeLog,java.util.function.Consumer<List<String>> done){calls[0]++;attached[0]=includeLog;done.accept(Collections.nCopies(32,text));}
                 public void send(java.util.function.Consumer<String> result){calls[1]++;result.accept("Enviado");}
                 public void close(){calls[2]++;}
             });
@@ -547,14 +548,15 @@ public final class UiCoreChecks {
         activate(scene,button(screen,"Revisar relatório"));eq(0,calls[0]);eq(0,calls[1]);
         TextField input=find(screen,TextField.class,t->true);
         check(scene.focusNode(input)&&scene.paste("Falha de teste"),"report description accessible");
-        activate(scene,button(screen,"Revisar relatório"));eq(1,calls[0]);eq(0,calls[1]);
+        activate(scene,button(screen,"Revisar relatório"));eq(1,calls[0]);eq(0,calls[1]);check(attached[0],"log included only in review");
         ScrollColumn preview=find(screen,ScrollColumn.class,t->true);
         check(scene.focusNode(preview)&&scene.keyInput(UiKey.END,false,false),"keyboard reaches end of report");
         scene.render(new FakeBackend(),Theme.DEFAULT);
         check(scene.keyInput(UiKey.HOME,false,false),"keyboard returns to report start");
         activate(scene,button(screen,"Editar / cancelar"));eq(0,calls[1]);
         eq("Falha de teste",input.value());
-        activate(scene,button(screen,"Revisar relatório"));eq(2,calls[0]);
+        Toggle include=find(screen,Toggle.class,t->true);check(scene.focusNode(include)&&scene.enter()&&!include.checked(),"keyboard disables log attachment");
+        activate(scene,button(screen,"Revisar relatório"));eq(2,calls[0]);check(!attached[0],"log excluded from new review");
         activate(scene,button(screen,"Confirmar envio"));eq(1,calls[1]);
         button(screen,"Concluído").activate();eq(1,calls[1]);
         activate(scene,button(screen,"Fechar"));eq(1,calls[2]);scene.close();
@@ -600,6 +602,9 @@ public final class UiCoreChecks {
 
     private static final class FakeBackend implements UiRenderBackend {
         int depth, lastTextColor, lastFill,smallestTextClip=Integer.MAX_VALUE;
+        boolean nativeMode;int nativeButtons;
+        public boolean nativeControls(){return nativeMode;}
+        public boolean nativeButton(Rect r,String label,boolean active,boolean highlighted,boolean selected){if(!nativeMode)return false;nativeButtons++;return true;}
         final Deque<Rect> clips=new ArrayDeque<>();
         final List<String> texts=new ArrayList<>();
         public void pushTransform(){depth++;}

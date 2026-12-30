@@ -62,7 +62,7 @@ public final class PartyScreen extends UiNode {
         status.layout(new Rect(a.x,a.bottom()-foot,a.width,foot));
         if(body!=null)body.layout(new Rect(a.x,a.y+head, a.width,Math.max(0,a.height-head-foot)));
     }
-    @Override protected void draw(UiRenderBackend b,Theme t){b.rect(bounds(),t.background);}
+    @Override protected void draw(UiRenderBackend b,Theme t){if(!b.nativeControls())b.rect(bounds(),t.background);}
     private Button button(String text,Button.Kind kind,Runnable run){return new Button(text,kind,run);}
     private Button button(String text,Runnable run){return button(text,Button.Kind.SECONDARY,run);}
     private Label label(String text){return new Label(text,Label.Role.BODY).fit();}
@@ -77,7 +77,16 @@ public final class PartyScreen extends UiNode {
         builtConfigured=state.guestConfigured;builtPermission=state.permission;builtName=state.name;
         heading.setText("Salas de música");
         if(!state.available){
-            setBody(column(label("Serviço de salas indisponível."),button("Atualizar",actions::refresh)));refreshStatus();return;
+            Label unavailable=label("Serviço de salas indisponível.");
+            Button retry=button("Atualizar",actions::refresh);
+            setBody(new UiNode(){
+                {add(unavailable);add(retry);}
+                @Override protected void layoutChildren(){
+                    Rect r=bounds();int w=Math.min(240,r.width),x=r.x+(r.width-w)/2,y=r.y+Math.max(0,(r.height-46)/2);
+                    unavailable.layout(new Rect(x,y,w,18));retry.layout(new Rect(x,y+22,w,22));
+                }
+                @Override protected void draw(UiRenderBackend b,Theme t){}
+            });refreshStatus();return;
         }
         switch(page){
             case BROWSE: browser();break;
@@ -183,7 +192,7 @@ public final class PartyScreen extends UiNode {
                 timeline.layout(new Rect(r.right()-timeW,r.y+metaH,timeW,14));
                 transport.layout(new Rect(r.x,r.bottom()-buttonH,r.width,buttonH));
             }
-            @Override protected void draw(UiRenderBackend b,Theme t){b.roundedRect(bounds(),t.radius,t.surface);}
+            @Override protected void draw(UiRenderBackend b,Theme t){if(b.nativeControls())b.rect(bounds(),0x99202a31);else b.roundedRect(bounds(),t.radius,t.surface);}
         };
         // The player and queue are side by side on wide screens; stack on small screens.
         setBody(new UiNode(){

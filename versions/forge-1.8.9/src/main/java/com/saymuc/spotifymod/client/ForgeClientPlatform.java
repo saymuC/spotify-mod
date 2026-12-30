@@ -19,6 +19,7 @@ final class ForgeClientPlatform extends ClientPlatform {
         }catch(Exception e){System.err.println("[spotify-mod] Could not initialize private logger: "+e.getClass().getSimpleName());}
     }
     private Minecraft mc(){return Minecraft.getMinecraft();}
+    Path gameDir(){return mc().mcDataDir.toPath();}
     Path configDir(){return mc().mcDataDir.toPath().resolve("config");}
     SpotifyService spotify(){return ForgeSpotifyMod.service();}
     void execute(Runnable r){mc().addScheduledTask(r);}

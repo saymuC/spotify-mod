@@ -30,6 +30,7 @@ public final class Button extends UiNode {
     @Override protected void draw(UiRenderBackend backend, Theme theme) {
         Rect b = bounds();
         boolean active = focusable();
+        if(backend.nativeButton(b,loading?"…":label,active,hovered()||pressed()||focused(),selected))return;
         int color = !active ? theme.surface : kind == Kind.PRIMARY ? theme.primaryButton :
                 kind == Kind.DANGER ? theme.danger : theme.elevated;
         if (active && pressed()) color = shade(color, kind == Kind.DANGER ? .90 : .80);

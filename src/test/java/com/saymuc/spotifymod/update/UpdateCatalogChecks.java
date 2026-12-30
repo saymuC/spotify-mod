@@ -36,6 +36,16 @@ public final class UpdateCatalogChecks {
         check(trustedLink("curseforge","https://www.curseforge.com/minecraft/mc-mods/spotify-mod").getHost().equals("www.curseforge.com"));
         String manifest=new String(Files.readAllBytes(Paths.get("distribution/updates.json")),java.nio.charset.StandardCharsets.UTF_8);
         for(Target target:Target.values())check(read(manifest,target,"0.1.0")!=null);
-        System.out.println("PASS: version ordering, exact loader/channel isolation, disabled catalog and trusted release links");
+        String preview=new String(Files.readAllBytes(Paths.get("distribution/updates-preview.json")),java.nio.charset.StandardCharsets.UTF_8);
+        String previewVersion=Files.readAllLines(Paths.get("gradle.properties")).stream().filter(line->line.startsWith("mod_version=")).findFirst().orElseThrow(AssertionError::new).split("=",2)[1].trim();
+        for(Target target:Target.values()){
+            Result available=readPreview(preview,target,"0.0.0");
+            check(available.preview&&available.status==Status.AVAILABLE&&available.version.equals(previewVersion));
+            check(readPreview(preview,target,previewVersion).status==Status.CURRENT);
+            check(readPreview(preview,target,"999999999.0.0").status==Status.CURRENT);
+            reject(()->read(preview,target,"0.1.0"));
+            reject(()->readPreview(preview.replace("github.com/saymuC/spotify-mod/actions","github.com/other/repo/actions"),target,"0.1.0"));
+        }
+        System.out.println("PASS: preview and published version ordering, exact loader/channel isolation, disabled catalog and trusted release links");
     }
 }

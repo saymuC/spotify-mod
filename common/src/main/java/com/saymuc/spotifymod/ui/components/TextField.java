@@ -21,7 +21,7 @@ public final class TextField extends UiNode {
     private String value = "", placeholder="";
     private int caret, anchor;
     private Runnable submit=()->{};
-    private TextStyle renderedStyle=Theme.DEFAULT.body;
+    private java.util.function.ToIntFunction<String> measure=s->SharedFont.width(s,Theme.DEFAULT.body);
     public TextField(int limit, boolean masked, IntPredicate accepts, Consumer<String> changed) {
         if (limit < 1) throw new IllegalArgumentException("invalid max length");
         this.maxCodePoints = limit; this.masked = masked;
@@ -54,12 +54,12 @@ public final class TextField extends UiNode {
     }
     @Override public void pointerDown(double x,double y){
         Rect inner=inner(bounds());
-        int currentWidth=SharedFont.width(display(value.substring(0,caret)),renderedStyle);
+        int currentWidth=measure.applyAsInt(display(value.substring(0,caret)));
         double local=x-inner.x+Math.max(0,currentWidth-inner.width+1);
         int at=0, width=0;
         while(at<value.length()){
             int cp=value.codePointAt(at);
-            int advance=SharedFont.advance(SharedFont.glyph(masked?'•':cp,renderedStyle.bold),renderedStyle);
+            int advance=measure.applyAsInt(display(new String(Character.toChars(cp))));
             if(local<width+advance/2.0)break;
             width+=advance;at+=Character.charCount(cp);
         }
@@ -112,10 +112,14 @@ public final class TextField extends UiNode {
         return new Rect(b.x+dx,b.y+dy,b.width-2*dx,b.height-2*dy);
     }
     @Override protected void draw(UiRenderBackend backend, Theme theme) {
-        renderedStyle=theme.body;
+        measure=s->backend.textWidth(s,theme.body);
         Rect b = bounds();
-        backend.roundedRect(b, theme.radius, focused() ? theme.primary : theme.border);
-        backend.roundedRect(b.inset(1), theme.radius, theme.surface);
+        if(backend.nativeControls()){
+            backend.rect(b,focused()?0xffffffff:0xffa0a0a0);backend.rect(b.inset(1),0xff000000);
+        }else{
+            backend.roundedRect(b, theme.radius, focused() ? theme.primary : theme.border);
+            backend.roundedRect(b.inset(1), theme.radius, theme.surface);
+        }
         Rect inner = inner(b);
         if (inner.empty()) return;
         String text = display(value);

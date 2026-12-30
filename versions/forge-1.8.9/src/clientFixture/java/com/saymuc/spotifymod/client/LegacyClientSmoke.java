@@ -156,6 +156,19 @@ public final class LegacyClientSmoke {
         if(phase==17){
             require(mc.currentScreen instanceof LegacyReportScreen,"shared report screen");
             shot("sui-report");mc.displayGuiScreen(null);System.clearProperty("spotify.ui.sharedPlayer");SharedLegacyPlayerScreen.resetWorld();
+            mc.displayGuiScreen(new LegacyUpdatesScreen(null));phase++;return;
+        }
+        if(phase==18){
+            require(mc.currentScreen instanceof LegacyUpdatesScreen,"updates screen");
+            var root=((LegacyUpdatesScreen)mc.currentScreen).root();
+            var test=root.children().stream().filter(n->n instanceof com.saymuc.spotifymod.ui.components.Button b&&b.label().equals("Testar aviso")).findFirst().orElseThrow(AssertionError::new);
+            test.activate();
+            var notice=ForgeClientPlatform.class.getDeclaredField("notice");notice.setAccessible(true);
+            require(((String)notice.get(null)).contains("simulação"),"update notice missing");
+            phase++;return;
+        }
+        if(phase==19){
+            shot("updates");mc.displayGuiScreen(null);
             Files.write(mc.mcDataDir.toPath().resolve("fixture-pass.txt"),"PASS: actual Forge client, offline world, HUD presets and framebuffer HUD pixels in inventory, chat and pause; editor, settings and rooms opened\n".getBytes(StandardCharsets.UTF_8));
             done=true;mc.shutdown();
         }

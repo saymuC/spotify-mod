@@ -9,8 +9,10 @@ import java.util.concurrent.TimeUnit;
 public final class UpdateFetch {
     public static final String URL="https://raw.githubusercontent.com/saymuC/spotify-mod/main/distribution/updates.json";
     private UpdateFetch(){}
-    public static String fetch()throws IOException{
-        HttpURLConnection connection=(HttpURLConnection)new URL(URL).openConnection();
+    public static String fetch()throws IOException{return fetch(URL);}
+    public static String fetchPreview()throws IOException{return fetch(URL.replace("updates.json","updates-preview.json"));}
+    private static String fetch(String url)throws IOException{
+        HttpURLConnection connection=(HttpURLConnection)new URL(url).openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(4000);connection.setReadTimeout(4000);
         connection.setUseCaches(false);

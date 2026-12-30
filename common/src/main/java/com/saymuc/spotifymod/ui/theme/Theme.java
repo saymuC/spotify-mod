@@ -11,7 +11,7 @@ public final class Theme {
     public static final Theme HIGH_CONTRAST = new Theme(0xff000000, 0xff101010, 0xff222222,
             0xffb0b0b0, 0xff57ff8b, 0xffffffff, 0xffdddddd, 0xffffd778, 0xffff8c95);
     /** Classic player palette, shared by both loaders; retain the modern theme for opt-in player. */
-    public static final Theme CLASSIC_MENU = new Theme(0xff1a2228, 0xff202a30, 0xff454f56,
+    public static final Theme CLASSIC_MENU = new Theme(0xf01a2228, 0xff202a30, 0xff454f56,
             0xff66747b, 0xff65d6a4, 0xfff5f7f8, 0xffbfc8cc, 0xffffc04d, 0xffa33d49,2,10,12);
     public static Theme playerMenu(){return Boolean.getBoolean("spotify.ui.sharedPlayer")?DEFAULT:CLASSIC_MENU;}
     public final int radius, primaryButton;

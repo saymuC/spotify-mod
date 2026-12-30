@@ -50,6 +50,14 @@ public final class MiniPlayerClientGameTest implements FabricClientGameTest {
             });
 
             testSharedUi(context);
+            context.runOnClient(client->{client.getToastManager().clear();client.setScreen(new MusicUpdatesScreen(null));});
+            context.waitForScreen(MusicUpdatesScreen.class);
+            clickButton(context,"Testar aviso");
+            context.runOnClient(client->check(client.getToastManager().getToast(net.minecraft.client.gui.components.toasts.SystemToast.class,
+                net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION)!=null,"Update test notice missing"));
+            context.takeScreenshot("spotify-updates");
+            context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);context.waitForScreen(null);
+            context.runOnClient(client->client.getToastManager().clear());
             context.runOnClient(client->{
                 var notices=(ConnectionFeedback)field("connectionFeedback");
                 var generation=((java.util.concurrent.atomic.AtomicLong)field("worldGeneration")).get();

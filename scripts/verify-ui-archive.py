@@ -12,7 +12,8 @@ REQUIRED = [
     "ui/screens/settings/SettingsScreen", "ui/screens/hud/HudAppearanceScreen",
     "ui/screens/hud/HudElementScreen", "ui/screens/keys/KeybindScreen",
     "ui/screens/login/LoginScreen", "client/HudElementBinding",
-    "ui/screens/report/ReportScreen", "client/ErrorReportClient", "report/ReportPayload", "report/ReportProof", "report/ReportSendGate",
+    "ui/screens/report/ReportScreen", "client/ErrorReportClient", "report/ReportPayload", "report/ReportLog", "report/ReportProof", "report/ReportSendGate",
+    "client/UpdateClient", "update/UpdateCatalog", "update/UpdateFetch",
 ]
 
 
@@ -32,7 +33,8 @@ def verify(directory, target):
     host = "SharedMusic" if modern else "SharedLegacy"
     platform = "Fabric" if modern else "Forge"
     expected = REQUIRED + ["ui/platform/" + platform + "UiHost",
-                           "client/" + ("MusicReportScreen" if modern else "LegacyReportScreen")] + [
+                           "client/" + ("MusicReportScreen" if modern else "LegacyReportScreen"),
+                           "client/" + ("MusicUpdatesScreen" if modern else "LegacyUpdatesScreen")] + [
         "client/" + host + name + "Screen"
         for name in ("Player", "Settings", "Hud", "Element", "Keys", "Login")
     ]

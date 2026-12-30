@@ -10,6 +10,7 @@ public final class Surface extends UiNode {
     @Override protected void layoutChildren(){for(UiNode child:children())if(child.visible())child.layout(bounds().inset(padding));}
     @Override protected void draw(UiRenderBackend b,Theme t){
         if(kind==Kind.BACKGROUND)b.rect(bounds(),t.background);
+        else if(b.nativeControls())b.rect(bounds(),0xcc202a31);
         else b.roundedRect(bounds(),t.radius,kind==Kind.PANEL?t.surface:t.elevated);
     }
 }

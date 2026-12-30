@@ -17,8 +17,9 @@ public final class UpdateCatalog {
         public final Status status;
         public final String version;
         public final Map<String,URI> links;
-        private Result(Status status,String version,Map<String,URI> links){
-            this.status=status;this.version=version;this.links=Collections.unmodifiableMap(new LinkedHashMap<>(links));
+        public final boolean preview;
+        private Result(Status status,String version,Map<String,URI> links,boolean preview){
+            this.preview=preview;this.status=status;this.version=version;this.links=Collections.unmodifiableMap(new LinkedHashMap<>(links));
         }
     }
     private static final Pattern VERSION=Pattern.compile("(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})");
@@ -45,7 +46,9 @@ public final class UpdateCatalog {
         JsonElement e=object.get(key);if(e==null||!e.isJsonPrimitive()||!e.getAsJsonPrimitive().isString())throw new IllegalArgumentException("Invalid "+key);
         return e.getAsString();
     }
-    public static Result read(String json,Target target,String installed){
+    public static Result read(String json,Target target,String installed){return read(json,target,installed,false);}
+    public static Result readPreview(String json,Target target,String installed){return read(json,target,installed,true);}
+    private static Result read(String json,Target target,String installed,boolean preview){
         compare(installed,installed);
         if(json.length()>32768)throw new IllegalArgumentException("Catalog too large");
         int depth=0;boolean quoted=false,escaped=false;
@@ -62,11 +65,11 @@ public final class UpdateCatalog {
         if(schema==null||!schema.isJsonPrimitive()||!schema.getAsJsonPrimitive().isNumber()||!"1".equals(schema.getAsString())
                 ||enabled==null||!enabled.isJsonPrimitive()||!enabled.getAsJsonPrimitive().isBoolean())
             throw new IllegalArgumentException("Invalid catalog schema");
-        if(!enabled.getAsBoolean())return new Result(Status.DISABLED,"",Collections.emptyMap());
+        if(!enabled.getAsBoolean())return new Result(Status.DISABLED,"",Collections.emptyMap(),preview);
         JsonArray releases=root.getAsJsonArray("releases");
         if(releases==null||releases.size()>20)throw new IllegalArgumentException("Invalid release collection");
         Set<String> seen=new HashSet<>();
-        Result result=new Result(Status.DISABLED,"",Collections.emptyMap());
+        Result result=new Result(Status.DISABLED,"",Collections.emptyMap(),preview);
         for(JsonElement row:releases){
             JsonObject release=row.getAsJsonObject();String id=string(release,"target"),channel=string(release,"channel"),version=string(release,"version");
             if(!seen.add(id))throw new IllegalArgumentException("Duplicate release target");
@@ -74,9 +77,15 @@ public final class UpdateCatalog {
             int order=compare(version,installed);
             Map<String,URI> links=new LinkedHashMap<>();
             JsonObject raw=release.getAsJsonObject("links");
-            for(Map.Entry<String,JsonElement> link:raw.entrySet())links.put(link.getKey(),trustedLink(link.getKey(),string(raw,link.getKey())));
+            for(Map.Entry<String,JsonElement> link:raw.entrySet()){
+                String url=string(raw,link.getKey());
+                if(preview){
+                    if(!"github".equals(link.getKey())||!"https://github.com/saymuC/spotify-mod/actions".equals(url))throw new IllegalArgumentException("Invalid preview link");
+                    links.put("github",URI.create(url));
+                }else links.put(link.getKey(),trustedLink(link.getKey(),url));
+            }
             if(links.isEmpty())throw new IllegalArgumentException("No release links");
-            result=new Result(order>0?Status.AVAILABLE:Status.CURRENT,version,links);
+            result=new Result(order>0?Status.AVAILABLE:Status.CURRENT,version,links,preview);
         }
         return result;
     }

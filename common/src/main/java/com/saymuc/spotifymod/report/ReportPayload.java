@@ -3,10 +3,13 @@ package com.saymuc.spotifymod.report;
 import java.util.*;
 import java.util.regex.Pattern;
 
-/** Strict, versioned wire format. No account identifiers, raw log lines or exception messages. */
+/** Strict, versioned wire format. Optional bounded, sanitized latest.log snapshot. */
 public record ReportPayload(int version,String player,String premium,String platform,String modVersion,
-                            String description,List<Diagnostic> diagnostics) {
-    public static final int VERSION=1, MAX_BYTES=32768, MAX_DESCRIPTION=700, MAX_EVENTS=16;
+                            String description,List<Diagnostic> diagnostics,String latestLog) {
+    public ReportPayload(int version,String player,String premium,String platform,String modVersion,String description,List<Diagnostic> diagnostics){
+        this(version,player,premium,platform,modVersion,description,diagnostics,"");
+    }
+    public static final int VERSION=1, MAX_BYTES=640*1024, MAX_DESCRIPTION=700, MAX_EVENTS=16;
     public enum Event { LOGIN, CONNECTION, PLAYBACK, LOOKUP, CONFIG, ROOM_CONNECTION, ROOM_AUDIO, OPERATION }
     public record Diagnostic(long time,String event,String exception,List<String> frames) {}
     private static final Pattern URL=Pattern.compile("(?i)(?:https?://|www\\.)[^\\s]+");
@@ -47,10 +50,10 @@ public record ReportPayload(int version,String player,String premium,String plat
             }
             events.add(new Diagnostic(d.time(),d.event(),type,List.copyOf(frames)));
         }
-        return new ReportPayload(VERSION,name,product,loader,mod,text,List.copyOf(events));
+        return new ReportPayload(VERSION,name,product,loader,mod,text,List.copyOf(events),ReportLog.sanitize(latestLog));
     }
     public String diagnosticsText(){
-        StringBuilder text=new StringBuilder("Diagnóstico estruturado do Spotify Mod (sem mensagens privadas ou logs do jogo)\n");
+        StringBuilder text=new StringBuilder("Diagnóstico estruturado do Spotify Mod\n");
         if(diagnostics.isEmpty())text.append("Nenhum evento registrado nesta sessão.\n");
         for(Diagnostic d:diagnostics){
             text.append(java.time.Instant.ofEpochMilli(d.time())).append(" ").append(d.event());

@@ -13,6 +13,7 @@ abstract class ClientPlatform {
         return current;
     }
     abstract Path configDir();
+    Path gameDir(){return configDir().getParent();}
     abstract SpotifyService spotify();
     abstract void execute(Runnable task);
     abstract boolean inWorld();
@@ -27,6 +28,7 @@ abstract class ClientPlatform {
     abstract void refreshRooms();
     abstract void openRooms(Object parent);
     abstract void notice(String message);
+    void updateNotice(String message){notice(message);}
     abstract boolean hasCover(String key);
     abstract void putCover(String key,byte[] data);
 }
