@@ -1,5 +1,7 @@
 package com.saymuc.spotifymod.client;
 
+import com.saymuc.spotifymod.ui.components.Button;
+import com.saymuc.spotifymod.ui.core.UiNode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiChat;
 import net.minecraft.client.gui.GuiIngameMenu;
@@ -160,10 +162,12 @@ public final class LegacyClientSmoke {
         }
         if(phase==18){
             require(mc.currentScreen instanceof LegacyUpdatesScreen,"updates screen");
-            var root=((LegacyUpdatesScreen)mc.currentScreen).root();
-            var test=root.children().stream().filter(n->n instanceof com.saymuc.spotifymod.ui.components.Button b&&b.label().equals("Testar aviso")).findFirst().orElseThrow(AssertionError::new);
+            UiNode root=((LegacyUpdatesScreen)mc.currentScreen).root();
+            UiNode test=root.children().stream()
+                .filter(n->n instanceof Button&&((Button)n).label().equals("Testar aviso"))
+                .findFirst().orElseThrow(AssertionError::new);
             test.activate();
-            var notice=ForgeClientPlatform.class.getDeclaredField("notice");notice.setAccessible(true);
+            Field notice=ForgeClientPlatform.class.getDeclaredField("notice");notice.setAccessible(true);
             require(((String)notice.get(null)).contains("simulação"),"update notice missing");
             phase++;return;
         }
