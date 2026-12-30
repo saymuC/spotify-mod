@@ -15,7 +15,9 @@ ALLOWED_PREFIXES = (
 )
 ALLOWED_FILES = {
     "scripts/check-ui-scope.py", "scripts/check-ui-core.sh",
-    ".github/workflows/ui-core.yml",
+    ".github/workflows/ui-core.yml", ".github/workflows/ci.yml", "scripts/compare-ui-catalogue.py",
+    "src/gametest/java/com/saymuc/spotifymod/client/MiniPlayerClientGameTest.java",
+    "versions/forge-1.8.9/src/clientFixture/java/com/saymuc/spotifymod/client/LegacyClientSmoke.java",
 }
 FORBIDDEN = re.compile(r"\b(?:net\s*\.\s*(?:minecraft|minecraftforge|fabricmc)|org\s*\.\s*lwjgl|java\s*\.\s*(?:net|io|nio\s*\.\s*file)|com\s*\.\s*saymuc\s*\.\s*spotifymod\s*\.\s*(?:party|client))\s*\.")
 

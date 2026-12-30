@@ -15,3 +15,18 @@ No game actions on draw. TextField.setValue is a silent programmatic update, whe
 typing invokes changed; do not put credentials or PIN in logs.
 
 The remaining component catalogue in the master plan is not implemented yet.
+
+## Round 2 additions
+- Surface: background/panel/elevated with shared spacing.
+- Toggle: checked state, explicit tick, focus and callback.
+- ProgressBar: clamped finite state, semantic accent.
+- VirtualList: visible rows only, retained overlapping rows, scroll and numeric
+  position preserved after data refresh; index order used for keyboard navigation.
+- Navigation: bounded history with safe back behavior.
+- TextField: pointer caret positioning, select/copy/cut/paste, filtered paste,
+  protected PIN clipboard output. Host owns actual clipboard.
+- ComponentPreview: local visual fixture for both hosts; not a production route.
+
+Remaining: modal, tabs, dropdowns, tooltips, richer flex sizing, sliders, keybind
+capture and animation integration across all controls. Reduced motion primitive
+exists but preference saving, scaling and theme controls are not exposed yet.

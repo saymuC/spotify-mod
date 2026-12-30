@@ -24,7 +24,4 @@ Domain bindings are separate from components: future screen/controller code read
 immutable snapshots and delegates explicit user actions to existing public methods.
 No domain imports in this first shared core.
 
-Known gaps: no real backends/hosts, no full layout measure policy, no routing stack,
-no scroll dispatch, no clipboard adapters; fixed-height virtual range is geometry only,
-not a fully virtualized list widget. Pointer caret positioning is not yet implemented.
-The foundation must not replace production screens before these gaps are addressed.
+Round 2 adds real platform hosts/backends, fixed-height VirtualList, bounded history, scroll dispatch and TextField clipboard/caret controls. Full layout measurement, modal and tab focus rules, shared preferences, animation integration, and domain view models remain work for subsequent migration. See RENDER-BACKENDS.md for the platform details. Production screens remain unchanged.
