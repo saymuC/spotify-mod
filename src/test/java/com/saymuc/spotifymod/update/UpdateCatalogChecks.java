@@ -13,6 +13,11 @@ public final class UpdateCatalogChecks {
     }
     private static String catalog(String rows){return "{\"schema\":1,\"enabled\":true,\"releases\":["+rows+"]}";}
     public static void main(String[] args)throws Exception{
+        check(Target.fromPlatform("FABRIC_1.21.11")==Target.FABRIC);
+        check(Target.fromPlatform("FORGE_1.8.9")==Target.FORGE);
+        check(Target.fromPlatform("FABRIC_1.18.2")==null);
+        check(Target.fromPlatform(null)==null);
+
         String github="https://github.com/saymuC/spotify-mod/releases/tag/v0.2.0";
         String fabric=row(Target.FABRIC.id,"release","0.2.0",github),forge=row(Target.FORGE.id,"alpha","0.1.1",github);
         check(compare("0.10.0","0.9.9")>0);check(compare("1.0.0","0.99.99")>0);check(compare("0.1.0","0.1.0")==0);

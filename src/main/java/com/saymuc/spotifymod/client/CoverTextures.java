@@ -34,6 +34,8 @@ public final class CoverTextures {
 		return CACHE.has(uri);
 	}
 
+    static void retry(String key){CACHE.retry(key);}
+
 	/** The texture registered for a URI, or {@code null} when there is none. */
 	public static Identifier get(String uri) {
 		return CACHE.get(uri);
@@ -52,7 +54,7 @@ public final class CoverTextures {
 			CACHE.put(uri, id);
 			
 			SpotifyMod.LOGGER.info("Registered Spotify cover texture {}", id);
-		} catch (IOException ex) {
+		} catch (IOException | RuntimeException ex) {
 			SpotifyMod.LOGGER.warn("Could not decode Spotify cover for {}", uri, ex);
 			CACHE.failed(uri);
 		}

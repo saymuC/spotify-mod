@@ -229,3 +229,30 @@ jobs:
           name: ui-catalogue-comparison
           path: ui-catalogue-comparison/
           if-no-files-found: warn
+
+
+  stage-distribution:
+    # Offline preview only; do not publish on any event.
+    needs: [build, legacy-build]
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: spotify-mod-ubuntu-latest
+          path: build/libs
+      - uses: actions/download-artifact@v4
+        with:
+          name: spotify-mod-forge-1.8.9-preview
+          path: versions/forge-1.8.9/build/libs
+      - name: Verify exact targets and stage checksummed preview
+        run: |
+          python scripts/test-prepare-distribution.py
+          python scripts/prepare-distribution.py --output distribution-preview --source-commit "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spotify-mod-distribution-preview
+          path: distribution-preview/
+          if-no-files-found: error

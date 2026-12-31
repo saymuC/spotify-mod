@@ -2,7 +2,7 @@
 
 ## Fluxo e conteúdo
 
-Disponível nos dois loaders, nas configurações (clássicas ou compartilhadas) ou via `/spotify report`, mesmo sem login Spotify. Erros selecionados de login, reprodução, consultas, configuração, operações do serviço, conexão das salas e falhas terminais do áudio local registram um evento técnico e podem gerar um aviso no jogo. O aviso é limitado e não envia nada. O mod não captura todo erro de Minecraft/outros mods e não pode enviar após um encerramento fatal da JVM.
+Disponível nos dois loaders, nas configurações (clássicas ou compartilhadas) ou via `/spotify report`, mesmo sem login Spotify. Erros selecionados de login, reprodução, consultas, configuração, operações do serviço e salas registram um evento técnico. O aviso genérico é reservado a falhas terminais de conexão/reprodução, configuração e incompatibilidades graves não tratadas pela interface. Tentativas recuperáveis, consultas, falhas de fundo e indisponibilidade de áudio de sala permanecem no relatório sem duplicar o feedback específico da interface. Avisos dentro do intervalo de 60 segundos são descartados, não agendados para aparecer depois. O aviso não envia nada. O mod não captura todo erro de Minecraft/outros mods e não pode enviar após um encerramento fatal da JVM.
 
 A tela exige relato não vazio, revisão da cópia sanitizada e confirmação separada. O intervalo mínimo de 30 segundos não agenda transmissões; cada envio continua exigindo confirmação. Editar/cancelar antes da confirmação não transmite dados. A prévia pode ser rolada por mouse ou teclado (Tab, setas, Home/End). Um envio já confirmado não pode ser desfeito fechando a tela.
 

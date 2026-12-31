@@ -5,7 +5,7 @@ out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 pkg=com/saymuc/spotifymod/client
 java -m jdk.compiler/com.sun.tools.javac.Main -source 21 -target 21 -d "$out" \
-    common/src/main/java/"$pkg"/{CoverCache,LookupResult,SpotifyUri,Playhead,PlaybackState,TextWrap,PlaybackLoadGate,LyricsRequests,LibraryView,SearchItem,PlaylistCache,PlaylistPages,HudProfile,HudProfiles,PlayerPreferences,PanelLayout,PanelPointer,PanelResize,MiniText,VolumeSteps,PreviousPress,KeyPressPolicy,PlaylistPlayback,PlayingIndicator,TrackCache,PlaylistWindow,PlaybackRecovery,ColorPickerModel,ConnectionFeedback,TransportWatchdog,StoredLoginFailures,TransientRetry,PlaylistCatalog,DisplayText,PlayerScreenLayout,RoomDeployment}.java \
+    common/src/main/java/"$pkg"/{CoverCache,CoverImages,LookupResult,SpotifyUri,Playhead,PlaybackState,TextWrap,PlaybackLoadGate,LyricsRequests,LibraryView,SearchItem,PlaylistCache,PlaylistPages,HudProfile,HudProfiles,PlayerPreferences,PanelLayout,PanelPointer,PanelResize,MiniText,VolumeSteps,PreviousPress,KeyPressPolicy,PlaylistPlayback,PlayingIndicator,TrackCache,PlaylistWindow,PlaybackRecovery,ColorPickerModel,ConnectionFeedback,TransportWatchdog,StoredLoginFailures,TransientRetry,PlaylistCatalog,DisplayText,PlayerScreenLayout,RoomDeployment}.java \
     src/test/java/"$pkg"/{CoreBehaviorChecks,PlayerBehaviorChecks,PlayerLayoutChecks}.java
 java -cp "$out" com.saymuc.spotifymod.client.CoreBehaviorChecks
 java -cp "$out" com.saymuc.spotifymod.client.PlayerBehaviorChecks

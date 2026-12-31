@@ -54,5 +54,6 @@ final class ForgeClientPlatform extends ClientPlatform {
         font.drawString(text,11,10,0xFFF5F7F8);
     }
     boolean hasCover(String key){return ForgeCovers.has(key);}
+    @Override void retryCover(String key){ForgeCovers.retry(key);}
     void putCover(String key,byte[] data){ForgeCovers.put(key,data);}
 }

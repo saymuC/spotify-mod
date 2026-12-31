@@ -30,7 +30,8 @@ final class UpdateClient {
         long delay=manual?30:failed?1800:21600;
         if(attempted&&System.nanoTime()-lastAttempt<TimeUnit.SECONDS.toNanos(delay))return;
         ClientPlatform platform=ClientPlatform.get();
-        UpdateCatalog.Target target="FABRIC_1.21.11".equals(platform.reportPlatform())?UpdateCatalog.Target.FABRIC:UpdateCatalog.Target.FORGE;
+        UpdateCatalog.Target target=UpdateCatalog.Target.fromPlatform(platform.reportPlatform());
+        if(target==null)return;
         String installed=platform.reportVersion();
         attempted=true;lastAttempt=System.nanoTime();running=true;
         Thread worker=new Thread(()->{

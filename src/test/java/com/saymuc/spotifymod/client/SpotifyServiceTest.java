@@ -112,6 +112,11 @@ class SpotifyServiceTest {
 
 	// --- metadata helpers ---
 
+    @Test
+    void searchCoverUsesNestedAlbumWhenEarlierSourcesAreEmpty(){
+        assertEquals("art",SpotifyBrowser.image(json("{\"coverArt\":{\"sources\":[]},\"albumOfTrack\":{\"data\":{\"coverArt\":{\"sources\":[{\"url\":\"art\",\"width\":\"unknown\"}]}}}}")));
+    }
+
 	@Test
 	void artistsJoinsEveryName() {
 		Metadata.Track track = Metadata.Track.newBuilder()
@@ -126,15 +131,41 @@ class SpotifyServiceTest {
 		assertEquals("", SpotifyService.artists(Metadata.Track.getDefaultInstance()));
 	}
 
+    private static ByteString fixtureImageId(int value){
+        byte[] bytes=new byte[20];
+        java.util.Arrays.fill(bytes,(byte)value);
+        return ByteString.copyFrom(bytes);
+    }
+
 	@Test
 	void coverIdPicksTheLargestImage() {
 		Metadata.ImageGroup group = Metadata.ImageGroup.newBuilder()
-				.addImage(Metadata.Image.newBuilder().setWidth(64).setFileId(ByteString.copyFrom(new byte[]{1})))
-				.addImage(Metadata.Image.newBuilder().setWidth(640).setFileId(ByteString.copyFrom(new byte[]{2, 3})))
-				.addImage(Metadata.Image.newBuilder().setWidth(300).setFileId(ByteString.copyFrom(new byte[]{4})))
+				.addImage(Metadata.Image.newBuilder().setWidth(64).setFileId(fixtureImageId(1)))
+				.addImage(Metadata.Image.newBuilder().setWidth(640).setFileId(fixtureImageId(2)))
+				.addImage(Metadata.Image.newBuilder().setWidth(300).setFileId(fixtureImageId(4)))
 				.build();
-		assertEquals("0203", SpotifyService.coverId(group));
+		assertEquals("02".repeat(20), SpotifyService.coverId(group));
 	}
+
+    @Test
+    void coverIdSkipsMissingAndEmptyFileIds(){
+        Metadata.ImageGroup group=Metadata.ImageGroup.newBuilder()
+            .addImage(Metadata.Image.newBuilder().setWidth(640))
+            .addImage(Metadata.Image.newBuilder().setWidth(500).setFileId(ByteString.copyFrom(new byte[]{1})))
+            .addImage(Metadata.Image.newBuilder().setWidth(300).setFileId(ByteString.EMPTY))
+            .addImage(Metadata.Image.newBuilder().setWidth(64).setFileId(fixtureImageId(42))).build();
+        assertEquals("2a".repeat(20),SpotifyService.coverId(group));
+    }
+
+    @Test
+    void albumCoversFallbackToLegacyAndAlternateImage(){
+        var large=Metadata.Image.newBuilder().setWidth(640).setFileId(fixtureImageId(1)).build();
+        var small=Metadata.Image.newBuilder().setWidth(64).setFileId(fixtureImageId(2)).build();
+        var album=Metadata.Album.newBuilder().setCoverGroup(Metadata.ImageGroup.newBuilder().addImage(large)).addCover(small).build();
+        assertEquals("https://i.scdn.co/image/"+"01".repeat(20),SpotifyService.albumCoverUrl(album,""));
+        assertEquals("https://i.scdn.co/image/"+"02".repeat(20),SpotifyService.albumCoverUrl(album,"https://i.scdn.co/image/"+"01".repeat(20)));
+        assertEquals("https://i.scdn.co/image/"+"02".repeat(20),SpotifyService.albumCoverUrl(album.toBuilder().clearCoverGroup().build(),""));
+    }
 
 	@Test
 	void coverIdIsEmptyWithoutImagesOrFileIds() {
@@ -148,9 +179,9 @@ class SpotifyServiceTest {
 	@Test
 	void coverUrlBuildsTheCdnUrl() {
 		Metadata.ImageGroup group = Metadata.ImageGroup.newBuilder()
-				.addImage(Metadata.Image.newBuilder().setWidth(100).setFileId(ByteString.copyFrom(new byte[]{0x0f})))
+				.addImage(Metadata.Image.newBuilder().setWidth(100).setFileId(fixtureImageId(15)))
 				.build();
-		assertEquals("https://i.scdn.co/image/0f", SpotifyService.coverUrl(group));
+		assertEquals("https://i.scdn.co/image/"+"0f".repeat(20), SpotifyService.coverUrl(group));
 	}
 
 	@Test

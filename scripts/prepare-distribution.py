@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import re
 import shutil
 import sys
 import zipfile
@@ -19,6 +20,16 @@ def version_of(root):
                 raise ValueError("Invalid mod_version")
             return version
     raise ValueError("Missing mod_version")
+
+
+def next_patch(version):
+    """Preview the next version; does not allocate it or change any tracked file."""
+    if not re.fullmatch(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})", version):
+        raise ValueError("Expected numeric MAJOR.MINOR.PATCH")
+    major, minor, patch = map(int, version.split("."))
+    if patch == 999_999_999:
+        raise ValueError("Patch overflow; choose a new minor version")
+    return f"{major}.{minor}.{patch + 1}"
 
 
 def metadata_target(jar, target, version):
@@ -62,11 +73,14 @@ def metadata_target(jar, target, version):
                     raise ValueError("Incompatible class in {}: {}".format(target["id"], name))
 
 
-def prepare(root, out, target_ids=None):
+def prepare(root, out, target_ids=None, source_commit=None):
     manifest = json.loads((root / "distribution/targets.json").read_text(encoding="utf-8"))
     if manifest.get("publicationEnabled") is not False:
         raise ValueError("This offline tool must not be used as a publisher")
     version = version_of(root)
+    candidate = next_patch(version)
+    if source_commit is not None and not re.fullmatch(r"[0-9a-f]{40}", source_commit):
+        raise ValueError("Invalid source commit")
     targets = [t for t in manifest["targets"] if not target_ids or t["id"] in target_ids]
     if not targets or target_ids and set(target_ids) != {t["id"] for t in targets}:
         raise ValueError("Unknown target")
@@ -80,7 +94,8 @@ def prepare(root, out, target_ids=None):
         checked.append((target, artifact))
     # No partially staged bundle on validation failure; refuse to overwrite existing output.
     out.mkdir(parents=True, exist_ok=False)
-    plan = {"version": version, "publicationEnabled": False, "artifacts": []}
+    plan = {"version": version, "nextVersionCandidate": candidate,
+            "sourceCommit": source_commit, "publicationEnabled": False, "artifacts": []}
     for target, artifact in checked:
         dest = out / (target["id"] + "-" + version + ".jar")
         shutil.copyfile(artifact, dest)
@@ -102,8 +117,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=pathlib.Path, required=True, help="new output directory")
     parser.add_argument("--target", action="append", help="stage only this target; repeat as needed")
+    parser.add_argument("--source-commit", help="exact Git commit of the tested build")
     args = parser.parse_args()
     try:
-        print(json.dumps(prepare(ROOT, args.output, args.target), indent=2))
+        print(json.dumps(prepare(ROOT, args.output, args.target, args.source_commit), indent=2))
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
         sys.exit("Distribution preparation failed: " + str(exc))

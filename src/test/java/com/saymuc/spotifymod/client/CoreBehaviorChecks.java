@@ -48,6 +48,20 @@ public final class CoreBehaviorChecks {
         clock.set(60);
         equal(false, cache.has("c"));
         equal(true, cache.has("b"));
+        cache.failed("late");equal(true,cache.has("late"));cache.retry("late");equal(false,cache.has("late"));
+        cache.retry("b");equal("recovered",cache.get("b"));
+    }
+
+    static void coverFallback(){
+        List<String> fetched=new ArrayList<>();
+        var bytes=CoverImages.fetchWithFallback("largest",()->"smaller",url->{
+            fetched.add(url);return url.equals("largest")?null:new byte[]{7};
+        });
+        equal(List.of("largest","smaller"),fetched);equal((byte)7,bytes[0]);
+        equal((byte)9,CoverImages.fetchWithFallback("",()->"metadata",url->new byte[]{9})[0]);
+        equal((byte)8,CoverImages.fetchWithFallback("primary",()->{throw new AssertionError("unnecessary metadata");},url->new byte[]{8})[0]);
+        equal((byte)7,CoverImages.fetchWithFallback("primary",()->"backup",url->{if(url.equals("primary"))throw new IllegalStateException();return new byte[]{7};})[0]);
+        equal(null,CoverImages.fetchWithFallback("same",()->"same",url->null));
     }
 
     static void searchOutcomes() {
@@ -193,7 +207,7 @@ public final class CoreBehaviorChecks {
     }
 
     public static void main(String[] args) {
-        evictionAndReload();
+        evictionAndReload();coverFallback();
         failuresExpireAndStayBounded();
         searchOutcomes();
         shareLinks();
@@ -203,6 +217,6 @@ public final class CoreBehaviorChecks {
         lyricsRetryAndStaleResponses();
         libraryLoadingStatus();
         paginationAndBatches();
-        System.out.println("PASS: 10 dependency-free behavioral scenarios");
+        System.out.println("PASS: 11 dependency-free behavioral scenarios");
     }
 }

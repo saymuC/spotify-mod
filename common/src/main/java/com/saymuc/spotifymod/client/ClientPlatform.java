@@ -30,6 +30,7 @@ abstract class ClientPlatform {
     abstract void notice(String message);
     void updateNotice(String message){notice(message);}
     abstract boolean hasCover(String key);
+    void retryCover(String key){}
     abstract void putCover(String key,byte[] data);
 }
 

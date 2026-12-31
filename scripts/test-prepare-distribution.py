@@ -33,10 +33,23 @@ class DistributionTests(unittest.TestCase):
 
     def test_stage_preview_no_upload(self):
         self.make_jar()
-        plan = stage.prepare(self.root, self.root / "stage")
+        plan = stage.prepare(self.root, self.root / "stage", source_commit="a"*40)
         self.assertFalse(plan["publicationEnabled"])
+        self.assertEqual(plan["sourceCommit"],"a"*40)
+        self.assertEqual(plan["nextVersionCandidate"],"0.1.1")
+        self.assertEqual(plan["version"],"0.1.0")
         self.assertEqual(len(plan["artifacts"][0]["sha256"]), 64)
         self.assertEqual(plan["artifacts"][0]["channel"], "alpha")
+
+    def test_patch_candidate_and_provenance_validation(self):
+        self.assertEqual(stage.next_patch("2.4.99"),"2.4.100")
+        for bad in ("0.1", "0.01.1", "0.1.1-alpha", "1.2.999999999"):
+            with self.assertRaises(ValueError):
+                stage.next_patch(bad)
+        self.make_jar()
+        with self.assertRaises(ValueError):
+            stage.prepare(self.root,self.root/"stage",source_commit="not-a-sha")
+        self.assertFalse((self.root/"stage").exists())
 
     def test_fabric_metadata_and_isolated_dependency(self):
         target = {"loader": "fabric", "minecraft": ["1.21.11"], "id": "fabric-1.21.11", "javaRuntime": 21}

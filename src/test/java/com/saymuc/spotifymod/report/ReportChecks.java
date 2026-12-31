@@ -18,13 +18,17 @@ public final class ReportChecks {
         ReportDiagnostics.recordAttempt(ReportPayload.Event.LOGIN);
         check(ReportDiagnostics.snapshot().size()==1&&ReportDiagnostics.snapshot().get(0).event().equals("LOGIN"),"in-flight login in report");
         check(!ReportDiagnostics.pollNotice(1),"attempt alone is not an error notification");
+        ReportDiagnostics.recordQuiet(ReportPayload.Event.LOOKUP,new java.io.IOException("background"));
+        check(ReportDiagnostics.snapshot().size()==2&&!ReportDiagnostics.pollNotice(2),"background failure retained silently");
         for(int n=0;n<40;n++)ReportDiagnostics.record(ReportPayload.Event.CONFIG,new IllegalStateException("not to be sent"));
         check(ReportDiagnostics.snapshot().size()==16,"bounded ring");
         check(!ReportDiagnostics.snapshot().toString().contains("not to be sent"),"no exception messages");
         check(ReportDiagnostics.pollNotice(1),"first notice");
         ReportDiagnostics.record(ReportPayload.Event.PLAYBACK,null);
         check(!ReportDiagnostics.pollNotice(2),"throttled notice");
-        check(ReportDiagnostics.pollNotice(60_000_000_002L),"later notice");
+        check(!ReportDiagnostics.pollNotice(60_000_000_002L),"suppressed error never appears later");
+        ReportDiagnostics.record(ReportPayload.Event.PLAYBACK,new IllegalStateException("terminal"));
+        check(ReportDiagnostics.pollNotice(60_000_000_003L),"new terminal failure notified");
         String bodyHash=ReportProof.hash("fixture".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         String ticket="90000."+"a".repeat(32)+"."+bodyHash+"."+"b".repeat(64);
         String proof=ReportProof.solve(ticket);

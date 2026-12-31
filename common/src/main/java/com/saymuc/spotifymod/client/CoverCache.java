@@ -32,6 +32,7 @@ final class CoverCache<K, V> {
     }
 
     V get(K key) { return values.get(key); }
+    void retry(K key) { failures.remove(key); }
 
     void put(K key, V value) {
         Objects.requireNonNull(value);

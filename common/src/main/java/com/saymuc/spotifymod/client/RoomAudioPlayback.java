@@ -122,7 +122,7 @@ final class RoomAudioPlayback {
                 catch(Exception failure){
                     if(!current(generation))break;
                     if(failure instanceof Unavailable||attempt==MAX_ATTEMPTS-1){
-                        com.saymuc.spotifymod.report.ReportDiagnostics.record(com.saymuc.spotifymod.report.ReportPayload.Event.ROOM_AUDIO,failure);
+                        com.saymuc.spotifymod.report.ReportDiagnostics.recordQuiet(com.saymuc.spotifymod.report.ReportPayload.Event.ROOM_AUDIO,failure);
                         state=State.UNAVAILABLE;break;
                     }
                     state=State.RETRYING;long retry=clock.getAsLong()+(2000L<<attempt);

@@ -34,5 +34,6 @@ final class FabricClientPlatform extends ClientPlatform {
     @Override void notice(String message){SpotifyModClient.showToast(Component.literal(message));}
     @Override void updateNotice(String message){notice(message);if(mc().player!=null)mc().gui.getChat().addMessage(Component.literal("[Spotify] "+message));}
     @Override boolean hasCover(String key){return CoverTextures.has(key);}
+    @Override void retryCover(String key){CoverTextures.retry(key);}
     @Override void putCover(String key,byte[] data){CoverTextures.put(key,data);}
 }
