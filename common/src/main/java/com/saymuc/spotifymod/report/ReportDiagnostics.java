@@ -10,7 +10,11 @@ public final class ReportDiagnostics {
     private ReportDiagnostics(){}
     /** Keep evidence of work in progress without announcing a failure to the player. */
     public static synchronized void recordAttempt(ReportPayload.Event event){
-        append(event,null,false);
+        recordQuiet(event,null);
+    }
+    /** Non-terminal, expected or already surfaced failures remain available in reports. */
+    public static synchronized void recordQuiet(ReportPayload.Event event,Throwable error){
+        append(event,error,false);
     }
     public static synchronized void record(ReportPayload.Event event,Throwable error){
         append(event,error,true);
@@ -30,7 +34,9 @@ public final class ReportDiagnostics {
     }
     public static synchronized List<ReportPayload.Diagnostic> snapshot(){return List.copyOf(events);}
     public static synchronized boolean pollNotice(long now){
-        if(!pending||lastNotice!=0&&now-lastNotice<60_000_000_000L)return false;
-        pending=false;lastNotice=now;return true;
+        if(!pending)return false;
+        pending=false;
+        if(lastNotice!=0&&now-lastNotice<60_000_000_000L)return false;
+        lastNotice=now;return true;
     }
 }

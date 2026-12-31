@@ -120,7 +120,7 @@ O CI executa builds, verificações de arquivos/bytecode, testes e fixtures grá
 | `src/main/java` | Adaptador Fabric |
 | `versions/forge-1.8.9` | Adaptador Forge e empacotamento legado |
 | `src/relay/java` | Coordenador das salas e encaminhamento seguro de relatórios |
-| `distribution/` | Manifesto de alvos; publicação automática desativada |
+| `distribution/` | Manifesto de alvos e catálogo; CI gera preview verificado, publicação nas lojas desativada |
 | `scripts/` | Verificações de regressão, evidências e preparação de distribuição |
 
 - [Arquitetura multi-versão](docs/multiversion.md)

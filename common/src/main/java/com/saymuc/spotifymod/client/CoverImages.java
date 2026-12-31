@@ -13,6 +13,19 @@ import java.io.InputStream;
 final class CoverImages {
     static final int MAX_COVER_BYTES=8*1024*1024, MAX_TEXTURE_EDGE=384;
     private static final int MAX_SOURCE_EDGE=4096;
+    /** Try the primary artwork first, then a distinct metadata fallback, never fail the worker. */
+    static byte[] fetchWithFallback(String primary,java.util.function.Supplier<String> alternate,
+                                     java.util.function.Function<String,byte[]> fetch){
+        byte[] bytes=tryFetch(primary,fetch);
+        if(bytes!=null&&bytes.length>0)return bytes;
+        String fallback;
+        try{fallback=alternate.get();}catch(RuntimeException ex){return null;}
+        return fallback!=null&&!fallback.equals(primary)?tryFetch(fallback,fetch):null;
+    }
+    private static byte[] tryFetch(String url,java.util.function.Function<String,byte[]> fetch){
+        if(url==null||url.isBlank())return null;
+        try{return fetch.apply(url);}catch(RuntimeException ex){return null;}
+    }
 	/** Bounded input, including HTTP responses without a Content-Length header. */
 	static byte[] readBounded(InputStream input, int limit) throws IOException {
 		byte[] raw = input.readNBytes(limit + 1);

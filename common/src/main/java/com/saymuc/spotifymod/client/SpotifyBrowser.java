@@ -121,7 +121,7 @@ final class SpotifyBrowser {
 			Metadata.Track track = tracks.get(fallbacks.get(i));
 			if (item.imageUrl().isEmpty() && track != null)
 				items.set(i, new SearchItem(item.uri(), item.title(), item.subtitle(),
-						coverUrl(track.getAlbum().getCoverGroup())));
+						SpotifyService.albumCoverUrl(track.getAlbum(),"")));
 		}
 		return fallbacks.stream().allMatch(uri -> uri.isEmpty() || tracks.containsKey(uri));
 	}
@@ -175,7 +175,7 @@ final class SpotifyBrowser {
 		for (String uri : uris) {
 			Metadata.Track track = tracks.get(uri);
 			if (track != null)
-				items.add(new SearchItem(uri, track.getName(), artists(track), coverUrl(track.getAlbum().getCoverGroup()),track.getDuration()));
+				items.add(new SearchItem(uri, track.getName(), artists(track), SpotifyService.albumCoverUrl(track.getAlbum(),""),track.getDuration()));
 		}
 		if (items.isEmpty()) return LookupResult.failure();
 		return new LookupResult<>(items, pages.status() == LookupResult.Status.SUCCESS && items.size() == uris.size()
@@ -184,7 +184,12 @@ final class SpotifyBrowser {
 
     SearchItem trackMetadata(Session session,String uri)throws Exception{
         var track=tracksMetadata(session,List.of(uri)).get(uri);
-        return track==null?null:new SearchItem(uri,track.getName(),artists(track),coverUrl(track.getAlbum().getCoverGroup()),track.getDuration());
+        return track==null?null:new SearchItem(uri,track.getName(),artists(track),SpotifyService.albumCoverUrl(track.getAlbum(),""),track.getDuration());
+    }
+
+    String trackArtwork(Session session,String uri,String excludedUrl){
+        var track=tracksMetadata(session,List.of(uri)).get(uri);
+        return track==null?"":SpotifyService.albumCoverUrl(track.getAlbum(),excludedUrl);
     }
 
 	/** Bounded metadata calls; a failed batch must not discard successful batches. */
@@ -398,35 +403,30 @@ final class SpotifyBrowser {
 
 	/** Where each result type hides its cover: album art for tracks/albums, avatar for artists. */
 	private static final String[] IMAGE_PATHS = {
-			"coverArt.sources", "albumOfTrack.coverArt.sources",
+			"coverArt.sources", "albumOfTrack.coverArt.sources", "albumOfTrack.data.coverArt.sources",
 			"visuals.avatarImage.sources", "images.items.0.sources"
 	};
 
-	static String image(JsonObject data) {
-		JsonArray sources = null;
-		for (String path : IMAGE_PATHS) {
-			sources = digArray(data, path);
-			if (sources != null) break;
-		}
-		if (sources == null) return "";
-		String best = "";
-		int bestWidth = Integer.MAX_VALUE;
-		String first = "";
-		for (JsonElement element : sources) {
-			JsonObject source = asObject(element);
-			if (source == null) continue;
-			String url = str(source, "url");
-			if (url.isEmpty()) continue;
-			if (first.isEmpty()) first = url;
-			int width = source.has("width") && source.get("width").isJsonPrimitive()
-					? source.get("width").getAsInt() : Integer.MAX_VALUE;
-			if (width >= 64 && width < bestWidth) {
-				bestWidth = width;
-				best = url;
-			}
-		}
-		return best.isEmpty() ? first : best;
-	}
+    static String image(JsonObject data) {
+        for(String path:IMAGE_PATHS){
+            JsonArray sources=digArray(data,path);
+            if(sources==null)continue;
+            String best="",first="";
+            int bestWidth=Integer.MAX_VALUE;
+            for(JsonElement element:sources){
+                JsonObject source=asObject(element);
+                if(source==null)continue;
+                String url=str(source,"url");
+                if(url.isBlank())continue;
+                if(first.isEmpty())first=url;
+                int width=Integer.MAX_VALUE;
+                try{if(source.has("width"))width=source.get("width").getAsInt();}catch(RuntimeException ignored){}
+                if(width>=64&&width<bestWidth){bestWidth=width;best=url;}
+            }
+            if(!first.isEmpty())return best.isEmpty()?first:best;
+        }
+        return "";
+    }
 
 	private static String str(JsonObject obj, String key) {
 		if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return "";

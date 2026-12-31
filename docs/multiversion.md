@@ -23,6 +23,22 @@ A Fabric client on a server without this mod needs the existing relay for rooms;
 Forge adapter uses the same relay protocol only (no native Forge room server yet).
 Keep existing authorized audio endpoints only; no new audio distribution mechanism.
 
+## Próxima etapa: Fabric 1.18+
+
+A primeira porta será **1.18.2 (Java 17)**. Depois, testar versões exatas por família, começando pelas versões abaixo; os demais patches de cada família também precisam de uma avaliação individual antes de serem anunciados. Nenhum alvo abaixo é atualmente suportado ou distribuído, exceto 1.21.11.
+
+| Rodada | Alvos iniciais planejados | Runtime |
+|---|---|---|
+| 1 | 1.18.2, depois 1.18.1 e 1.18 | Java 17 |
+| 2 | 1.19.4, depois 1.19–1.19.3 | Java 17 |
+| 3 | 1.20.1, 1.20.4, depois 1.20, 1.20.2–1.20.3 | Java 17 |
+| 4 | 1.20.6, 1.20.5 | Java 21 |
+| 5 | 1.21.1, 1.21.4, 1.21.5, 1.21.8, depois demais patches até 1.21.10 | Java 21 |
+| Referência moderna | 1.21.11 (já integrado) | Java 21 |
+
+Cada adaptador terá projeto isolado, dependências/mod metadata exatas, teste de compilação e smoke offline, e JAR identificado pela versão. As versões do Java 17 devem validar também o bytecode/API do core compartilhado e todas as dependências empacotadas; não basta mudar a declaração no manifest. O dono testa com uma instância limpa e sua própria conta, usando a matriz de aceitação abaixo. Somente então o alvo entra em `distribution/targets.json` e nos catálogos de atualização. Para cada plataforma nova, registre explicitamente seu identificador no seletor de updates e no normalizador de relatórios. Uma plataforma desconhecida não recebe mais links de outro loader.
+
+
 ## Building
 - Fabric: JDK 25 runs the existing root wrapper; Java 21 runtime.
 - Forge: JDK 17 runs the dedicated Gradle 8.8 wrapper; Java 8 is the target runtime.
@@ -85,10 +101,10 @@ Do not reuse credentials from CI or add them to the repository.
    Capture paired screenshots and measured values; do not present CPU mock timings as FPS.
 
 ## Future publication (disabled)
-No release workflow, automatic upload, API token, store account or project ID has been added.
+CI now stages a checksummed preview bundle on each PR and successful main build using the actual Fabric Linux and Forge artifacts. No store upload, API token, store account or project ID has been added.
 The target manifest records loader, exact Minecraft versions, channel, JVM, artifact path and required dependencies. The generated distribution plan uses a target-specific version number (for example, 0.1.0+forge-1.8.9) and does not declare Fabric API for Forge.
 After both artifacts are built, run `python scripts/prepare-distribution.py --output dist-preview`
-to validate exact loader/version/bytecode, copy the two JARs and write SHA-256 hashes and
+to validate exact loader/version/bytecode, copy the two JARs and write SHA-256 hashes, the optional source commit, a dry-run next patch candidate and
 `release-plan.json`. Use `--target forge-1.8.9` to stage only that target. The script does not
 contact any external service. Run `python scripts/test-prepare-distribution.py` for its fixtures.
 Once the owner asks to launch, create projects on Modrinth and CurseForge (or select
@@ -97,12 +113,22 @@ version tag/approved release and successful per-target CI, and upload exactly th
 JAR, dependencies metadata, changelog and checksums. Keep the preview alpha until certified.
 Never upload from pull requests; never publish unsupported versions or expose keys.
 
+### Ativação futura (após homologar a matriz)
+
+1. Reservar uma versão numérica única por merge aprovado, a partir da última versão **publicada/reservada**. Serializar o fluxo; usar um tag/registro durável para reaproveitar a mesma versão em retries e não gerar duplicatas. O campo `nextVersionCandidate` no preview atual é uma previsão, não uma reserva nem um incremento automático.
+2. Compilar todos os alvos homologados com esse número, inclusive metadata interna, e executar CI completo. Gerar o bundle imutável com SHA-256 e SHA do commit; falhar antes de publicar se algum alvo estiver ausente.
+3. Somente após aprovação do ambiente protegido, usar tokens separados, com menor privilégio, e IDs reais de Modrinth/CurseForge. Mapear versão exata, loader, dependências requeridas e canal de cada artefato; submeter somente os JARs verificados.
+4. Persistir os recibos por destino/alvo. Se houver publicação parcial, retomar apenas os uploads faltantes com o mesmo número; não anunciar antes de todas as entregas previstas. Atualizar o catálogo oficial com links reais somente após confirmação de disponibilidade.
+
+A configuração permanece `publicationEnabled: false` nesta rodada; o novo job de CI **não** conecta às lojas. Não habilitar a automação sem validar as APIs oficiais, os projetos e os segredos de publicação.
+
+
 
 ## Notificações de novas versões
 
 O cliente consulta o arquivo público `distribution/updates.json` na branch `main` do repositório oficial via HTTPS, sem redirecionamento, credenciais, identificadores do jogador ou dependência do coordenador. A consulta ocorre em background ao entrar em um mundo, repete após seis horas (30 minutos após falha) e pode ser solicitada manualmente a cada 30 segundos. Cada nova versão é anunciada uma vez por execução do jogo. Uma resposta ausente, inválida ou incompatível não impede jogar. A tela mostra a situação, a versão instalada e os links disponíveis; não baixa, executa ou substitui arquivos. Para desabilitar as consultas (inclusive em fixtures offline), use `-Dspotify.update.offline=true` nos argumentos JVM.
 
-O catálogo alternativo `distribution/updates-preview.json` permite notificar novas versões de teste sem publicar nas lojas. Está habilitado para a versão 0.1.1 nas duas variantes e aponta exclusivamente para os builds do repositório no GitHub Actions (o download de artefatos pode exigir login). Ao alterar `mod_version` em uma PR com builds aprovados, mantenha as duas entradas de preview iguais; a validação do CI rejeita divergências. Não confunda preview com publicação oficial. Clientes 0.1.0 consultam apenas o catálogo oficial; instale a versão 0.1.1 uma vez para ter a nova lógica. Para testar o toast sem uma atualização real, use **Testar aviso** em `/spotify updates`. A simulação não altera a versão instalada nem o catálogo.
+O catálogo alternativo `distribution/updates-preview.json` permite notificar novas versões de teste sem publicar nas lojas. Está habilitado para a versão 0.1.2 nas duas variantes e aponta exclusivamente para os builds do repositório no GitHub Actions (o download de artefatos pode exigir login). Ao alterar `mod_version` em uma PR com builds aprovados, mantenha as duas entradas de preview iguais; a validação do CI rejeita divergências. Não confunda preview com publicação oficial. Clientes 0.1.0 consultam apenas o catálogo oficial; instale a versão 0.1.1 uma vez para ter a nova lógica. Para testar o toast sem uma atualização real, use **Testar aviso** em `/spotify updates`. A simulação não altera a versão instalada nem o catálogo.
 
 O catálogo de publicações oficiais começa desativado (`enabled: false`, lista vazia). Depois que os JARs oficiais forem aprovados e **efetivamente publicados**, uma PR de publicação deve habilitar o catálogo e adicionar as entradas correspondentes. Exemplo de estrutura (versões e slugs são apenas ilustrativos):
 

@@ -11,6 +11,12 @@ public final class UpdateCatalog {
         FABRIC("fabric-1.21.11","release"), FORGE("forge-1.8.9","alpha");
         public final String id,channel;
         Target(String id,String channel){this.id=id;this.channel=channel;}
+        /** Unknown game adapters must not receive another loader's update links. */
+        public static Target fromPlatform(String platform){
+            if("FABRIC_1.21.11".equals(platform))return FABRIC;
+            if("FORGE_1.8.9".equals(platform))return FORGE;
+            return null;
+        }
     }
     public enum Status { DISABLED, CURRENT, AVAILABLE }
     public static final class Result {

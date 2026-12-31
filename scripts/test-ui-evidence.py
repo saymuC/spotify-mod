@@ -58,7 +58,7 @@ class EvidenceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path=pathlib.Path(tmp)/"fixture.jar"
             def write(major,omit=None):
-                names=archive.REQUIRED+["ui/platform/ForgeUiHost","client/LegacyReportScreen"]+[
+                names=archive.REQUIRED+["ui/platform/ForgeUiHost","client/LegacyReportScreen","client/LegacyUpdatesScreen"]+[
                     "client/SharedLegacy"+n+"Screen" for n in ("Player","Settings","Hud","Element","Keys","Login")]
                 with zipfile.ZipFile(path,"w") as z:
                     z.writestr("mcmod.info","[]")

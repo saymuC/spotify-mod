@@ -86,11 +86,12 @@ public final class SpotifyService {
 	 * A plain HTTP client. {@code session.client()} gzips every request body and adds
 	 * {@code Content-Encoding: gzip}, which api-partner's pathfinder refuses with HTTP 415.
 	 */
-	private final OkHttpClient httpClient = new OkHttpClient();
+	private final OkHttpClient httpClient = new OkHttpClient.Builder()
+        .callTimeout(12,java.util.concurrent.TimeUnit.SECONDS).build();
 	private final SpotifyBrowser browser = new SpotifyBrowser();
 	private final PlaylistCache playlistCache = new PlaylistCache();
 	/** The URI whose cover is being fetched, render thread only. */
-	private String pendingCover = "";
+	private String pendingCover = "",lastCoverUri="",lastCoverUrl="";
 	/** Synced lyrics of the current track; the worker writes it, the UI reads it. */
 	private final AtomicReference<Lyrics> lyrics = new AtomicReference<>(Lyrics.NONE);
     @FunctionalInterface interface LyricsFetcher{Lyrics fetch(String uri,String artist,String title,long durationMs);}
@@ -209,7 +210,10 @@ public final class SpotifyService {
             connectionStatus="Carregamento demorado — verifique a conexão";
             CoreLog.LOGGER.warn("Spotify load exceeded 45s: uri={}, reconnecting={}",state.get().uri(),recovery.disconnected());
             if(!userPaused)recovery.failed(intendedUri,state.get().positionMs(),now);
-            if(recovery.exhausted())connectionStatus="Falha na reprodução — reconecte";
+            if(recovery.exhausted()){
+                connectionStatus="Falha na reprodução — reconecte";
+                reportPlaybackFailure(new java.net.SocketTimeoutException("Playback recovery exhausted"));
+            }
         }
         pollTransport(transportClock.getAsLong());pollRecovery(now);
         if(PartyClient.get().active())probeRoomNext(now);
@@ -270,11 +274,22 @@ public final class SpotifyService {
 	void ensureCover() {
 		PlaybackState snapshot = viewState();
 		String uri = snapshot.uri(), cover = RoomPlaybackView.coverUrl(snapshot.coverId());
-		if (uri.isEmpty() || cover.isEmpty() || ClientPlatform.get().hasCover(uri) || !pendingCover.isEmpty()) return;
+        // A late valid metadata event should bypass only a negative cache entry, not evict
+        // an already rendered texture or cause a duplicate in-flight download.
+        if(uri.equals(lastCoverUri)&&!cover.isEmpty()&&!cover.equals(lastCoverUrl))ClientPlatform.get().retryCover(uri);
+        lastCoverUri=uri;lastCoverUrl=cover;
+        Session active=session;
+        boolean canResolve=active!=null&&uri.startsWith("spotify:track:");
+        if (uri.isEmpty() || (cover.isEmpty()&&!canResolve) || ClientPlatform.get().hasCover(uri) || !pendingCover.isEmpty()) return;
 		pendingCover = uri;
         long generation=worldGeneration.get();
 		currentCoverWorker.execute(() -> {
-			byte[] result = coverFetcher.apply(cover);
+			byte[] result = CoverImages.fetchWithFallback(cover, () -> {
+                if(!canResolve||generation!=worldGeneration.get()||active!=session||active.reconnecting())return "";
+                try{
+                    return RoomPlaybackView.coverUrl(browser.trackArtwork(active,uri,cover));
+                }catch(Exception ex){CoreLog.LOGGER.debug("Spotify artwork metadata unavailable",ex);return "";}
+            },coverFetcher);
 			ClientPlatform.get().execute(() -> {
 				try {
                     if(generation!=worldGeneration.get())return;
@@ -448,6 +463,10 @@ public final class SpotifyService {
             }
         });
     }
+    private void reportPlaybackFailure(Throwable error){
+        if(recovery.exhausted()&&!userPaused)ReportDiagnostics.record(ReportPayload.Event.PLAYBACK,error);
+        else ReportDiagnostics.recordQuiet(ReportPayload.Event.PLAYBACK,error);
+    }
     private void pollRecovery(long now) {
         if(PartyClient.get().active()||player==null||session==null||userPaused||recovery.disconnected()||!recoveryProbe.compareAndSet(false,true))return;
         var retry=recovery.poll(now);
@@ -471,6 +490,7 @@ public final class SpotifyService {
                 }
             } catch(RuntimeException ex){
                 loadGate.end();recovery.failed(retry.uri(),retry.position(),System.nanoTime());
+                reportPlaybackFailure(ex);
                 connectionStatus=recovery.exhausted()?"Falha na reprodução — reconecte":"Falha de áudio — aguardando recuperação";
                 CoreLog.LOGGER.warn("Spotify recovery attempt failed",ex);
             }
@@ -533,7 +553,7 @@ public final class SpotifyService {
                 synchronized(transport){
                     if(generation!=worldGeneration.get())return null;
                     if(!StoredLoginFailures.retryable(ex))throw ex;
-                    ReportDiagnostics.record(ReportPayload.Event.LOGIN,ex);
+                    ReportDiagnostics.recordQuiet(ReportPayload.Event.LOGIN,ex);
                     transport.initialFailure(transportClock.getAsLong());recovery.dropped();
                     connectionStatus="Conexão instável — tentando novamente";
                     connectionNotice(generation,ConnectionFeedback.Event.RECONNECTING);
@@ -676,7 +696,7 @@ public final class SpotifyService {
 				result = active == null || active != session || generation!=worldGeneration.get() || recovery.disconnected() || active.reconnecting()
 						? LookupResult.failure() : lookup.run(active);
 			} catch (Exception ex) {
-				ReportDiagnostics.record(ReportPayload.Event.LOOKUP,ex);
+				if(generation==worldGeneration.get()&&active==session)ReportDiagnostics.recordQuiet(ReportPayload.Event.LOOKUP,ex);
                 CoreLog.LOGGER.warn("Spotify lookup failed", ex);
 				result = LookupResult.failure();
 			}
@@ -721,11 +741,12 @@ public final class SpotifyService {
 	 */
 	public void loadImage(String url) {
 		if (url == null || url.isBlank() || ClientPlatform.get().hasCover(url) || pendingImages.size() >= MAX_PENDING_IMAGES || !pendingImages.add(url)) return;
+        long generation=worldGeneration.get();
 		imageWorker.execute(() -> {
-			byte[] result = coverFetcher.apply(url);
+			byte[] result = generation==worldGeneration.get()?CoverImages.fetchWithFallback(url,()->"",coverFetcher):null;
 			ClientPlatform.get().execute(() -> {
 				try {
-					ClientPlatform.get().putCover(url, result);
+					if(generation==worldGeneration.get())ClientPlatform.get().putCover(url, result);
 				} finally {
 					pendingImages.remove(url);
 				}
@@ -951,8 +972,11 @@ public final class SpotifyService {
                 if(session!=null||player!=null)closeConnection();
                 error=linkageFailure(ex);
             }
-			if(error!=null&&generation==worldGeneration.get())ReportDiagnostics.record(ReportPayload.Event.OPERATION,
-                error.getCause() instanceof LinkageError?error.getCause():error);
+            if(error!=null&&generation==worldGeneration.get()){
+                Throwable cause=error.getCause() instanceof LinkageError?error.getCause():error;
+                if(cause instanceof LinkageError&&onComplete==null)ReportDiagnostics.record(ReportPayload.Event.OPERATION,cause);
+                else ReportDiagnostics.recordQuiet(ReportPayload.Event.OPERATION,cause);
+            }
             if (error != null && onComplete == null)
 				CoreLog.LOGGER.warn("Spotify operation failed", error);
 			if (onComplete != null) {
@@ -1197,9 +1221,9 @@ public final class SpotifyService {
 		public void onPlaybackFailed(Player player, Exception ex) {
 			if (player != SpotifyService.this.player) return;
 			failPendingPlaylist(player,ex);
-			ReportDiagnostics.record(ReportPayload.Event.PLAYBACK,ex);
             CoreLog.LOGGER.warn("Spotify playback failed: uri={}, reconnecting={}",intendedUri,recovery.disconnected(),ex);
             if(!userPaused)recovery.failed(intendedUri,state.get().positionMs(),System.nanoTime());
+            reportPlaybackFailure(ex);
             connectionStatus=recovery.exhausted()?"Falha na reprodução — reconecte":"Falha de áudio — aguardando recuperação";
 			state.updateAndGet(s -> s.withPlaying(false).withBuffering(false));
 			anchorPlayhead(state.get().positionMs());
@@ -1284,23 +1308,44 @@ public final class SpotifyService {
 	}
 
 	private static PlaybackState trackState(PlaybackState s, String uri, MetadataWrapper wrapper) {
+        String cover=coverId(wrapper);
+        if(RoomPlaybackView.coverUrl(cover).isEmpty()&&uri.equals(s.uri()))cover=s.coverId();
 		return s.withTrack(uri, nz(wrapper.getName()), nz(wrapper.getArtist()), nz(wrapper.getAlbumName()),
-				wrapper.duration(), coverId(wrapper));
+				wrapper.duration(), cover);
 	}
 
 	/** Largest available cover image's file id as a stable cache key, or "" when there is none. */
 	private static String coverId(MetadataWrapper wrapper) {
-		return coverId(wrapper.getCoverImage());
+        String id=coverId(wrapper.getCoverImage());
+        if(id.isEmpty()&&wrapper.track!=null)return albumCoverId(wrapper.track.getAlbum(),"");
+        return id;
 	}
 
 	/** The largest image in a cover group, as the file id Spotify's image CDN is addressed by. */
-	static String coverId(Metadata.ImageGroup cover) {
-		if (cover == null || cover.getImageCount() == 0) return "";
-		Metadata.Image best = cover.getImage(0);
-		for (Metadata.Image image : cover.getImageList())
-			if (image.getWidth() > best.getWidth()) best = image;
-		return best.hasFileId() ? hex(best.getFileId().toByteArray()) : "";
-	}
+    static String coverId(Metadata.ImageGroup cover) {
+        return cover==null?"":bestCoverId(cover.getImageList(),"");
+    }
+
+    /** Some releases supply legacy album covers rather than a cover group. */
+    static String albumCoverId(Metadata.Album album,String excludedUrl){
+        if(album==null)return "";
+        String id=bestCoverId(album.getCoverGroup().getImageList(),excludedUrl);
+        return id.isEmpty()?bestCoverId(album.getCoverList(),excludedUrl):id;
+    }
+    private static String bestCoverId(List<Metadata.Image> images,String excludedUrl){
+        Metadata.Image best=null;
+        for(Metadata.Image image:images){
+            if(!image.hasFileId()||image.getFileId().size()<20||image.getFileId().size()>32)continue;
+            String id=hex(image.getFileId().toByteArray());
+            if((IMAGE_URL+id).equalsIgnoreCase(excludedUrl))continue;
+            if(best==null||image.getWidth()>best.getWidth())best=image;
+        }
+        return best==null?"":hex(best.getFileId().toByteArray());
+    }
+    static String albumCoverUrl(Metadata.Album album,String excludedUrl){
+        String id=albumCoverId(album,excludedUrl);
+        return id.isEmpty()?"":IMAGE_URL+id;
+    }
 
 	/** Spotify's public image CDN, the same template librespot uses to fetch covers. */
 	private static final String IMAGE_URL = "https://i.scdn.co/image/";

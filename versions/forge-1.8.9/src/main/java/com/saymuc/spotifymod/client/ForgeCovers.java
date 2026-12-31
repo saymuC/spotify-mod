@@ -13,6 +13,7 @@ final class ForgeCovers {
     private static final CoverCache<String,ResourceLocation> CACHE=new CoverCache<>(32,
         TimeUnit.SECONDS.toNanos(30),System::nanoTime,id->Minecraft.getMinecraft().getTextureManager().deleteTexture(id));
     static boolean has(String key){return CACHE.has(key);}
+    static void retry(String key){CACHE.retry(key);}
     static ResourceLocation get(String key){return CACHE.get(key);}
     static void put(String key,byte[] bytes){
         if(bytes==null||bytes.length==0){CACHE.failed(key);return;}

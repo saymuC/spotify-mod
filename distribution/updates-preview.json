@@ -5,13 +5,13 @@
     {
       "target": "fabric-1.21.11",
       "channel": "release",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "links": {"github": "https://github.com/saymuC/spotify-mod/actions"}
     },
     {
       "target": "forge-1.8.9",
       "channel": "alpha",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "links": {"github": "https://github.com/saymuC/spotify-mod/actions"}
     }
   ]
